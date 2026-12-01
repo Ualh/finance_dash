@@ -1,4 +1,4 @@
-"""The monthly ritual: per-source freshness, cash withdrawals, spending, and the curve."""
+"""Per-source freshness, hidden sources, cash withdrawals, spending, and the curve."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -38,6 +38,10 @@ def upload_neon(client, name="2026_5_account_statements_neon.csv"):
     return client.post("/holdings/neon/upload", files={"file": (name, content, "text/csv")})
 
 
+def add_manual(client, value, label="Frankly"):
+    return client.post("/holdings", json={"label": label, "asset_class": "pension", "amount": value})
+
+
 def add_wise_tx(ref, date, amount, detail_type="CARD"):
     repo().import_wise_transactions([{
         "reference_number": ref, "currency": "CHF", "date": date, "amount": amount,
@@ -47,36 +51,35 @@ def add_wise_tx(ref, date, amount, detail_type="CARD"):
 
 class TestFreshness:
 
-    def test_neon_and_finpension_are_always_listed_and_stale_when_missing(self, client):
+    def test_nothing_is_listed_before_a_source_is_configured_or_entered(self, client):
         with freeze_time("2026-11-01 06:00:00"):
             data = client.get("/freshness").json()
         assert data["stale_after_days"] == 35
-        assert data["stale"] == ["neon", "finpension"]
-        assert [s["kind"] for s in data["sources"]] == ["manual", "manual"]
-        assert all(s["as_of"] is None and s["stale"] for s in data["sources"])
-        assert data["actions"][0].startswith("Upload last month's Neon CSV")
+        assert data["stale"] == []
+        assert data["sources"] == []
+        assert data["actions"] == []
 
-    def test_neon_age_follows_its_latest_transaction_not_the_upload_day(self, client):
+    def test_stored_neon_and_finpension_figures_are_not_listed(self, client):
         with freeze_time("2026-06-26 09:00:00"):
-            upload_neon(client)  # transactions run to 2026-05-31
+            upload_neon(client)
             client.post("/holdings/finpension", json={"value_chf": 40_000})
-        with freeze_time("2026-07-10 06:00:00"):
-            by_source = {s["source"]: s for s in client.get("/freshness").json()["sources"]}
-        assert by_source["neon"]["as_of"] == "2026-05-31"
-        assert by_source["neon"]["age_days"] == 40
-        assert by_source["neon"]["stale"] is True
-        assert by_source["finpension"]["as_of"] == "2026-06-26"
-        assert by_source["finpension"]["stale"] is False
+            add_manual(client, 100)
+        with freeze_time("2026-11-01 06:00:00"):
+            data = client.get("/freshness").json()
+        assert [s["source"] for s in data["sources"]] == ["frankly"]
+        assert data["stale"] == ["frankly"]
+        assert data["actions"] == ["Update Frankly on the Update page"]
 
     def test_stale_threshold_is_35_days(self, client):
         with freeze_time("2026-10-01 06:00:00"):
-            client.post("/holdings/finpension", json={"value_chf": 40_000})
+            add_manual(client, 40_000)
         with freeze_time("2026-11-05 06:00:00"):
-            fin = client.get("/freshness").json()["sources"][1]
-        assert (fin["age_days"], fin["stale"]) == (35, False)
+            entry = client.get("/freshness").json()["sources"][0]
+        assert (entry["age_days"], entry["stale"]) == (35, False)
+        assert (entry["kind"], entry["as_of"]) == ("manual", "2026-10-01")
         with freeze_time("2026-11-06 06:00:00"):
-            fin = client.get("/freshness").json()["sources"][1]
-        assert (fin["age_days"], fin["stale"]) == (36, True)
+            entry = client.get("/freshness").json()["sources"][0]
+        assert (entry["age_days"], entry["stale"]) == (36, True)
 
     def test_configured_automatic_source_is_listed_before_its_first_sync(self, client, monkeypatch):
         monkeypatch.setenv("BINANCE_API_KEY", "k")
@@ -95,7 +98,7 @@ class TestFreshness:
         assert sources["ubs_fund"]["label"] == "UBS Fund"
         assert sources["ubs_fund"]["stale"] is True
         assert sources["ubs_fund"]["total_chf"] == 5000.0
-        assert sources["finpension"]["total_chf"] is None
+        assert list(sources) == ["ubs_fund"]
 
 
     def test_wise_row_carries_a_note_that_transactions_are_not_available(self, client):
@@ -104,11 +107,11 @@ class TestFreshness:
             "native_amount": 100.0, "native_currency": "CHF"}])
         sources = client.get("/dashboard").json()["sources"]
         assert "not available through the API" in sources["wise"]["note"]
-        assert sources["neon"]["note"] is None
+        assert "neon" not in sources
 
-    def test_dashboard_shows_last_sync_and_last_neon_import(self, client):
+    def test_dashboard_shows_the_last_sync_and_no_neon_import(self, client):
         d = client.get("/dashboard").json()
-        assert d["last_sync_at"] is None and d["last_neon_import_at"] is None
+        assert d["last_sync_at"] is None
 
         with freeze_time("2026-06-26 09:00:00"):
             upload_neon(client)
@@ -117,9 +120,70 @@ class TestFreshness:
         repo().log_sync_start("wise", "2026-11-04T06:00:01+00:00")
 
         d = client.get("/dashboard").json()
-        assert d["last_neon_import_at"] == "2026-06-26T09:00:00+00:00"
+        assert "last_neon_import_at" not in d
         # The latest run counts even when it failed or is still running: it says when the sync last ran.
         assert d["last_sync_at"] >= "2026-11-04T06:00:01+00:00"
+
+
+class TestHiddenSources:
+    """Neon and Finpension stay stored but are neither counted nor shown."""
+
+    def seed(self, client):
+        upload_neon(client)
+        client.post("/holdings/finpension", json={"value_chf": 40_000})
+
+    def test_they_are_left_out_of_the_total_the_rows_and_the_holdings_list(self, client):
+        self.seed(client)
+        add_manual(client, 1_000)
+        d = client.get("/dashboard").json()
+        assert d["total_chf"] == 1_000.0
+        assert d["buckets"] == {"available": 0.0, "invested": 0.0, "locked": 1_000.0}
+        assert list(d["sources"]) == ["frankly"]
+        assert [h["source"] for h in client.get("/holdings").json()["holdings"]] == ["frankly"]
+
+    def test_their_stored_rows_are_kept(self, client):
+        self.seed(client)
+        client.get("/dashboard")
+        assert {h["source"] for h in repo().list_holdings()} == {"neon", "finpension"}
+        assert repo().get_neon_transaction_count() > 0
+        assert {"neon", "finpension"} <= {s["source"] for s in repo().list_snapshots()}
+
+    @pytest.mark.parametrize("label", ["Neon", " finpension "])
+    def test_a_hand_entry_under_a_hidden_name_is_refused_not_silently_hidden(self, client, label):
+        resp = add_manual(client, 10, label)
+        assert resp.status_code == 400
+        assert repo().list_holdings() == []
+
+    def test_dropping_them_is_not_a_loss_since_last_month(self, client):
+        # November was recorded with Neon in the stored total, as the app did before they were hidden.
+        with freeze_time("2026-11-30 06:00:00"):
+            self.seed(client)
+            add_manual(client, 1_000)
+        with freeze_time("2026-12-01 06:00:00"):
+            add_manual(client, 1_100)
+            d = client.get("/dashboard").json()
+        assert d["change_since_last_month"] == {"amount_chf": 100.0, "since": "2026-11-30", "pct": 10.0}
+        assert [p["total_chf"] for p in d["history"]] == [1_000.0, 1_100.0]
+
+    def test_a_month_that_only_they_recorded_is_not_on_the_curve(self, client):
+        with freeze_time("2026-10-25 06:00:00"):
+            self.seed(client)
+        with freeze_time("2026-12-01 06:00:00"):
+            add_manual(client, 1_000)
+            d = client.get("/dashboard").json()
+        assert [p["month"] for p in d["history"]] == ["2026-12"]
+        assert d["change_since_last_month"] is None
+
+    def test_their_rebuilt_past_and_gaps_are_left_out(self, client):
+        repo().replace_reconstruction(
+            [{"date": "2026-09-30", "source": source, "total_chf": value, "available_chf": value,
+              "invested_chf": 0.0, "locked_chf": 0.0} for source, value in [("neon", 700.0), ("wise", 300.0)]],
+            [{"source": "neon", "start": None, "end": "2026-04-30", "reason": "no statement"}],
+        )
+        with freeze_time("2026-10-05 06:00:00"):
+            d = client.get("/dashboard").json()
+        assert [p["total_chf"] for p in d["history"]] == [300.0, 0]
+        assert d["history_gaps"] == []
 
 class TestCashWithdrawals:
 
@@ -143,7 +207,7 @@ class TestCashWithdrawals:
         assert client.post("/cash-withdrawals", json=body).status_code in (400, 422)
 
     def test_cash_does_not_change_net_worth(self, client):
-        client.post("/holdings/finpension", json={"value_chf": 10_000})
+        add_manual(client, 10_000)
         before = client.get("/dashboard").json()["total_chf"]
         client.post("/cash-withdrawals", json={"amount_chf": 300, "date": "2026-11-02"})
         assert client.get("/dashboard").json()["total_chf"] == before
@@ -155,16 +219,29 @@ class TestSpending:
         with freeze_time(today):
             return {m["month"]: m for m in client.get("/dashboard").json()["spending"]}
 
-    def test_neon_outflows_are_spending(self, client):
-        upload_neon(client)
-        may = self.spending(client)["2026-05"]
-        # Every negative row of the May fixture; income and refunds are not spending.
-        assert may["total_chf"] == 150 + 45 + 200 + 80 + 120 + 500 + 60 + 30 + 1000
-        assert may["cash_chf"] == 0
+    def bank_line(self):
+        """Money coming in: the bank feeds May without adding to its spending."""
+        add_wise_tx("IN-0", "2026-05-01", 900.0, "DEPOSIT")
 
-    def test_this_month_and_last_month_are_returned(self, client):
-        months = self.spending(client, "2026-06-03 12:00:00")
-        assert list(months) == ["2026-06", "2026-05"]
+    def test_hidden_neon_statements_are_not_spending(self, client):
+        upload_neon(client)
+        assert self.spending(client) == {}
+        assert repo().get_neon_transaction_count() > 0
+
+    def test_no_month_is_reported_without_bank_data(self, client):
+        client.post("/cash-withdrawals", json={"amount_chf": 200, "date": "2026-05-25"})
+        assert self.spending(client) == {}
+
+    def test_only_the_months_a_bank_feeds_are_returned_newest_first(self, client):
+        add_wise_tx("CARD-1", "2026-05-10", -40.0)
+        assert list(self.spending(client, "2026-06-03 12:00:00")) == ["2026-05"]
+        add_wise_tx("CARD-2", "2026-06-01", -5.0)
+        assert list(self.spending(client, "2026-06-03 12:00:00")) == ["2026-06", "2026-05"]
+
+    def test_a_fed_month_with_nothing_spent_reads_zero(self, client):
+        self.bank_line()
+        may = self.spending(client)["2026-05"]
+        assert (may["total_chf"], may["cash_chf"]) == (0.0, 0.0)
 
     def test_wise_debits_count_but_internal_moves_do_not(self, client):
         add_wise_tx("CARD-1", "2026-05-10", -40.0)
@@ -173,34 +250,26 @@ class TestSpending:
         add_wise_tx("IN-1", "2026-05-13", 900.0, "DEPOSIT")
         assert self.spending(client)["2026-05"]["total_chf"] == 40.0
 
-    def test_neon_space_moves_are_not_spending(self, client):
-        csv = (
-            'Date;Amount;Original amount;Original currency;Exchange rate;Description;Subject;Category;Tags;Wise;Spaces\n'
-            '"2026-05-10";"-600.00";"-600.00";"CHF";"1.0";"To Space";"";"finances";"";"no";"yes"\n'
-            '"2026-05-11";"-25.00";"-25.00";"CHF";"1.0";"Coop";"";"food";"";"no";"no"\n'
-        ).encode()
-        client.post("/holdings/neon/upload", files={"file": ("may.csv", csv, "text/csv")})
-        assert self.spending(client)["2026-05"]["total_chf"] == 25.0
-
-    def test_cash_without_bank_line_yet_counts_as_spending(self, client):
+    def test_cash_without_a_matching_bank_line_counts_as_spending(self, client):
+        self.bank_line()
         client.post("/cash-withdrawals", json={"amount_chf": 200, "date": "2026-05-25"})
         may = self.spending(client)["2026-05"]
         assert (may["total_chf"], may["cash_chf"]) == (200.0, 200.0)
 
     def test_cash_matching_an_atm_debit_is_counted_once(self, client):
-        # The May fixture has "ZKB ATM" -200.00 on 2026-05-25.
         client.post("/cash-withdrawals", json={"amount_chf": 200, "date": "2026-05-24", "note": "ATM"})
-        upload_neon(client)
+        add_wise_tx("ATM-1", "2026-05-25", -200.0)
+        add_wise_tx("CARD-1", "2026-05-10", -40.0)
         may = self.spending(client)["2026-05"]
-        assert may["total_chf"] == 2185.0  # same as without the cash record
+        assert may["total_chf"] == 240.0  # same as without the cash record
         assert may["cash_chf"] == 200.0
 
     def test_two_withdrawals_cannot_share_one_debit(self, client):
-        upload_neon(client)
+        add_wise_tx("ATM-1", "2026-05-25", -200.0)
         client.post("/cash-withdrawals", json={"amount_chf": 200, "date": "2026-05-25"})
         client.post("/cash-withdrawals", json={"amount_chf": 200, "date": "2026-05-26"})
         may = self.spending(client)["2026-05"]
-        assert may["total_chf"] == 2185.0 + 200.0
+        assert may["total_chf"] == 400.0
         assert may["cash_chf"] == 400.0
 
 
@@ -208,9 +277,9 @@ class TestCurveFollowsEveryChange:
 
     def test_manual_entry_writes_todays_snapshot(self, client):
         with freeze_time("2026-10-31 20:00:00"):
-            client.post("/holdings/finpension", json={"value_chf": 40_000})
+            add_manual(client, 40_000)
         with freeze_time("2026-11-01 08:00:00"):
-            client.post("/holdings/finpension", json={"value_chf": 41_500})
+            add_manual(client, 41_500)
             d = client.get("/dashboard").json()
         assert d["history"] == [
             {"month": "2026-10", "date": "2026-10-31", "total_chf": 40_000.0, "reconstructed": False, "missing": []},
@@ -220,7 +289,8 @@ class TestCurveFollowsEveryChange:
 
     def test_history_reaches_back_to_the_first_snapshot(self, client):
         for day, total in [("2022-01-28", 100.0), ("2024-06-30", 2_000.0), ("2026-10-31", 40_000.0)]:
-            repo().upsert_snapshot(day, "total", total, total, 0.0, 0.0)
+            for source in ("frankly", "total"):
+                repo().upsert_snapshot(day, source, total, total, 0.0, 0.0)
         with freeze_time("2026-11-20 08:00:00"):
             d = client.get("/dashboard").json()
         assert [p["month"] for p in d["history"]] == ["2022-01", "2024-06", "2026-10", "2026-11"]
@@ -234,7 +304,7 @@ class TestCurveFollowsEveryChange:
 
     def test_history_converts_to_display_currency(self, client):
         with freeze_time("2026-10-31 20:00:00"):
-            client.post("/holdings/finpension", json={"value_chf": 40_000})
+            add_manual(client, 40_000)
         repo().put_fx_rate("CHF", "USD", "2026-11-01", 1.25)
         with freeze_time("2026-11-01 08:00:00"):
             d = client.get("/dashboard?currency=USD").json()

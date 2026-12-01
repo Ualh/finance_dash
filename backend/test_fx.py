@@ -129,7 +129,7 @@ class TestDashboardCurrency:
 
     def test_dashboard_defaults_to_chf(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "api", "pension", 100_000)
+        seed_holding(repo, "frankly", "api", "pension", 100_000)
 
         resp = client.get("/dashboard")
         assert resp.status_code == 200
@@ -139,7 +139,7 @@ class TestDashboardCurrency:
 
     def test_dashboard_with_usd_converts(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "api", "pension", 100_000)
+        seed_holding(repo, "frankly", "api", "pension", 100_000)
         repo.put_fx_rate("CHF", "USD", "2026-06-16", 1.10)
 
         with freeze_time("2026-06-16 12:00:00"):
@@ -154,7 +154,7 @@ class TestDashboardCurrency:
 
     def test_dashboard_converts_buckets_and_sources(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "api", "pension", 80_000)
+        seed_holding(repo, "frankly", "api", "pension", 80_000)
         seed_holding(repo, "postfinance", "api", "cash", 20_000)
         repo.put_fx_rate("CHF", "USD", "2026-06-16", 2.0)
 
@@ -166,7 +166,7 @@ class TestDashboardCurrency:
         assert data["total_chf"] == 200_000.0
         assert data["buckets"]["locked"] == 160_000.0
         assert data["buckets"]["available"] == 40_000.0
-        assert data["sources"]["finpension"]["total_chf"] == 160_000.0
+        assert data["sources"]["frankly"]["total_chf"] == 160_000.0
         assert data["sources"]["postfinance"]["total_chf"] == 40_000.0
 
 

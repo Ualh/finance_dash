@@ -1,10 +1,14 @@
-"""Money spent per calendar month: Neon and Wise outflows plus cash withdrawals, each counted once.
+"""Money spent per calendar month: bank outflows plus cash withdrawals, each counted once.
 
-- Neon: negative transactions, except moves into or out of a Space (same account).
+A month is reported only when a bank feeds it (it has a stored statement line): without bank
+data, a figure would read as "nothing spent". Hidden sources (database.HIDDEN_SOURCES, today
+Neon) neither feed a month nor count in it.
+
+- Neon (while not hidden): negative transactions, except moves into or out of a Space (same account).
 - Wise: stored debits, except conversions and moves between the user's own balances
   (the API no longer provides statements, so only previously stored lines count).
 - Cash: a withdrawal is spending in the month it was taken out. When the matching
-  ATM debit is already in Neon or Wise (same amount within 3 days) that debit is the
+  ATM debit is already in a bank feed (same amount within 3 days) that debit is the
   spending and the cash record only labels it, so nothing is counted twice whether
   the bank data arrives before or after the cash is recorded.
 
@@ -16,7 +20,7 @@ from __future__ import annotations
 from calendar import monthrange
 from datetime import date, timedelta
 
-from backend.database import SQLiteRepository
+from backend.database import HIDDEN_SOURCES, SQLiteRepository
 from backend.sources.wise import INTERNAL_DETAIL_TYPES
 
 MATCH_WINDOW_DAYS = 3
@@ -27,10 +31,16 @@ def _month_bounds(month: str) -> tuple[date, date]:
     return date(year, mon, 1), date(year, mon, monthrange(year, mon)[1])
 
 
+def _fed_by_a_bank(repo: SQLiteRepository, month: str) -> bool:
+    first, last = _month_bounds(month)
+    return bool(repo.bank_sources_with_lines(first.isoformat(), last.isoformat()) - HIDDEN_SOURCES)
+
+
 def month_spending(repo: SQLiteRepository, month: str) -> dict:
     first, last = _month_bounds(month)
     window = timedelta(days=MATCH_WINDOW_DAYS)
-    debits = repo.list_bank_debits((first - window).isoformat(), (last + window).isoformat(), INTERNAL_DETAIL_TYPES)
+    debits = [d for d in repo.list_bank_debits((first - window).isoformat(), (last + window).isoformat(),
+                                                INTERNAL_DETAIL_TYPES) if d["source"] not in HIDDEN_SOURCES]
     cash = repo.list_cash_withdrawals((first - window).isoformat(), (last + window).isoformat())
 
     # Pair each cash withdrawal with at most one bank debit of the same amount nearby.
@@ -63,7 +73,7 @@ def month_spending(repo: SQLiteRepository, month: str) -> dict:
 
 
 def recent_spending(repo: SQLiteRepository, today: date) -> list[dict]:
-    """This month and last month, newest first."""
+    """This month and last month, newest first, keeping only the months a bank feeds."""
     this_month = today.strftime("%Y-%m")
     last_month = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
-    return [month_spending(repo, this_month), month_spending(repo, last_month)]
+    return [month_spending(repo, month) for month in (this_month, last_month) if _fed_by_a_bank(repo, month)]

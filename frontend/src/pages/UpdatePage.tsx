@@ -43,14 +43,6 @@ const UpdatePage: React.FC = () => {
   const [status, setStatus] = useState<Status>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const [csvStatus, setCsvStatus] = useState<Status>(null);
-  const [csvSubmitting, setCsvSubmitting] = useState(false);
-
-  const [finpension, setFinpension] = useState("");
-  const [finpensionCurrent, setFinpensionCurrent] = useState<number | null>(null);
-  const [finpensionStatus, setFinpensionStatus] = useState<Status>(null);
-  const [finpensionSaving, setFinpensionSaving] = useState(false);
-
   const [cashAmount, setCashAmount] = useState("");
   const [cashDate, setCashDate] = useState(todayIso);
   const [cashNote, setCashNote] = useState("");
@@ -60,40 +52,16 @@ const UpdatePage: React.FC = () => {
 
   const loadCurrent = useCallback(async () => {
     try {
-      const [holdings, cash] = await Promise.all([api.listHoldings(), api.listCashWithdrawals()]);
-      const fin = holdings.holdings.find((h) => h.source === "finpension");
-      setFinpensionCurrent(fin ? fin.value_chf : null);
+      const cash = await api.listCashWithdrawals();
       setWithdrawals(cash.withdrawals.slice(0, 5));
     } catch {
-      // The forms still work; only the hints are missing.
+      // The forms still work; only the recent withdrawals are missing.
     }
   }, [api]);
 
   useEffect(() => {
     loadCurrent();
   }, [loadCurrent]);
-
-  const handleFinpension = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const amount = parsePositiveAmount(finpension);
-    if (!amount.ok) {
-      setFinpensionStatus({ ok: false, msg: amount.message });
-      return;
-    }
-    const num = amount.value;
-    setFinpensionSaving(true);
-    setFinpensionStatus(null);
-    try {
-      await api.updateFinpension(num, "Finpension");
-      setFinpensionStatus({ ok: true, msg: `Finpension saved: ${formatMoney(num)}.` });
-      setFinpension("");
-      loadCurrent();
-    } catch (err) {
-      setFinpensionStatus({ ok: false, msg: (err as Error).message });
-    } finally {
-      setFinpensionSaving(false);
-    }
-  };
 
   const handleCash = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,79 +134,8 @@ const UpdatePage: React.FC = () => {
     }
   };
 
-  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.name.toLowerCase().endsWith(".csv")) {
-      setCsvStatus({ ok: false, msg: "Only .csv files are accepted." });
-      return;
-    }
-
-    setCsvSubmitting(true);
-    setCsvStatus(null);
-
-    try {
-      const res = await api.uploadNeonCsv(file);
-      const chf = res.balance.toLocaleString("de-CH", { minimumFractionDigits: 2 });
-      if (res.transactions_parsed === 0) {
-        setCsvStatus({
-          ok: true,
-          msg: `This file was already imported — nothing to add. Balance unchanged at CHF ${chf}.`,
-        });
-        return;
-      }
-      setCsvStatus({
-        ok: true,
-        msg: `Neon CSV uploaded: ${res.transactions_parsed} new transaction(s), balance = CHF ${chf}.`,
-      });
-    } catch (err) {
-      setCsvStatus({ ok: false, msg: (err as Error).message });
-    } finally {
-      setCsvSubmitting(false);
-      e.target.value = "";
-    }
-  };
-
   return (
     <div className="mx-auto max-w-md space-y-10">
-      <section className="space-y-4">
-        <h2 className={HEADING}>This month</h2>
-        <div className="space-y-2">
-          <label className="flex cursor-pointer items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-white px-4 py-6 text-sm text-slate-500 hover:border-brand-400 hover:text-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-brand-500">
-            <input
-              type="file"
-              // Broad accept list: mobile file pickers grey out CSVs when the
-              // filter is just ".csv", since the device MIME type often differs.
-              accept=".csv,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel"
-              onChange={handleCsvUpload}
-              disabled={csvSubmitting}
-              className="sr-only"
-            />
-            {csvSubmitting ? "Uploading…" : "Upload Neon CSV"}
-          </label>
-          <StatusLine status={csvStatus} />
-        </div>
-        <form onSubmit={handleFinpension} className="space-y-2">
-          <label className={LABEL} htmlFor="finpension">Finpension (CHF)</label>
-          <div className="flex gap-2">
-            <input
-              id="finpension"
-              type="text"
-              inputMode="decimal"
-              value={finpension}
-              onChange={(e) => setFinpension(e.target.value)}
-              placeholder={finpensionCurrent != null ? String(Math.round(finpensionCurrent)) : "e.g. 42000"}
-              className={INPUT}
-            />
-            <Button type="submit" disabled={finpensionSaving}>
-              {finpensionSaving ? "Saving…" : "Save"}
-            </Button>
-          </div>
-          <StatusLine status={finpensionStatus} />
-        </form>
-      </section>
-
       <section className="space-y-4">
         <h2 className={HEADING}>Cash withdrawal</h2>
         <form onSubmit={handleCash} className="space-y-3">

@@ -1,8 +1,8 @@
 # finance_dash
 
-Local-first personal finance dashboard for Swiss banking. Ingest CSV exports,
-Binance crypto balances, and manual holdings into a single SQLite database, then
-view everything through a clean React dashboard.
+Local-first personal finance dashboard. Sync Binance, Wise and IBKR (plus any
+holding typed by hand) into a single SQLite database, then view everything
+through a clean React dashboard.
 
 ## Architecture
 
@@ -45,33 +45,46 @@ The dashboard is one screen: net worth, the change since the end of last month,
 the month-by-month curve from the earliest month any account can be rebuilt for to today (on a
 time axis, so months without a snapshot keep their width; rebuilt months are dashed and months
 nothing is known for leave a hole), each source with the date its figure is valid for
-(orange when older than 35 days), and what was spent this month and last month.
+(orange when older than 35 days), and what was spent in each of this month and last month that
+a bank feeds.
 
 ## Data sources
 
 | Source | Type | How it works |
 |--------|------|-------------|
-| **Neon** | CSV upload, monthly | Export the month's statement CSV in the Neon app and upload it on the Update page. Balance = anchor + all stored transactions. |
-| **Finpension** | Manual, monthly | Type the value shown in the Finpension app on the Update page. |
 | **Binance** | Automatic | Read-only API key. Every wallet (Spot, Funding, Earn, …) is valued through `GET /sapi/v1/asset/wallet/balance`, one line per wallet. |
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
 | **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value. |
 | **Cash withdrawals** | Manual | Amount, date and an optional note on the Update page. |
 | **Other holdings** | Manual | Any account in any currency (converted to CHF) from the Update page. |
 
-Neon and Finpension have no API for individuals, so they stay a two-minute
-monthly gesture. Automatic sources are synced only when their credentials are in
-`.env`, including the very first time (no existing row is needed).
+Automatic sources are synced only when their credentials are in `.env`,
+including the very first time (no existing row is needed).
+
+### Hidden sources (Neon, Finpension)
+
+Neon and Finpension have no API for individuals, so the dashboard shows
+neither: they are left out of the total, the source rows, the curve, "since last
+month", spending, `GET /holdings` and `GET /freshness`, and the Update and
+Settings pages have no field for them. Their stored rows are kept, and the
+upload and recompute endpoints in the diagram still store data without showing it.
+They return by leaving `HIDDEN_SOURCES` (`backend/database.py`) once they arrive
+automatically. A recorded day counts on the curve only when it holds a shown
+source's snapshot.
 
 ### Spending and cash
 
-Spending for a month = Neon outflows (except moves into or out of a Space) +
-already-stored Wise debits (except conversions and moves between your own balances) + cash
-withdrawals that have no matching bank line. A cash withdrawal and an ATM debit
-of the same amount within 3 days are the same money and are counted once,
-whether the bank data arrives before or after the cash is recorded. Cash records
-never change net worth: the bank balance already fell when the cash left it, and
-cash in hand is treated as spent.
+A month's spending is shown only when a bank feeds it, that is when it has a
+stored statement line from a shown source. Today only stored Wise statement lines
+can, and Wise no longer provides them (see below), so a month without any has no
+spending line at all rather than CHF 0.
+
+Spending for a fed month = stored Wise debits (except conversions and moves
+between your own balances) + cash withdrawals that have no matching bank line. A
+cash withdrawal and an ATM debit of the same amount within 3 days are the same
+money and are counted once, whether the bank data arrives before or after the
+cash is recorded. Cash records never change net worth: the bank balance already
+fell when the cash left it, and cash in hand is treated as spent.
 
 ### Past data (history backfill)
 
@@ -124,7 +137,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 
 | Account | How it is rebuilt | Where it cannot be |
 |---------|-------------------|--------------------|
-| Neon | Anchor + transactions up to each month-end, the live balance's rule; before the anchor, the anchor less the stored transactions in between | Before the first stored statement |
+| Neon (hidden: rebuilt, not drawn) | Anchor + transactions up to each month-end, the live balance's rule; before the anchor, the anchor less the stored transactions in between | Before the first stored statement |
 | Binance | Walked backward from the earliest stored daily balance snapshot, undoing every stored flow; before that, replayed forward from the empty account at its first activity. Valued at each asset's monthly close on Binance (USDT pair), fiat at the ECB rate, and USD at the ECB USD/CHF rate (Frankfurter), cached in `fx_rates` | Where neither walk holds up: an asset would be short by more than a dollar, so trades or transfers are missing (the API serves trades only for pairs still listed) |
 | Wise | Activity feed replayed forward from zero, per currency, a day at a time, valued at the ECB rate | From the first day a balance would go below zero, or a payment the feed does not split by balance, until the first sync: the feed does not say which transfers were paid from the balance |
 
@@ -136,8 +149,7 @@ Airdrops and Earn interest are not in the activity, so the backward walk counts 
 early.
 
 The rebuild needs no credentials, only Binance's public klines and Frankfurter. It runs at the
-end of every backfill; to run it alone (after uploading an older Neon statement, moving the
-Neon anchor, or deploying a change to it):
+end of every backfill; to run it alone (for instance after deploying a change to it):
 
 ```bash
 .venv/bin/python -m backend.history --reconstruct-only
@@ -240,53 +252,50 @@ systemctl --user daemon-reload
 systemctl --user enable --now finance-dash.service
 ```
 
-### Daily sync and backup (planned, not installed yet)
+### Daily sync and backup
 
-`deploy/systemd/` also holds two timers that are **not installed on stella
-yet**, so nothing syncs or backs up on its own today; automatic sources sync
-when you press sync on the dashboard (`POST /sync/all`).
+Two user timers, installed and enabled on stella (with lingering on, so they run
+while nobody is logged in):
 
-| Unit | What it will do |
-|------|-----------------|
-| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs Binance, Wise and IBKR and writes the day's snapshot |
+| Unit | What it does |
+|------|--------------|
+| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Wise, IBKR) and writes the day's snapshot |
 | `finance-dash-backup.timer` | 06:30 daily: `python -m backend.backup`, a consistent SQLite copy in `~/backups/finance_dash/`, last 30 kept |
 
-To install them later: copy `finance-dash-*.service` and `finance-dash-*.timer`
-to `~/.config/systemd/user/`, run `systemctl --user daemon-reload`, then
+To install them on a new machine: copy `deploy/systemd/finance-dash-*.service`
+and `finance-dash-*.timer` to `~/.config/systemd/user/`, run
+`systemctl --user daemon-reload`, then
 `systemctl --user enable --now finance-dash-sync.timer finance-dash-backup.timer`.
 Without `loginctl enable-linger $USER`, user timers only run while you are
-logged in.
+logged in. The sync button on the dashboard runs the same sync on demand.
 
 ### Access via Tailscale (mobile / remote)
 
 From the phone, open `http://<tailscale-ip>:8001`. The port must not be exposed
 to the public internet; only Tailscale peers should reach it.
 
-## Monthly reminder
+## Freshness
 
-On the 1st of each month: upload last month's Neon CSV and type the Finpension
-value on the Update page. A reminder (for example a card filed by firstmate)
-reads `GET /freshness`:
+`GET /freshness` lists how old each shown source's figure is:
 
 ```json
 {
   "stale_after_days": 35,
-  "stale": ["neon", "finpension"],
-  "actions": ["Upload last month's Neon CSV on the Update page",
-              "Type the current Finpension value on the Update page"],
-  "sources": [{"source": "neon", "label": "Neon", "kind": "manual",
-               "as_of": "2026-06-03", "age_days": 151, "stale": true,
-               "action": "Upload last month's Neon CSV on the Update page"}]
+  "stale": ["wise"],
+  "actions": ["Check the Wise sync (keys in .env, sync log)"],
+  "sources": [{"source": "wise", "label": "Wise", "kind": "automatic",
+               "as_of": "2026-10-01", "age_days": 40, "stale": true,
+               "action": "Check the Wise sync (keys in .env, sync log)"}]
 }
 ```
 
-Neon and Finpension are always listed, even before their first entry. A
-source is stale when its figure is more than 35 days old (Neon counts from its
-latest transaction, not the upload day; automatic sources from their last good
-sync). An empty `stale` list means nothing to ask for.
+Configured automatic sources are listed even before their first sync, and every
+holding typed by hand is listed. A source is stale when its figure is more than
+35 days old (automatic sources count from their last good sync). An empty
+`stale` list means nothing needs attention.
 
-Every change (upload, manual value, sync) rewrites today's snapshot, so the
-curve and "since last month" move as soon as the monthly entry is done.
+Every change (sync, manual value) rewrites today's snapshot, so the curve and
+"since last month" move with it.
 
 ## Configuration
 
@@ -309,13 +318,13 @@ finance_dash/
 │   ├── api.py           # Routes
 │   ├── config.py        # App configuration
 │   ├── database.py      # SQLite repository
-│   ├── csv_source/      # Neon CSV parser
+│   ├── csv_source/      # Neon CSV parser (hidden source)
 │   ├── fx/              # FX rate service
 │   ├── sources/         # Binance, Wise, IBKR adapters
 │   ├── sync/            # Sync engine (automatic sources)
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
-│   ├── freshness.py     # Per-source age, stale list for the reminder
+│   ├── freshness.py     # Per-source age and stale list
 │   ├── spending.py      # Monthly spending, cash matched once
 │   ├── backup.py        # Daily SQLite backup
 │   └── tests/           # Pytest test suite

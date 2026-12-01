@@ -2,7 +2,7 @@ export interface SourceInfo {
   source: string;
   label: string;
   kind: "manual" | "automatic";
-  /** Date the figure is valid for (Neon: latest transaction; automatic: last good sync). */
+  /** Date the figure is valid for (manual: last entry; automatic: last good sync). */
   as_of: string | null;
   age_days: number | null;
   stale: boolean;
@@ -60,13 +60,12 @@ export interface DashboardResponse {
   change_since_last_month: { amount_chf: number; since: string; pct: number | null } | null;
   history: MonthPoint[];
   history_gaps: HistoryGap[];
+  /** This month and last month, newest first; a month no bank feeds is left out. */
   spending: MonthSpending[];
   sources: Record<string, SourceInfo>;
   stale_after_days: number;
   /** When the latest sync of an automatic source ran (ISO timestamp, UTC), whatever its outcome. */
   last_sync_at: string | null;
-  /** When a Neon CSV was last uploaded (ISO timestamp, UTC). */
-  last_neon_import_at: string | null;
   _fx?: FxInfo;
 }
 
@@ -82,17 +81,6 @@ export interface CashWithdrawalInput {
   amount_chf: number;
   date: string;
   note?: string;
-}
-
-export interface HoldingResponse {
-  holding: Record<string, unknown>;
-}
-
-export interface NeonUploadResponse {
-  balance: number;
-  transactions_parsed: number;
-  total_transactions: number;
-  holding: Record<string, unknown>;
 }
 
 export interface SyncAllResponse {
@@ -139,12 +127,6 @@ export interface AddHoldingResponse {
     last_updated: string;
   };
   fx: { rate: number; stale: boolean; currency: string };
-}
-
-export interface NeonRecomputeResponse {
-  balance: number;
-  total_transactions: number;
-  holding: Record<string, unknown>;
 }
 
 export interface HoldingUpdateResponse {

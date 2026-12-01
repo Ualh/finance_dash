@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from .config import load_config
 from .csv_source.neon import archive_csv, parse_neon_csv
-from .database import LIQUIDITY_BUCKET, SQLiteRepository
+from .database import HIDDEN_SOURCES, LIQUIDITY_BUCKET, SQLiteRepository
 from .freshness import LABELS, NOTES, STALE_AFTER_DAYS, source_freshness
 from .fx import convert as fx_convert
 from .fx import convert_to_chf
@@ -91,7 +91,7 @@ def _today() -> date_type:
 
 @app.get("/dashboard")
 def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], currency: str = "CHF") -> dict:
-    agg = repo.get_aggregate_holdings()
+    agg = repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES)
     today = _today()
     history = monthly_history(repo, agg["total_chf"], today)
 
@@ -121,7 +121,6 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
         "sources": sources,
         "stale_after_days": STALE_AFTER_DAYS,
         "last_sync_at": repo.get_last_sync_run(),
-        "last_neon_import_at": repo.get_last_neon_upload(),
     }
 
     target = currency.upper()
@@ -147,7 +146,7 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
 
 @app.get("/freshness")
 def freshness(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
-    """What the monthly reminder needs: which sources are older than the stale threshold and what to do."""
+    """Which shown sources are older than the stale threshold, and what to do about them."""
     entries = source_freshness(repo, _today())
     stale = [e for e in entries if e["stale"]]
     return {
@@ -297,6 +296,9 @@ def add_manual_holding(body: ManualHoldingInput, repo: Annotated[SQLiteRepositor
     if body.asset_class not in LIQUIDITY_BUCKET:
         raise HTTPException(400, f"Unknown asset_class '{body.asset_class}'")
 
+    if _slugify(label) in HIDDEN_SOURCES:
+        raise HTTPException(400, f"'{label}' is not shown on the dashboard; it returns once it syncs automatically")
+
     conv = convert_to_chf(repo, body.amount, body.currency)
     holding = repo.upsert_holding(
         source=_slugify(label),
@@ -313,8 +315,7 @@ def add_manual_holding(body: ManualHoldingInput, repo: Annotated[SQLiteRepositor
 
 @app.get("/holdings")
 def list_holdings(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
-    holdings = repo.list_holdings()
-    return {"holdings": holdings}
+    return {"holdings": [h for h in repo.list_holdings() if h["source"] not in HIDDEN_SOURCES]}
 
 
 @app.put("/holdings/{holding_id}")

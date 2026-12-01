@@ -1,11 +1,11 @@
 ---
 name: verify-finance-dash
-description: Drive finance_dash (the personal net-worth dashboard) through its real web UI in a private, disposable instance and capture proof (screenshots, accessibility snapshots, API and database reads). Use to prove a change to the dashboard, the Update page (Neon CSV, Finpension, cash, other holdings) or Settings actually works in the running app, not only in tests.
+description: Drive finance_dash (the personal net-worth dashboard) through its real web UI in a private, disposable instance and capture proof (screenshots, accessibility snapshots, API and database reads). Use to prove a change to the dashboard, the Update page (cash, other holdings) or Settings actually works in the running app, not only in tests.
 ---
 
 # Verify finance_dash
 
-finance_dash is a FastAPI app that serves the API and the built React frontend from one process. The captain uses the web UI, mostly on the phone over Tailscale: the Dashboard (net worth, sources, spending), the Update page for the monthly gestures, and Settings. That web UI is the surface this skill drives. Other surfaces, not driven here: the JSON API on its own (`/freshness` feeds the monthly reminder), the history backfill CLI (`python -m backend.history`, real Binance and Wise accounts only) and the backup CLI (`python -m backend.backup`).
+finance_dash is a FastAPI app that serves the API and the built React frontend from one process. The captain uses the web UI, mostly on the phone over Tailscale: the Dashboard (net worth, sources, spending), the Update page for cash and hand-typed holdings, and Settings. That web UI is the surface this skill drives. Other surfaces, not driven here: the JSON API on its own (`/freshness` included), the history backfill CLI (`python -m backend.history`, real Binance and Wise accounts only) and the backup CLI (`python -m backend.backup`).
 
 Verification means using the real app: build the frontend, start the server, click through the page in a browser, then read the result back from a second view. Tests passing is not proof.
 
@@ -45,7 +45,7 @@ $S launch $RUN
 # ready: http://127.0.0.1:41234 (pid 12345, db /tmp/finance-dash-verify/<run>/finance_dash.db)
 ```
 
-What it does: runs `npm run build` with an empty `VITE_API_BASE_URL` (the production build, served by FastAPI from `frontend/dist`), then starts `uvicorn backend.api:app` on `127.0.0.1:<free port>` with `FINANCE_DASH_DB_FILE` in the scratch dir `${TMPDIR:-/tmp}/finance-dash-verify/<run>/`. The schema is created on startup from an empty file, so there is no seed: a fresh instance is a fresh install (net worth `CHF 0`, Neon and Finpension `Never`). Ready means `/dashboard` returns its JSON and `/` serves the built page, not only that the port answers. Startup takes about 6 s. Server log: `<scratch dir>/server.log`; build log: `build.log` next to it.
+What it does: runs `npm run build` with an empty `VITE_API_BASE_URL` (the production build, served by FastAPI from `frontend/dist`), then starts `uvicorn backend.api:app` on `127.0.0.1:<free port>` with `FINANCE_DASH_DB_FILE` in the scratch dir `${TMPDIR:-/tmp}/finance-dash-verify/<run>/`. The schema is created on startup from an empty file, so there is no seed: a fresh instance is a fresh install (net worth `CHF 0`, no source rows, no spending lines). Ready means `/dashboard` returns its JSON and `/` serves the built page, not only that the port answers. Startup takes about 6 s. Server log: `<scratch dir>/server.log`; build log: `build.log` next to it.
 
 Options: `FD_VERIFY_PORT=<port>` to choose the port; `FD_VERIFY_ALLOW_FX=1` to let the backend reach the public FX service (`api.frankfurter.dev`, no account). Without it, every currency conversion falls back to rate 1.0 and the page says `Old exchange rate`.
 
@@ -67,7 +67,7 @@ $S doctor $RUN
 
 A `FAIL` on the last line means HEAD moved or a tracked file changed since launch: `stop` and `launch` again so the build matches the code under test.
 
-One live run per checkout: `launch` refuses while another run id from the same checkout is still up, because `stop` tells a run's Neon uploads apart only from the files present at its launch.
+One live run per checkout: `launch` refuses while another run id from the same checkout is still up.
 
 ## Drive
 
@@ -83,17 +83,16 @@ $S browser $RUN open "$URL/"
 $S browser $RUN resize 390 844              # phone width: the captain's view, with the bottom tab bar;
                                             # after the first open, which may move to a new tab
 $S browser $RUN click "$($S ref $RUN 'link "✏️ Update"')"
-$S browser $RUN fill "$($S ref $RUN 'textbox "Finpension (CHF)"')" 42000
-$S browser $RUN click "$($S ref $RUN 'button "Save"')"
-$S browser $RUN wait "Finpension saved"
+$S browser $RUN fill "$($S ref $RUN 'textbox "Amount (CHF)"')" 200
+$S browser $RUN click "$($S ref $RUN 'button "Record cash"')"
+$S browser $RUN wait "cash recorded"
 ```
 
 - Every action prints a fresh accessibility snapshot. Refs like `@g7:4_5` are generation-tagged and go stale after the next action: look elements up with `ref` by role and accessible name, as the snapshot prints them (`button "Sync now"`, `textbox "Note"`, `link "⚙️ Settings"`).
 - Wait for text (`wait "<text>"`), never a fixed sleep.
-- File inputs: `upload <ref> <absolute path>` on `button "Upload Neon CSV"` (the hidden file input). `chrome-devtools-axi` only reads upload files under the directory it runs from, so the wrapper runs an upload from the file's own directory; called directly, an upload from elsewhere fails with `Access denied: path … is not within any of the configured workspace roots`.
-- Date fields: `fill` does not reach React. Click the field's month spinbutton (`spinbutton "Month Month"` on the Update page, `spinbutton "Month"` in Settings), then `type MMDDYYYY`.
+- Date fields: `fill` does not reach React. Click the field's month spinbutton (`spinbutton "Month Month"` on the Update page), then `type MMDDYYYY`.
 - Amounts render with a no-break space after the currency (`CHF\u00a01'350`). Never pass an amount inside a name to `ref`; match on the words, and read amounts back with `sql` or `api`.
-- At desktop width the bottom tab bar is hidden and there is no other menu: navigate with `open "$URL/update"` instead, and say so in the proof. At phone width the `Noter` pill rides above the tab bar, so the tabs are clickable.
+- At desktop width the bottom tab bar is hidden and there is no other menu: navigate with `open "$URL/update"` instead, and say so in the proof. At phone width the `Noter` pill sits inside the tab bar, right of the tabs, so the tabs are clickable.
 
 The feature map in [`features/README.md`](features/README.md) has one recipe per user-facing feature. Read it before driving.
 
@@ -119,12 +118,11 @@ Standards:
 $S stop $RUN
 # stopped server pid 12345 (port 41234)
 # stopped browser session fdverify-<run>
-# removed archived upload <checkout>/data/csv_archive/neon/<timestamp>.csv   (one line per upload)
 # removed scratch state /tmp/finance-dash-verify/<run>
 # proof kept in <proof dir>
 ```
 
-`stop` kills only the process group launch started (by recorded pid, never by name, and only while that pid is still this run's uvicorn), stops this run's browser session, deletes the Neon CSV copies this run's uploads added to `<checkout>/data/csv_archive/neon/` (files that were there before launch stay), and removes the scratch dir with the database. It never touches the proof dir. Run it after every failed attempt too, then check the proof dir still holds your files. `frontend/dist` is left built; it is gitignored build output.
+`stop` kills only the process group launch started (by recorded pid, never by name, and only while that pid is still this run's uvicorn), stops this run's browser session, and removes the scratch dir with the database. It never touches the proof dir. Run it after every failed attempt too, then check the proof dir still holds your files. `frontend/dist` is left built; it is gitignored build output.
 
 ## What this stand-in does not cover
 
