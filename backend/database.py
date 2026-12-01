@@ -18,6 +18,10 @@ LIQUIDITY_BUCKET: dict[str, str] = {
     "other": "locked",
 }
 
+# Sources that cannot arrive automatically: their stored rows are kept, but they are neither
+# counted nor shown. A source leaves this set once it syncs on its own.
+HIDDEN_SOURCES = frozenset({"neon", "finpension"})
+
 
 class SQLiteRepository:
     def __init__(self, database_path: Path) -> None:
@@ -246,9 +250,11 @@ class SQLiteRepository:
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def get_aggregate_holdings(self) -> dict:
+    def get_aggregate_holdings(self, exclude: frozenset[str] = frozenset()) -> dict:
+        """Total, buckets and per-source sums of every holding whose source is not in `exclude`."""
         cursor = self._connection.cursor()
-        rows = cursor.execute("SELECT asset_class, value_chf FROM holdings").fetchall()
+        rows = [r for r in cursor.execute("SELECT source, asset_class, value_chf FROM holdings").fetchall()
+                if r["source"] not in exclude]
         total = 0.0
         buckets: dict[str, float] = {"available": 0.0, "invested": 0.0, "locked": 0.0}
         sources: dict[str, dict] = {}
@@ -262,6 +268,8 @@ class SQLiteRepository:
             "SELECT source, SUM(value_chf) as total, MAX(last_updated) as last_updated FROM holdings GROUP BY source"
         ).fetchall()
         for r in rows2:
+            if r["source"] in exclude:
+                continue
             sources[r["source"]] = {
                 "total_chf": r["total"] or 0.0,
                 "last_updated": r["last_updated"],
@@ -481,10 +489,6 @@ class SQLiteRepository:
         ).fetchone()
         return row["at"]
 
-    def get_last_neon_upload(self) -> Optional[str]:
-        row = self._connection.execute("SELECT MAX(uploaded_at) AS at FROM neon_uploads").fetchone()
-        return row["at"]
-
     def import_wise_transactions(self, rows: list[dict]) -> int:
         """Insert Wise statement lines, skipping any already stored (same reference and currency)."""
         cursor = self._connection.cursor()
@@ -515,6 +519,15 @@ class SQLiteRepository:
             (*sorted(wise_internal_types), start_date, end_date),
         ).fetchall()
         return [dict(r) for r in [*neon, *wise]]
+
+    def bank_sources_with_lines(self, start_date: str, end_date: str) -> set[str]:
+        """The banks with any stored statement line, in or out, between two dates inclusive."""
+        rows = self._connection.execute(
+            "SELECT 'neon' AS source FROM neon_transactions WHERE date BETWEEN ? AND ? "
+            "UNION SELECT 'wise' FROM wise_transactions WHERE date BETWEEN ? AND ?",
+            (start_date, end_date, start_date, end_date),
+        ).fetchall()
+        return {r["source"] for r in rows}
 
     def add_cash_withdrawal(self, date: str, amount_chf: float, note: Optional[str]) -> dict:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")

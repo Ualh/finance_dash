@@ -6,7 +6,9 @@ always means the same thing.
 
 ## Language
 
-### Neon (CSV source)
+### Neon (CSV source, hidden)
+
+Neon is a **Hidden source** (below): these terms describe its stored data.
 
 **Anchor**:
 A one-time *starting balance* (amount + date) the user sets for a CSV source.
@@ -32,13 +34,18 @@ _Avoid_: pot, sub-account, separate holding.
 ### Holdings & net worth
 
 **Holding**:
-A single valued line on the dashboard (e.g. `Neon (main)`, `Neon – Space`,
-`Finpension`, a Binance asset). `value_chf` is signed; negative = liability.
+A single stored valued line (e.g. a Wise currency balance, a Binance wallet, a hand-typed
+fund); it counts on the dashboard unless its source is hidden. `value_chf` is signed; negative = liability.
 
 **Liquidity bucket**:
 A runtime classification of each Holding into **Disponible** (available),
 **Investi** (invested), or **Bloqué** (locked), derived from `asset_class`.
 Never persisted.
+
+**Hidden source**:
+A source that cannot arrive automatically (Neon, Finpension). Its stored rows are kept, but it is
+neither counted nor shown.
+_Avoid_: deleted, archived, removed source.
 
 ### History
 
@@ -57,16 +64,15 @@ explain it. Listed under the curve; the months it covers leave that account out,
 every account misses is a hole in the curve.
 _Avoid_: missing data, hole (for the stretch itself).
 
-### Monthly ritual
+### Freshness & spending
 
 **Stale**:
-A source whose figure is more than 35 days old (Neon: its latest Transaction;
-automatic sources: their last good sync). Shown in orange and listed by
-`GET /freshness` for the monthly reminder.
+A source whose figure is more than 35 days old (automatic sources: their last good sync). Shown
+in orange and listed by `GET /freshness`.
 
 **Spending**:
-Money that left Neon or Wise for the outside world in a calendar month, plus
-Cash withdrawals with no matching bank line.
+Money that left a shown bank source for the outside world in a calendar month, plus Cash
+withdrawals with no matching bank line. A month no bank feeds has no Spending figure.
 _Avoid_: expenses, outflows.
 
 **Cash withdrawal**:

@@ -1,30 +1,24 @@
 """How old each source's figure is, and what to do about the stale ones.
 
 Feeds the per-source dates on the dashboard (orange when stale) and `GET /freshness`,
-which the monthly reminder reads to know what to ask for.
+which a reminder can read to know what needs attention. Hidden sources
+(database.HIDDEN_SOURCES) are not listed.
 """
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from typing import Optional
 
-from backend.database import SQLiteRepository
+from backend.database import HIDDEN_SOURCES, SQLiteRepository
 from backend.sync.engine import AUTOMATIC_SOURCES
 
 STALE_AFTER_DAYS = 35
 
-LABELS = {"neon": "Neon", "finpension": "Finpension", "binance": "Binance", "wise": "Wise", "ibkr": "IBKR"}
-MANUAL_ACTIONS = {
-    "neon": "Upload last month's Neon CSV on the Update page",
-    "finpension": "Type the current Finpension value on the Update page",
-}
+LABELS = {"binance": "Binance", "wise": "Wise", "ibkr": "IBKR"}
 # Quiet, permanent facts about a source, shown under its name on the dashboard.
 NOTES = {
     "wise": "Balances only: Wise statements need SCA signing, so they are not available through the API.",
 }
-# Always listed, even before their first entry: the monthly ritual needs both.
-EXPECTED_MANUAL = ("neon", "finpension")
-
 
 def _as_date(value: Optional[str]) -> Optional[date]:
     if not value:
@@ -58,12 +52,6 @@ def source_freshness(repo: SQLiteRepository, today: Optional[date] = None) -> li
         return max((h["last_updated"] for h in rows), default=None)
 
     entries = []
-    # Neon is only as fresh as its latest transaction, not the day a CSV was uploaded.
-    neon_as_of = repo.get_latest_neon_transaction_date() or last_updated("neon")
-    entries.append(_entry("neon", "Neon", "manual", neon_as_of, today, MANUAL_ACTIONS["neon"]))
-    entries.append(_entry("finpension", "Finpension", "manual", last_updated("finpension"), today,
-                          MANUAL_ACTIONS["finpension"]))
-
     automatic = {s.name: s for s in AUTOMATIC_SOURCES}
     for name, src in automatic.items():
         if not src.is_configured() and name not in by_source:
@@ -74,7 +62,7 @@ def source_freshness(repo: SQLiteRepository, today: Optional[date] = None) -> li
         entries.append(_entry(name, LABELS[name], "automatic", as_of, today, action))
 
     for source, rows in sorted(by_source.items()):
-        if source in EXPECTED_MANUAL or source in automatic:
+        if source in HIDDEN_SOURCES or source in automatic:
             continue
         label = rows[0]["label"] or source
         entries.append(_entry(source, label, "manual", last_updated(source), today,

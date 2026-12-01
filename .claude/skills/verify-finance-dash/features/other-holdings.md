@@ -33,8 +33,9 @@ Preconditions:
 ## Gotchas
 
 - A non-CHF currency asks the FX service. With outbound blocked (the default) the status ends `(USD → CHF @ 1, stale rate)` and the CHF value equals the amount: that proves the fallback, not a real conversion. Launch with `FD_VERIFY_ALLOW_FX=1` to prove `hold-fx` with a live rate.
+- The names `Neon` and `Finpension` are refused (`… is not shown on the dashboard …`): those sources are hidden.
 - The holding's id is its name in lower case with underscores; saving the exact same name again replaces it instead of adding a second row.
-- `Manual Holdings` also lists Finpension once a Finpension value exists, and lists the most recently saved holding first. `ref` returns the first `button "Edit"`, which is Verify fund's only while it is the newest; after any later save of another holding, the first `Edit` belongs to that one.
+- `Manual Holdings` lists the most recently saved holding first. `ref` returns the first `button "Edit"`, which is Verify fund's only while it is the newest; after any later save of another holding, the first `Edit` belongs to that one.
 - The Settings edit changes the CHF value only: a holding saved in USD keeps its old USD amount in `native_amount`.
 - In Settings the edit textbox has no label; `ref` finds it by role and current value as the snapshot prints them (`textbox value="12000"`).
-- At phone width the Settings tab is reachable by click: the `Noter` pill rides above the tab bar.
+- At phone width the Settings tab is reachable by click: the `Noter` pill sits to its right.

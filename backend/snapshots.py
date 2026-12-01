@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-from backend.database import SQLiteRepository
+from backend.database import HIDDEN_SOURCES, SQLiteRepository
 from backend.months import month_end, next_month
 
 
@@ -42,6 +42,10 @@ def _unknown_on(day: str, gaps: list[dict]) -> list[str]:
 def monthly_history(repo: SQLiteRepository, current_total: float, today: Optional[date] = None) -> dict:
     """Net worth at the end of each month, plus the change since the end of last month.
 
+    Hidden sources are left out of every month, so dropping one never reads as a loss. A recorded
+    day counts only when it holds a row of a shown source; its value is the stored total less the
+    hidden sources' rows.
+
     A month's value is its last recorded snapshot, plus the reconstructed month-end value of every
     source that snapshot did not cover yet; a month with no recorded snapshot is the sum of the
     reconstructed sources. The current month is the live total. `missing` names the sources in a
@@ -49,18 +53,25 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
     """
     today = today or datetime.now(timezone.utc).date()
     current_month = today.strftime("%Y-%m")
-    recorded: dict[str, dict] = {}
+    totals: dict[str, dict] = {}
+    hidden: dict[str, float] = defaultdict(float)
     covered: dict[str, set[str]] = defaultdict(set)
     rebuilt: dict[str, dict[str, dict]] = defaultdict(dict)
     for snap in repo.list_snapshots():  # ordered by date, so the last one of a month wins
-        month = snap["snapshot_date"][:7]
-        if snap["reconstructed"]:
-            rebuilt[month][snap["source"]] = snap
+        day = snap["snapshot_date"]
+        if snap["source"] in HIDDEN_SOURCES:
+            if not snap["reconstructed"]:
+                hidden[day] += snap["total_chf"]
+        elif snap["reconstructed"]:
+            rebuilt[day[:7]][snap["source"]] = snap
         elif snap["source"] == "total":
-            recorded[month] = snap
+            totals[day] = snap
         else:
-            covered[snap["snapshot_date"]].add(snap["source"])
-    gaps = _gaps_before_recording(repo.list_history_gaps(), repo.first_recorded_snapshot_dates())
+            covered[day].add(snap["source"])
+    recorded = {day[:7]: {**snap, "total_chf": round(snap["total_chf"] - hidden.get(day, 0.0), 2)}
+                for day, snap in totals.items() if day in covered}
+    shown_gaps = [g for g in repo.list_history_gaps() if g["source"] not in HIDDEN_SOURCES]
+    gaps = _gaps_before_recording(shown_gaps, repo.first_recorded_snapshot_dates())
 
     months = []
     with_data = sorted(m for m in {*recorded, *rebuilt} if m < current_month)

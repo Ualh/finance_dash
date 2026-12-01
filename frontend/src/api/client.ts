@@ -1,4 +1,4 @@
-import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, DashboardResponse, HoldingResponse, HoldingUpdateResponse, HoldingsListResponse, NeonRecomputeResponse, NeonUploadResponse, SettingResponse, SyncAllResponse } from "@/lib/types";
+import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, DashboardResponse, HoldingUpdateResponse, HoldingsListResponse, SettingResponse, SyncAllResponse } from "@/lib/types";
 
 function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -35,25 +35,6 @@ export class ApiClient {
     return handleResponse<SyncAllResponse>(response);
   }
 
-  async updateFinpension(value_chf: number, label?: string): Promise<HoldingResponse> {
-    const response = await fetch(this.url("holdings/finpension"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ value_chf, label: label ?? null }),
-    });
-    return handleResponse<HoldingResponse>(response);
-  }
-
-  async uploadNeonCsv(file: File): Promise<NeonUploadResponse> {
-    const formData = new FormData();
-    formData.append("file", file);
-    const response = await fetch(this.url("holdings/neon/upload"), {
-      method: "POST",
-      body: formData,
-    });
-    return handleResponse<NeonUploadResponse>(response);
-  }
-
   async getSetting(key: string): Promise<SettingResponse> {
     const response = await fetch(this.url(`settings/${key}`));
     return handleResponse<SettingResponse>(response);
@@ -80,11 +61,6 @@ export class ApiClient {
   async listHoldings(): Promise<HoldingsListResponse> {
     const response = await fetch(this.url("holdings"));
     return handleResponse<HoldingsListResponse>(response);
-  }
-
-  async recomputeNeonHolding(): Promise<NeonRecomputeResponse> {
-    const response = await fetch(this.url("holdings/neon/recompute"), { method: "POST" });
-    return handleResponse<NeonRecomputeResponse>(response);
   }
 
   async updateHolding(holdingId: number, value_chf: number): Promise<HoldingUpdateResponse> {

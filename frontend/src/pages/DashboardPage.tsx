@@ -132,26 +132,20 @@ const SourceRow: React.FC<{ info: SourceInfo; currency: string; year: number }> 
 // The daily sync runs at 06:00; missing more than one run means it has stopped.
 const SYNC_LATE_AFTER_DAYS = 2;
 
-/** "Synced today 06:00 · Neon CSV imported 26 Jun": orange when the moment is missing or too old. */
-const LastUpdates: React.FC<{ data: DashboardResponse }> = ({ data }) => {
+/** "Synced today 06:00": orange when the sync never ran or is late. */
+const LastSync: React.FC<{ at: string | null }> = ({ at }) => {
   const now = new Date();
-  const items = [
-    { label: "Synced", at: data.last_sync_at, lateAfter: SYNC_LATE_AFTER_DAYS },
-    { label: "Neon CSV imported", at: data.last_neon_import_at, lateAfter: data.stale_after_days },
-  ];
   return (
-    <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-      {items.map(({ label, at, lateAfter }, i) => (
-        <span key={label} className="flex gap-x-3">
-          {i > 0 && <span aria-hidden="true">·</span>}
-          <span
-            className={clsx((!at || daysAgo(at, now) > lateAfter) && "font-medium text-amber-600 dark:text-amber-400")}
-            title={at ? new Date(at).toLocaleString("en-GB") : undefined}
-          >
-            {label} {at ? formatMoment(at, now) : "never"}
-          </span>
-        </span>
-      ))}
+    <p
+      className={clsx(
+        "text-xs",
+        !at || daysAgo(at, now) > SYNC_LATE_AFTER_DAYS
+          ? "font-medium text-amber-600 dark:text-amber-400"
+          : "text-slate-500 dark:text-slate-400"
+      )}
+      title={at ? new Date(at).toLocaleString("en-GB") : undefined}
+    >
+      Synced {at ? formatMoment(at, now) : "never"}
     </p>
   );
 };
@@ -256,7 +250,7 @@ const DashboardPage: React.FC = () => {
               )}
               {data._fx?.stale && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Old exchange rate</p>}
               <div className="mt-2">
-                <LastUpdates data={data} />
+                <LastSync at={data.last_sync_at} />
               </div>
               {data.history.length > 1 && (
                 <div className="mt-4">
@@ -271,19 +265,21 @@ const DashboardPage: React.FC = () => {
               ))}
             </section>
 
-            <section className="space-y-1">
-              {data.spending.map((m) => (
-                <div key={m.month} className="flex items-baseline justify-between text-sm">
-                  <span className="text-slate-500 dark:text-slate-400">Spent in {formatMonthLong(m.month).split(" ")[0]}</span>
-                  <span className="tabular-nums text-slate-800 dark:text-slate-100">
-                    {formatMoney(m.total_chf, cur)}
-                    {m.cash_chf > 0 && (
-                      <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">{formatMoney(m.cash_chf, cur)} cash</span>
-                    )}
-                  </span>
-                </div>
-              ))}
-            </section>
+            {data.spending.length > 0 && (
+              <section className="space-y-1">
+                {data.spending.map((m) => (
+                  <div key={m.month} className="flex items-baseline justify-between text-sm">
+                    <span className="text-slate-500 dark:text-slate-400">Spent in {formatMonthLong(m.month).split(" ")[0]}</span>
+                    <span className="tabular-nums text-slate-800 dark:text-slate-100">
+                      {formatMoney(m.total_chf, cur)}
+                      {m.cash_chf > 0 && (
+                        <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">{formatMoney(m.cash_chf, cur)} cash</span>
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </section>
+            )}
           </>
         )}
       </DataState>

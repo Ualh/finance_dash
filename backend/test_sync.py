@@ -35,7 +35,7 @@ class TestSyncAll:
 
     def test_sync_writes_snapshot_per_source(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "api", "pension", 100_000)
+        seed_holding(repo, "frankly", "api", "pension", 100_000)
         seed_holding(repo, "postfinance", "api", "cash", 10_000)
 
         with freeze_time("2026-06-16 08:00:00"):
@@ -50,8 +50,8 @@ class TestSyncAll:
             "SELECT snapshot_date, source, total_chf FROM nw_snapshots ORDER BY source"
         ).fetchall()
         snapshots = {r["source"]: r for r in rows}
-        assert "finpension" in snapshots
-        assert snapshots["finpension"]["total_chf"] == 100_000.0
+        assert "frankly" in snapshots
+        assert snapshots["frankly"]["total_chf"] == 100_000.0
         assert "postfinance" in snapshots
         assert snapshots["postfinance"]["total_chf"] == 10_000.0
         assert "total" in snapshots
@@ -59,7 +59,7 @@ class TestSyncAll:
 
     def test_second_call_same_day_is_idempotent(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "api", "pension", 100_000)
+        seed_holding(repo, "frankly", "api", "pension", 100_000)
         with freeze_time("2026-06-16 08:00:00"):
             client.post("/sync/all")
             client.post("/sync/all")
@@ -96,7 +96,7 @@ class TestSyncAll:
 
     def test_sync_writes_snapshot_for_manual_sources(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "manual", "pension", 80_000)
+        seed_holding(repo, "frankly", "manual", "pension", 80_000)
         seed_holding(repo, "csv_upload", "manual", "cash", 20_000)
 
         with freeze_time("2026-06-16 08:00:00"):
@@ -106,21 +106,21 @@ class TestSyncAll:
             "SELECT source, total_chf FROM nw_snapshots WHERE source != 'total'"
         ).fetchall()
         sources = {r["source"]: r["total_chf"] for r in snapshots}
-        assert sources["finpension"] == 80_000.0
+        assert sources["frankly"] == 80_000.0
         assert sources["csv_upload"] == 20_000.0
 
     def test_dashboard_change_since_last_month(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "manual", "pension", 90_000)
+        seed_holding(repo, "frankly", "manual", "pension", 90_000)
         with freeze_time("2026-05-20 08:00:00"):
             client.post("/sync/all")
 
-        seed_holding(repo, "finpension", "manual", "pension", 100_000)
+        seed_holding(repo, "frankly", "manual", "pension", 100_000)
         with freeze_time("2026-05-31 08:00:00"):
             client.post("/sync/all")
 
         with freeze_time("2026-06-16 08:00:00"):
-            seed_holding(repo, "finpension", "manual", "pension", 120_000)
+            seed_holding(repo, "frankly", "manual", "pension", 120_000)
             client.post("/sync/all")
             d = client.get("/dashboard").json()
 
@@ -134,7 +134,7 @@ class TestSyncAll:
 
     def test_dashboard_change_is_null_without_a_previous_month(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "manual", "pension", 100_000)
+        seed_holding(repo, "frankly", "manual", "pension", 100_000)
         with freeze_time("2026-06-16 08:00:00"):
             client.post("/sync/all")
             d = client.get("/dashboard").json()
@@ -146,16 +146,16 @@ class TestDashboard:
 
     def test_dashboard_includes_sync_error_flag(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "api", "pension", 100_000)
+        seed_holding(repo, "frankly", "api", "pension", 100_000)
 
-        repo.log_sync_start("finpension", "2026-06-16T07:00:00")
-        repo.log_sync_end("finpension", "error", "API unreachable", "2026-06-16T07:00:00")
+        repo.log_sync_start("frankly", "2026-06-16T07:00:00")
+        repo.log_sync_end("frankly", "error", "API unreachable", "2026-06-16T07:00:00")
 
         dash = client.get("/dashboard")
         assert dash.status_code == 200
         d = dash.json()
-        assert d["sources"]["finpension"]["sync_error"] is True
-        assert d["sources"]["finpension"]["last_sync"] is not None
+        assert d["sources"]["frankly"]["sync_error"] is True
+        assert d["sources"]["frankly"]["last_sync"] is not None
 
 class TestSettings:
 
@@ -191,7 +191,7 @@ class TestManualHoldings:
 
     def test_list_holdings_returns_seeded(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "manual", "pension", 100_000, label="Pillar 3a")
+        seed_holding(repo, "frankly", "manual", "pension", 100_000, label="Pillar 3a")
 
         resp = client.get("/holdings")
         assert resp.status_code == 200
@@ -202,7 +202,7 @@ class TestManualHoldings:
 
     def test_update_holding_value_returns_updated(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "manual", "pension", 100_000, label="Pillar 3a")
+        seed_holding(repo, "frankly", "manual", "pension", 100_000, label="Pillar 3a")
         h = repo.list_holdings()[0]
 
         resp = client.put(f"/holdings/{h['id']}", json={"value_chf": 120_000.0})
@@ -215,12 +215,12 @@ class TestManualHoldings:
 
     def test_update_holds_no_duplicate(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "manual", "pension", 100_000, label="Pillar 3a")
+        seed_holding(repo, "frankly", "manual", "pension", 100_000, label="Pillar 3a")
         h = repo.list_holdings()[0]
 
         client.put(f"/holdings/{h['id']}", json={"value_chf": 120_000.0})
         rows = repo._connection.execute(
-            "SELECT COUNT(*) as cnt FROM holdings WHERE source = 'finpension'"
+            "SELECT COUNT(*) as cnt FROM holdings WHERE source = 'frankly'"
         ).fetchone()
         assert rows["cnt"] == 1
 
@@ -230,7 +230,7 @@ class TestManualHoldings:
 
     def test_dashboard_reflects_updated_value(self, client):
         repo = app.state.repository
-        seed_holding(repo, "finpension", "manual", "pension", 100_000, label="Pillar 3a")
+        seed_holding(repo, "frankly", "manual", "pension", 100_000, label="Pillar 3a")
         h = repo.list_holdings()[0]
 
         client.put(f"/holdings/{h['id']}", json={"value_chf": 150_000.0})
