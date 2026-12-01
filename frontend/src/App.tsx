@@ -37,7 +37,7 @@ const App: React.FC = () => {
                 to={tab.to}
                 end={tab.to === "/"}
                 className={({ isActive }) =>
-                  `flex flex-1 flex-col items-center gap-0.5 py-2 text-xs font-medium transition-colors ${
+                  `flex flex-1 flex-col items-center gap-0.5 py-2 text-xs font-medium transition-colors max-[374px]:text-[10px] ${
                     isActive
                       ? "text-brand-600 dark:text-brand-400"
                       : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
