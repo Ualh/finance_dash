@@ -219,6 +219,53 @@ class TestBinance:
         sell = {**row, "sourceAmount": "0.01", "obtainAmount": "290", "paymentMethod": "Cash Balance"}
         assert reconstruct._card_sell(sell) == {"BTC": -0.01, "EUR": 290.0}
 
+    def test_rewards_count_but_a_dual_investment_payout_is_left_to_its_position(self):
+        assert reconstruct._dividend({"asset": "SOL", "amount": "0.1", "enInfo": "Flexible"}) == {"SOL": 0.1}
+        assert reconstruct._dividend({"asset": "SOL", "amount": "0.1", "direction": -1}) == {"SOL": -0.1}
+        assert reconstruct._dividend({"asset": "BUSD", "amount": "100.5", "enInfo": "Dual Investment"}) is None
+
+    def test_auto_invest_and_dual_investment_swap_one_coin_for_another(self):
+        buy = {"sourceAsset": "USDT", "sourceAssetAmount": "25", "targetAsset": "ETH", "targetAssetAmount": "0.02",
+               "transactionStatus": "SUCCESS"}
+        assert reconstruct._auto_invest(buy) == {"USDT": -25.0, "ETH": 0.02}
+        assert reconstruct._auto_invest({**buy, "transactionStatus": "FAILED"}) is None
+        dci = {"investCoin": "BUSD", "subscriptionAmount": "100", "settleAsset": "BUSD", "settleAmount": "100.5",
+               "purchaseStatus": "SETTLED"}
+        assert reconstruct._dual_investment(dci) == pytest.approx({"BUSD": 0.5})
+        exercised = {**dci, "investCoin": "ETH", "subscriptionAmount": "0.1", "settleAmount": "185"}
+        assert reconstruct._dual_investment(exercised) == {"ETH": -0.1, "BUSD": 185.0}
+        assert reconstruct._dual_investment({**dci, "purchaseStatus": "PENDING"}) is None
+
+    def test_dust_swaps_each_small_balance_for_bnb(self):
+        row = {"userAssetDribbletDetails": [
+            {"fromAsset": "ADA", "amount": "0.5", "transferedAmount": "0.001"},
+            {"fromAsset": "TRX", "amount": "3", "transferedAmount": "0.002"},
+        ]}
+        assert reconstruct._dust(row) == pytest.approx({"ADA": -0.5, "TRX": -3.0, "BNB": 0.003})
+        assert reconstruct._dust({"userAssetDribbletDetails": []}) is None
+
+    def test_a_token_swap_takes_the_old_coin_and_a_rename_moves_nothing(self, repo):
+        store_fixture(repo, "binance", "converts", [
+            {"occurred_at": "2024-03-26T09:00:00+00:00", "payload": {
+                "fromAsset": "BNB", "fromAmount": "0.1", "toAsset": "STG", "toAmount": "20", "orderStatus": "SUCCESS"}},
+            {"occurred_at": "2024-03-26T09:01:00+00:00", "payload": {
+                "fromAsset": "BTC", "fromAmount": "0.001", "toAsset": "RNDR", "toAmount": "6", "orderStatus": "SUCCESS"}},
+        ])
+        store_fixture(repo, "binance", "dividends", [
+            {"occurred_at": "2025-01-01T00:00:00+00:00", "payload": {
+                "asset": "RENDER", "amount": "6", "enInfo": "Token swap distribution"}},
+            {"occurred_at": "2026-10-01T00:00:00+00:00", "payload": {
+                "asset": "ZRO", "amount": "5", "enInfo": "Token swap distribution for STG"}},
+        ])
+        records = reconstruct.binance_history(repo)
+
+        events = reconstruct.binance_events(records)
+
+        assert events[-1] == ("2026-10-01", {"ZRO": 5.0, "STG": -20.0})
+        assert len(events) == 3  # the RNDR -> RENDER distribution adds nothing: RNDR is RENDER already
+        assert reconstruct.replayed("2026-12-31", events) == pytest.approx(
+            {"BNB": -0.1, "STG": 0.0, "BTC": -0.001, "RENDER": 6.0, "ZRO": 5.0})
+
     def test_earn_positions_count_as_their_coin_but_lido_stays_lido(self):
         assert reconstruct.binance_asset("LDSOL") == "SOL"
         assert reconstruct.binance_asset("LDO") == "LDO"

@@ -1,0 +1,296 @@
+"""Where each coin stands: what the history says it cost, what is held now, and how the two meet."""
+from __future__ import annotations
+
+import json
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.api import app
+from backend.coins import coin_histories, coin_positions, rebuild_coins
+from backend.config import AppConfig
+from backend.database import SQLiteRepository
+from backend.history import reconstruct
+from backend.sources import binance
+
+USD_CHF = 0.8
+
+
+class Prices:
+    """Every month: BTC 50'000, ETH 3'000, ADA 2 USD; USD at 0.8 CHF, EUR at 0.95 CHF."""
+
+    usd = {"BTC": 50_000.0, "ETH": 3_000.0, "ADA": 2.0}
+    chf = {"USD": USD_CHF, "EUR": 0.95}
+
+    def usd_price(self, asset, day):
+        return 1.0 if asset in reconstruct.USD_STABLECOINS else self.usd.get(asset)
+
+    def chf_rate(self, currency, day):
+        return 1.0 if currency == "CHF" else self.chf.get(currency)
+
+
+# One small account, oldest first: (day, dataset, payload).
+ACCOUNT = [
+    ("2022-01-10", "fiat_buys", {"cryptoCurrency": "BTC", "fiatCurrency": "CHF", "sourceAmount": "100",
+                                 "obtainAmount": "0.002", "paymentMethod": "Credit Card", "status": "Completed"}),
+    ("2022-02-10", "deposits", {"coin": "ETH", "amount": "1", "status": 1}),
+    ("2022-03-10", "converts", {"fromAsset": "BTC", "fromAmount": "0.001", "toAsset": "SOL", "toAmount": "50",
+                                "orderStatus": "SUCCESS"}),
+    ("2022-04-10", "dividends", {"asset": "SOL", "amount": "5", "enInfo": "Flexible"}),
+    ("2022-05-10", "withdrawals", {"coin": "SOL", "amount": "10", "transactionFee": "1", "status": 6}),
+    ("2022-06-10", "converts", {"fromAsset": "ADA", "fromAmount": "0.5", "toAsset": "USDT", "toAmount": "1",
+                                "orderStatus": "SUCCESS"}),
+    ("2022-07-10", "fiat_deposits", {"fiatCurrency": "EUR", "amount": "200", "totalFee": "0", "status": "Successful"}),
+    ("2022-08-10", "fiat_buys", {"cryptoCurrency": "BTC", "fiatCurrency": "EUR", "sourceAmount": "100",
+                                 "obtainAmount": "0.004", "paymentMethod": "Cash Balance", "status": "Completed"}),
+]
+
+
+@pytest.fixture
+def repo(tmp_path):
+    repo = SQLiteRepository(tmp_path / "test.db")
+    repo.initialise_schema()
+    yield repo
+    repo.close()
+
+
+def store(repo: SQLiteRepository, flows: list[tuple[str, str, dict]]) -> dict[str, list[dict]]:
+    for i, (day, dataset, payload) in enumerate(flows):
+        repo.save_history_batch("binance", dataset, [
+            {"record_id": str(i), "occurred_at": f"{day}T12:00:00+00:00", "payload": json.dumps(payload)}])
+    return reconstruct.binance_history(repo)
+
+
+def by_asset(rows: list[dict]) -> dict[str, dict]:
+    return {r["asset"]: r for r in rows}
+
+
+class TestCoinHistory:
+
+    def test_every_coin_keeps_what_it_cost_and_how_it_moved(self, repo):
+        coins = by_asset(coin_histories(store(repo, ACCOUNT), Prices()))
+
+        # CHF 100 for 0.002 BTC; half of it became SOL; then EUR 100 of 200 (CHF 95 of 190) bought 0.004.
+        assert coins["BTC"] == {"asset": "BTC", "quantity": pytest.approx(0.005), "cost_chf": 145.0,
+                                "flows": pytest.approx({"bought": 0.006, "converted": -0.001})}
+        # A coin deposit costs its month close: 1 ETH at 3'000 USD, 0.8 CHF per USD.
+        assert coins["ETH"]["cost_chf"] == 2400.0
+        assert coins["ETH"]["flows"] == {"deposited": 1.0}
+        # The reward is free; the withdrawal (fee included) takes 11 of 55 SOL and a fifth of the cost.
+        assert coins["SOL"]["quantity"] == pytest.approx(44)
+        assert coins["SOL"]["cost_chf"] == 40.0
+        assert coins["SOL"]["flows"] == {"converted": 50.0, "rewards": 5.0, "withdrawn": -11.0}
+        # The card buy paid from the cash balance spent EUR: the fiat side is a conversion.
+        assert coins["EUR"]["cost_chf"] == 95.0
+        assert coins["EUR"]["flows"] == {"deposited": 200.0, "converted": -100.0}
+
+    def test_a_coin_that_leaves_without_having_come_in_hands_on_its_market_value(self, repo):
+        coins = by_asset(coin_histories(store(repo, ACCOUNT), Prices()))
+
+        # 0.5 ADA the history never saw arrive, worth 2 USD each: USDT got 0.8 CHF of cost.
+        assert coins["USDT"]["cost_chf"] == 0.8
+        assert coins["ADA"] == {"asset": "ADA", "quantity": 0.0, "cost_chf": 0.0, "flows": {"converted": -0.5}}
+
+    def test_a_token_swap_hands_the_old_coin_s_cost_to_the_new_one(self, repo):
+        flows = ACCOUNT[:1] + [
+            ("2022-02-10", "converts", {"fromAsset": "BTC", "fromAmount": "0.002", "toAsset": "STG", "toAmount": "20",
+                                        "orderStatus": "SUCCESS"}),
+            ("2022-03-10", "dividends", {"asset": "ZRO", "amount": "5", "enInfo": "Token swap distribution for STG"}),
+        ]
+        coins = by_asset(coin_histories(store(repo, flows), Prices()))
+        assert coins["ZRO"] == {"asset": "ZRO", "quantity": 5.0, "cost_chf": 100.0, "flows": {"converted": 5.0}}
+        # Converted in, swapped out: nothing left, nothing moved on balance.
+        assert coins["STG"] == {"asset": "STG", "quantity": 0.0, "cost_chf": 0.0, "flows": {}}
+
+    def test_a_coin_no_market_prices_carries_no_cost(self, repo):
+        flows = [("2022-01-10", "deposits", {"coin": "XYZ", "amount": "3", "status": 1})]
+        assert by_asset(coin_histories(store(repo, flows), Prices()))["XYZ"]["cost_chf"] == 0.0
+
+    def test_a_sale_to_the_card_takes_its_share_of_the_cost_out(self, repo):
+        flows = ACCOUNT[:1] + [("2022-02-10", "fiat_sells", {
+            "cryptoCurrency": "BTC", "fiatCurrency": "CHF", "sourceAmount": "0.0005", "obtainAmount": "20",
+            "paymentMethod": "Credit Card", "status": "Completed"})]
+        btc = by_asset(coin_histories(store(repo, flows), Prices()))["BTC"]
+        assert (btc["cost_chf"], btc["flows"]) == (75.0, {"bought": 0.002, "sold": -0.0005})
+
+    def test_a_rebuild_replaces_the_stored_stories(self, repo):
+        store(repo, ACCOUNT)
+        repo.replace_coin_history([{"asset": "OLD", "quantity": 1.0, "cost_chf": 1.0, "flows": {}}])
+
+        assert rebuild_coins(repo, Prices()) == "coins: 6 with a Binance history"
+
+        stored = by_asset(repo.list_coin_history())
+        assert "OLD" not in stored
+        assert stored["SOL"]["flows"] == {"converted": 50.0, "rewards": 5.0, "withdrawn": -11.0}
+
+
+HISTORIES = [
+    {"asset": "SOL", "quantity": 44.0, "cost_chf": 40.0, "flows": {"converted": 50.0, "rewards": 5.0, "withdrawn": -11.0}},
+    {"asset": "ETH", "quantity": 1.0, "cost_chf": 2400.0, "flows": {"deposited": 1.0}},
+    {"asset": "BTC", "quantity": 0.0, "cost_chf": 0.0, "flows": {"bought": 0.001, "withdrawn": -0.002}},
+]
+
+
+class TestPositions:
+
+    def positions(self, balances):
+        return by_asset(coin_positions(balances, HISTORIES))
+
+    def test_held_more_than_recorded_counts_the_extra_as_free(self):
+        sol = self.positions([{"asset": "SOL", "quantity": 50.0, "value_chf": 4000.0}])["SOL"]
+        assert (sol["cost_chf"], sol["worth_chf"]) == (40.0, 4000.0)
+        assert sol["unrecorded"] == pytest.approx(6.0)
+        assert sol["flows"] == HISTORIES[0]["flows"]
+
+    def test_held_less_than_recorded_keeps_only_the_cost_of_what_is_left(self):
+        eth = self.positions([{"asset": "ETH", "quantity": 0.25, "value_chf": 600.0}])["ETH"]
+        assert eth["cost_chf"] == 600.0
+        assert eth["unrecorded"] == pytest.approx(-0.75)
+
+    def test_a_coin_mostly_missing_from_the_history_has_no_cost(self):
+        coins = self.positions([
+            {"asset": "BTC", "quantity": 0.002, "value_chf": 90.0},
+            {"asset": "ABC", "quantity": 120.0, "value_chf": 0.5},
+        ])
+        assert coins["BTC"]["cost_chf"] is None and coins["BTC"]["unrecorded"] == pytest.approx(0.003)
+        assert coins["ABC"] == {"asset": "ABC", "quantity": 120.0, "worth_chf": 0.5, "cost_chf": None,
+                                "flows": {}, "unrecorded": 120.0}
+
+    def test_exactly_recorded_has_nothing_unrecorded(self):
+        eth = self.positions([{"asset": "ETH", "quantity": 1.0 + 1e-12, "value_chf": 2400.0}])["ETH"]
+        assert eth["unrecorded"] == 0.0
+
+    def test_largest_first_and_unpriced_last(self):
+        rows = coin_positions([
+            {"asset": "ETHW", "quantity": 7.0, "value_chf": None},
+            {"asset": "SOL", "quantity": 1.0, "value_chf": 80.0},
+            {"asset": "ETH", "quantity": 1.0, "value_chf": 2400.0},
+        ], HISTORIES)
+        assert [r["asset"] for r in rows] == ["ETH", "SOL", "ETHW"]
+
+
+TICKERS = [
+    {"symbol": "BTCUSDT", "price": "60000"},
+    {"symbol": "ADABTC", "price": "0.00001"},
+    {"symbol": "RENDERUSDC", "price": "5"},
+    {"symbol": "SOLUSDT", "price": "100"},
+]
+
+
+class FX:
+    def fetch_rate(self, base, quote, valuation_date):
+        return {"USD": 0.9, "EUR": 0.95}.get(base)
+
+
+def fake_signed(endpoint, params=None, base_url=None):
+    if endpoint == "/sapi/v1/asset/wallet/balance":
+        return [{"balance": "0.01", "walletName": "Spot"}]
+    if endpoint == "/api/v3/account":
+        return {"balances": [
+            {"asset": "BTC", "free": "0.001", "locked": "0.001"},
+            {"asset": "LDADA", "free": "38", "locked": "0"},  # flexible Earn without its interest
+            {"asset": "RNDR", "free": "2", "locked": "0"},
+            {"asset": "XYZ", "free": "5", "locked": "0"},
+            {"asset": "SUI", "free": "7", "locked": "0"},
+            {"asset": "ETHW", "free": "7", "locked": "0"},
+            {"asset": "CHF", "free": "10", "locked": "0"},
+            {"asset": "EUR", "free": "20", "locked": "0"},
+            {"asset": "USDT", "free": "0", "locked": "0"},
+        ]}
+    if endpoint == "/sapi/v1/simple-earn/flexible/position":
+        assert params["size"] == 100
+        return {"total": 1, "rows": [{"asset": "ADA", "totalAmount": "39.5"}] if params["current"] == 1 else []}
+    if endpoint == "/sapi/v1/simple-earn/locked/position":
+        return {"total": 1, "rows": [{"asset": "SOL", "amount": "1"}] if params["current"] == 1 else []}
+    raise AssertionError(f"unexpected endpoint {endpoint}")
+
+
+def fake_public(endpoint, params=None, base_url=None):
+    if endpoint == "/api/v3/ticker/price" and params == {"symbol": "BTCUSDT"}:
+        return {"symbol": "BTCUSDT", "price": "60000"}
+    assert endpoint == "/api/v3/ticker/price" and params is None
+    return TICKERS
+
+
+class TestCoinBalances:
+
+    @pytest.fixture(autouse=True)
+    def keys(self, monkeypatch):
+        monkeypatch.setenv("BINANCE_API_KEY", "k")
+        monkeypatch.setenv("BINANCE_API_SECRET", "s")
+
+    def sync(self, repo, signed=fake_signed):
+        with (patch("backend.sources.binance._signed_request", side_effect=signed),
+              patch("backend.sources.binance._public_request", side_effect=fake_public)):
+            return binance.sync_binance(repo, FX())
+
+    def test_every_coin_in_spot_and_earn_is_stored_with_its_value(self, repo):
+        self.sync(repo)
+        coins = by_asset(repo.list_coin_balances())
+
+        assert sorted(coins) == ["ADA", "BTC", "CHF", "ETHW", "EUR", "RENDER", "SOL", "SUI", "XYZ"]
+        assert coins["BTC"]["value_chf"] == 108.0  # 0.002 x 60'000 x 0.9
+        assert coins["ADA"]["quantity"] == 39.5  # the Earn position, not the LD coin
+        assert coins["ADA"]["value_chf"] == 21.33  # through ADABTC: 39.5 x 0.6 x 0.9
+        assert coins["RENDER"]["value_chf"] == 9.0  # RNDR is RENDER, priced through USDC
+        assert coins["SOL"]["value_chf"] == 90.0  # locked Earn
+        assert (coins["CHF"]["value_chf"], coins["EUR"]["value_chf"]) == (10.0, 19.0)
+        assert coins["XYZ"]["value_chf"] is None
+        assert coins["ETHW"]["value_chf"] is None  # no pair, and not a currency the ECB could quote
+        assert coins["SUI"]["value_chf"] is None  # no pair and no ECB rate: not 1 CHF each
+
+    def test_a_coin_read_failure_keeps_the_wallet_sync_and_the_last_coins(self, repo):
+        repo.replace_coin_balances([{"asset": "BTC", "quantity": 1.0, "value_chf": 50_000.0}])
+
+        def no_account(endpoint, params=None, base_url=None):
+            if endpoint == "/api/v3/account":
+                raise RuntimeError("HTTP 500")
+            return fake_signed(endpoint, params, base_url)
+
+        assert self.sync(repo, no_account) == 1
+        assert [h["label"] for h in repo.list_holdings()] == ["Binance Spot"]
+        assert repo.list_coin_balances()[0]["quantity"] == 1.0
+
+    def test_earn_positions_are_read_page_by_page(self):
+        pages = []
+
+        def two_pages(endpoint, params=None, base_url=None):
+            pages.append(params["current"])
+            return {"rows": [{"asset": "ADA", "totalAmount": "1"}] * (100 if params["current"] == 1 else 3)}
+
+        with patch("backend.sources.binance._signed_request", side_effect=two_pages):
+            held = binance._earn_positions("/sapi/v1/simple-earn/flexible/position", "totalAmount")
+        assert (pages, held) == ([1, 2], {"ADA": 103.0})
+
+    def test_btc_quoted_coin_without_a_btc_price_has_no_price(self):
+        assert binance.usd_price("ADA", {"ADABTC": 0.00001}) is None
+        assert binance.usd_price("FDUSD", {}) == 1.0
+
+
+class TestCoinsEndpoint:
+
+    @pytest.fixture
+    def client(self, monkeypatch, tmp_path):
+        monkeypatch.setattr("backend.api.load_config",
+                            lambda: AppConfig(project_root=tmp_path, database_file=tmp_path / "api.db"))
+        with TestClient(app) as c:
+            yield c
+
+    def test_lists_coins_held_with_their_story_and_when_each_half_was_read(self, client):
+        repo = app.state.repository
+        repo.replace_coin_balances([
+            {"asset": "SOL", "quantity": 50.0, "value_chf": 4000.0},
+            {"asset": "ETH", "quantity": 0.25, "value_chf": 600.0},
+        ])
+        repo.replace_coin_history(HISTORIES)
+
+        body = client.get("/coins").json()
+
+        assert [c["asset"] for c in body["coins"]] == ["SOL", "ETH"]
+        assert body["coins"][0]["cost_chf"] == 40.0
+        assert body["coins"][1]["flows"] == {"deposited": 1.0}
+        assert body["synced_at"] is not None and body["rebuilt_at"] is not None
+
+    def test_nothing_synced_yet_is_an_empty_list(self, client):
+        assert client.get("/coins").json() == {"coins": [], "synced_at": None, "rebuilt_at": None}

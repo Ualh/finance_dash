@@ -29,7 +29,7 @@ def client(monkeypatch):
             yield c
 
 
-@pytest.mark.parametrize("path", ["/settings", "/update", "/", "/settings/"])
+@pytest.mark.parametrize("path", ["/settings", "/update", "/crypto", "/", "/settings/"])
 def test_browser_navigation_to_a_client_route_gets_the_app(client, path):
     """Regression: refreshing or opening /settings directly returned {"detail":"Not Found"}."""
     resp = client.get(path, headers=BROWSER)

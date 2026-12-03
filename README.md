@@ -111,7 +111,7 @@ dataset and record id), with the resume position of each dataset in
 
 | Source | What is read | How far back |
 |--------|--------------|--------------|
-| Binance | Daily Spot snapshots, crypto deposits and withdrawals, fiat deposits and withdrawals, card/fiat buys and sells, Convert trades, Spot trades | Snapshots: the last 30 days only (Binance keeps one month). Everything else: back to July 2017, in windows under each endpoint's limit (90 days, 30 days for Convert) |
+| Binance | Daily Spot snapshots, crypto deposits and withdrawals, fiat deposits and withdrawals, card/fiat buys and sells, Convert trades, rewards (Earn interest, staking, airdrops, token swaps), dust conversions, Auto-Invest buys, settled Dual Investments, Spot trades | Snapshots: the last 30 days only (Binance keeps one month). Rewards: as far back as Binance still serves them. Everything else: back to July 2017, in windows under each endpoint's limit (90 days, 30 days for Convert, rewards and Auto-Invest) |
 | Wise | Activity feed (card payments, transfers, deposits, …) and sent transfers | Back to 2011 |
 
 What stays out of reach:
@@ -126,6 +126,10 @@ What stays out of reach:
   at least once a month to keep the daily series unbroken.
 - **Binance trades on delisted pairs**: trades are read per pair, and only pairs
   still listed (whose two assets appear in your history or balances) can be asked for.
+  The trade pass records how many pairs it read in the `binance.trades` cursor, so
+  "no trade on any pair" is told apart from "never ran".
+- **Old Binance rewards**: Binance does not serve its oldest ones. A coin held
+  that the stored history does not explain shows as "Not in history" on the Crypto page.
 
 ### Reconstructed past (the curve before the first snapshot)
 
@@ -138,15 +142,26 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | Account | How it is rebuilt | Where it cannot be |
 |---------|-------------------|--------------------|
 | Neon (hidden: rebuilt, not drawn) | Anchor + transactions up to each month-end, the live balance's rule; before the anchor, the anchor less the stored transactions in between | Before the first stored statement |
-| Binance | Walked backward from the earliest stored daily balance snapshot, undoing every stored flow; before that, replayed forward from the empty account at its first activity. Valued at each asset's monthly close on Binance (USDT pair), fiat at the ECB rate, and USD at the ECB USD/CHF rate (Frankfurter), cached in `fx_rates` | Where neither walk holds up: an asset would be short by more than a dollar, so trades or transfers are missing (the API serves trades only for pairs still listed) |
+| Binance | Walked backward from the earliest stored daily balance snapshot, undoing every stored flow; before that, replayed forward from the empty account at its first activity. Valued at each asset's monthly close on Binance (USDT pair), fiat at the ECB rate, and USD at the ECB USD/CHF rate (Frankfurter), cached in `fx_rates` | Where neither walk holds up: an asset would be short by more than a dollar, so some activity is missing (the oldest rewards, trades on delisted pairs) |
 | Wise | Activity feed replayed forward from zero, per currency, a day at a time, valued at the ECB rate | From the first day a balance would go below zero, or a payment the feed does not split by balance, until the first sync: the feed does not say which transfers were paid from the balance |
 
 A stretch that cannot be rebuilt is stored in `history_gaps`, listed under the curve
 ("Not counted: …") and left out of the months it covers; a month no account is known for is a
 hole in the curve; hovering a gap's name under the curve says why. Coins and currencies no
 market quotes are left out of the value and named in the output.
-Airdrops and Earn interest are not in the activity, so the backward walk counts them a little
-early.
+Rewards Binance no longer serves are not in the activity, so the backward walk counts them a
+little early.
+
+### Crypto page
+
+`/crypto` (tap Binance on the dashboard) lists every Binance coin held, largest first: what it
+is worth now, what it cost in CHF, and how it got there (bought, converted, deposited,
+withdrawn, rewards, and what is not in the history). Coins worth under CHF 1 fold into one
+line. What is held comes from every sync (Spot and Earn, at the latest price); the story and
+the cost come from the history, rebuilt with the reconstructed past, so run the backfill to
+bring them up to date. The cost is the average cost of the CHF that went in: a card buy at
+what it cost, a coin deposit at its month close, a swap passes its cost on, rewards are free.
+A coin mostly missing from the history has no cost.
 
 The rebuild needs no credentials, only Binance's public klines and Frankfurter. It runs at the
 end of every backfill; to run it alone (for instance after deploying a change to it):

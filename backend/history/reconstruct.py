@@ -11,14 +11,15 @@ How each account is rebuilt:
   before the anchor, the anchor minus the stored transactions in between. Before the first
   stored statement nothing is known: a gap.
 - Binance: walked backward from the earliest stored daily balance snapshot (per asset), undoing
-  deposits, withdrawals, card buys and sells, Convert and Spot trades, for as long as that holds
-  up; before that, replayed forward from the empty account at its first activity, for as long as
-  that holds up. A walk stops holding up when an asset would be short by more than a dollar:
-  activity the API no longer serves (trades on delisted pairs, some transfers) is missing there.
+  deposits, withdrawals, card buys and sells, Convert, Auto-Invest, Dual Investment and Spot
+  trades, rewards, dust and token swaps, for as long as that holds up; before that, replayed
+  forward from the empty account at its first activity, for as long as that holds up. A walk
+  stops holding up when an asset would be short by more than a dollar: activity the API no
+  longer serves (the oldest rewards, trades on delisted pairs) is missing there.
   Between the two is a gap. A month-end after the snapshot starts from the latest snapshot
   before it. Valued at each asset's monthly close on Binance (its USDT pair), fiat at the ECB
-  rate, and USD at the ECB USD/CHF rate (Frankfurter). Airdrops and Earn interest are not in the
-  activity, so walking backward counts them a little early.
+  rate, and USD at the ECB USD/CHF rate (Frankfurter). Rewards Binance no longer serves are not in
+  the activity, so walking backward counts them a little early.
 - Wise: the activity feed is replayed forward from zero, per currency, while it stays possible.
   The feed does not say whether a sent transfer was paid from the balance or straight from a
   bank, so the first activity that would take a balance below zero, or that the feed does not
@@ -39,6 +40,7 @@ from typing import Callable, Iterable, Optional, Protocol
 
 import requests
 
+from backend.assets import RENAMED, USD_STABLECOINS, binance_asset
 from backend.database import LIQUIDITY_BUCKET, SQLiteRepository
 from backend.fx.service import FrankfurterClient
 from backend.history.engine import date_to_ms, ms_to_iso
@@ -55,18 +57,16 @@ OVERDRAWN = -0.005
 # Binance: an asset short by more than this (in USD) means activity is missing; less is rounding and fees.
 UNEXPLAINED_USD = 1.0
 
-USD_STABLECOINS = frozenset({"USD", "USDT", "BUSD", "USDC", "FDUSD", "TUSD", "USDP", "DAI"})
-# The same coin under a new ticker, swapped 1:1.
-RENAMED = {"RNDR": "RENDER", "FTM": "S"}
-# Simple Earn flexible positions show up as "LD" + asset (LDBTC is BTC lent out); LDO is a coin.
-EARN_PREFIX = "LD"
-NOT_EARN = frozenset({"LDO"})
 # Quote assets of Binance spot pairs, longest first so "FDUSD" wins over "USD".
 TRADE_QUOTES = tuple(sorted({
     "USDT", "BUSD", "FDUSD", "USDC", "TUSD", "DAI", "USD", "BTC", "ETH", "BNB", "TRX", "XRP", "DOGE", "DOT",
     "EUR", "GBP", "TRY", "BRL", "AUD", "JPY", "RUB", "UAH", "ZAR", "NGN", "PLN", "RON", "ARS", "MXN", "COP",
     "CZK", "BIDR", "IDRT",
 }, key=len, reverse=True))
+
+# Binance pays a Dual Investment out as a dividend too; the settled position already counts it.
+DUAL_INVESTMENT_PAYOUT = "Dual Investment"
+TOKEN_SWAP = re.compile(r"^Token swap distribution(?: for (\w+))?$")
 
 WISE_SPENDING = frozenset({"CARD_PAYMENT", "CARD_ORDER", "CASH_WITHDRAWAL", "CARD_CHECK"})
 WISE_TRANSFERS = frozenset({"TRANSFER", "BALANCE_DEPOSIT"})
@@ -75,8 +75,8 @@ WISE_AMOUNT = re.compile(r"^([+-]?)\s*(\d[\d,]*(?:\.\d+)?)\s+([A-Z]{3})$")
 NEON_GAP = "No Neon statement this far back, so its balance is unknown."
 WISE_GAP = ("Wise's activity feed does not say which transfers were paid from the balance, so the "
             "balance cannot be followed from here until the first sync.")
-BINANCE_GAP = ("The stored Binance activity cannot account for the balance here: some trades or transfers "
-               "are missing (the API serves trades only for pairs still listed).")
+BINANCE_GAP = ("The stored Binance activity cannot account for the balance here: some activity is missing "
+               "(Binance no longer serves its oldest rewards, nor trades on delisted pairs).")
 
 
 class PriceBook(Protocol):
@@ -196,13 +196,6 @@ def neon_reconstruction(transactions: list[dict], anchor_date: Optional[str], an
 
 # --- Binance --------------------------------------------------------------------------------
 
-def binance_asset(raw: str) -> str:
-    asset = raw.upper()
-    if asset.startswith(EARN_PREFIX) and len(asset) > len(EARN_PREFIX) and asset not in NOT_EARN:
-        asset = asset[len(EARN_PREFIX):]
-    return RENAMED.get(asset, asset)
-
-
 def split_symbol(symbol: str) -> Optional[tuple[str, str]]:
     for quote in TRADE_QUOTES:
         if symbol.endswith(quote) and len(symbol) > len(quote):
@@ -264,6 +257,44 @@ def _convert(row: dict) -> Optional[dict[str, float]]:
     return {row["fromAsset"]: -_num(row, "fromAmount"), row["toAsset"]: _num(row, "toAmount")}
 
 
+def _dividend(row: dict) -> Optional[dict[str, float]]:
+    """A coin Binance credited without a trade: Earn interest, a staking reward, an airdrop.
+
+    A Dual Investment payout is left out: the settled position (`_dual_investment`) has it.
+    A token swap is undone separately, in `binance_events`, since it also takes the old coin.
+    """
+    if row.get("enInfo") == DUAL_INVESTMENT_PAYOUT:
+        return None
+    sign = -1 if row.get("direction") == -1 else 1
+    return {row["asset"]: sign * _num(row, "amount")}
+
+
+def _auto_invest(row: dict) -> Optional[dict[str, float]]:
+    """A recurring buy: the source coin (fee included) for the target coin."""
+    if row.get("transactionStatus") != "SUCCESS":
+        return None
+    return {row["sourceAsset"]: -_num(row, "sourceAssetAmount"), row["targetAsset"]: _num(row, "targetAssetAmount")}
+
+
+def _dual_investment(row: dict) -> Optional[dict[str, float]]:
+    """A settled Dual Investment: the coin put in, paid back in it or in the other coin."""
+    if row.get("purchaseStatus") != "SETTLED":
+        return None
+    deltas: dict[str, float] = defaultdict(float)
+    deltas[row["investCoin"]] -= _num(row, "subscriptionAmount")
+    deltas[row["settleAsset"]] += _num(row, "settleAmount")
+    return dict(deltas)
+
+
+def _dust(row: dict) -> Optional[dict[str, float]]:
+    """Small balances swapped for BNB: each coin leaves, the BNB left after the charge comes in."""
+    deltas: dict[str, float] = defaultdict(float)
+    for detail in row.get("userAssetDribbletDetails") or []:
+        deltas[detail["fromAsset"]] -= _num(detail, "amount")
+        deltas["BNB"] += _num(detail, "transferedAmount")
+    return dict(deltas) or None
+
+
 def _trade(row: dict) -> Optional[dict[str, float]]:
     pair = split_symbol(row["symbol"])
     if pair is None:
@@ -286,6 +317,10 @@ BINANCE_FLOWS: dict[str, Callable[[dict], Optional[dict[str, float]]]] = {
     "fiat_buys": _card_buy,
     "fiat_sells": _card_sell,
     "converts": _convert,
+    "dividends": _dividend,
+    "dust": _dust,
+    "auto_invest": _auto_invest,
+    "dual_investments": _dual_investment,
     "trades": _trade,
 }
 
@@ -299,15 +334,62 @@ def _merge(into: dict[str, float], deltas: dict[str, float], sign: int = 1) -> N
         into[binance_asset(raw)] += sign * qty
 
 
-def binance_events(records: dict[str, list[dict]]) -> list[OnDay]:
-    """Every stored flow as (day, asset -> quantity change), oldest first."""
-    events = []
+def swapped_coin(row: dict) -> Optional[str]:
+    """The coin a token swap distribution replaced; the new coin itself for a rename; None if not a swap."""
+    match = TOKEN_SWAP.match(str(row.get("enInfo") or ""))
+    if match is None:
+        return None
+    if match.group(1):
+        return binance_asset(match.group(1))
+    return binance_asset(row["asset"])  # "Token swap distribution" alone: RNDR became RENDER
+
+
+@dataclass(frozen=True)
+class Flow:
+    """One stored Binance record that moved the account: when, from which dataset, and by how much."""
+
+    at: str  # ISO timestamp
+    dataset: str
+    row: dict
+    deltas: dict[str, float]  # raw asset -> quantity change
+    swap: bool = False  # a token swap: the old coin for the new one
+
+
+def binance_flows(records: dict[str, list[dict]]) -> list[Flow]:
+    """Every stored flow, oldest first.
+
+    A token swap distribution credits the new coin but no record takes the old one: the old
+    coin's whole balance (replayed from the start) leaves at that moment. When the old coin is
+    a former ticker of the new one, it is counted as the new coin already, so nothing moves.
+    """
+    timed = []
     for dataset, change in BINANCE_FLOWS.items():
         for rec in records.get(dataset, []):
-            deltas = change(json.loads(rec["payload"]))
-            if deltas and rec.get("occurred_at"):
-                events.append((rec["occurred_at"][:10], deltas))
-    return sorted(events, key=lambda e: e[0])
+            if not rec.get("occurred_at"):
+                continue
+            row = json.loads(rec["payload"])
+            swap = swapped_coin(row) if dataset == "dividends" else None
+            deltas = None if swap is not None else change(row)
+            if deltas or swap is not None:
+                timed.append((rec["occurred_at"], dataset, row, deltas, swap))
+    timed.sort(key=lambda e: e[0])
+
+    held: dict[str, float] = defaultdict(float)
+    flows: list[Flow] = []
+    for at, dataset, row, deltas, swap in timed:
+        if swap is not None:
+            new = binance_asset(row["asset"])
+            if swap == new:
+                continue
+            deltas = {new: _num(row, "amount"), swap: -max(held[swap], 0.0)}
+        _merge(held, deltas)
+        flows.append(Flow(at, dataset, row, deltas, swap is not None))
+    return flows
+
+
+def binance_events(records: dict[str, list[dict]]) -> list[OnDay]:
+    """Every stored flow as (day, asset -> quantity change), oldest first."""
+    return [(flow.at[:10], flow.deltas) for flow in binance_flows(records)]
 
 
 def binance_snapshots(records: list[dict]) -> list[OnDay]:
@@ -575,6 +657,11 @@ def _points(rebuilt: Reconstruction) -> Iterable[dict]:
                "invested_chf": buckets["invested"], "locked_chf": buckets["locked"]}
 
 
+def binance_history(repo: SQLiteRepository) -> dict[str, list[dict]]:
+    """Every stored Binance dataset the rebuild reads, by name."""
+    return {ds: repo.list_history_records("binance", ds) for ds in (*BINANCE_FLOWS, "spot_snapshots")}
+
+
 def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> list[str]:
     """Replace the reconstructed past with one rebuilt from the stored activity. Returns one line per account."""
     today = today or datetime.now(timezone.utc).date()
@@ -582,7 +669,7 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
     recorded = repo.first_recorded_snapshot_dates()
     horizons = {source: Horizon(recorded.get(source), today) for source in ASSET_CLASS}
     anchor_date, anchor_amount = repo.get_neon_anchor()
-    binance_records = {ds: repo.list_history_records("binance", ds) for ds in (*BINANCE_FLOWS, "spot_snapshots")}
+    binance_records = binance_history(repo)
     rebuilt = [
         neon_reconstruction(repo.list_neon_transactions(), anchor_date, anchor_amount, horizons["neon"]),
         binance_reconstruction(binance_records, prices, horizons["binance"]),

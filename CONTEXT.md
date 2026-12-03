@@ -64,6 +64,22 @@ explain it. Listed under the curve; the months it covers leave that account out,
 every account misses is a hole in the curve.
 _Avoid_: missing data, hole (for the stretch itself).
 
+### Crypto
+
+**Coin**:
+One Binance asset, whatever wallet or ticker it shows under: an Earn position (`LDSOL`) is SOL,
+a renamed ticker (`RNDR`) is its new one (`RENDER`).
+
+**Cost**:
+What the coins held took in CHF, at average cost: money in at its value that day, passed on
+through every swap, taken out in proportion by withdrawals and sales. Rewards are free.
+_Avoid_: price paid, basis (in the UI).
+
+**Not in history**:
+What a coin holds now that no stored record explains (Binance does not serve its oldest
+rewards). A coin mostly not in history has no Cost.
+_Avoid_: missing, unknown balance.
+
 ### Freshness & spending
 
 **Stale**:

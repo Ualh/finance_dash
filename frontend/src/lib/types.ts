@@ -140,3 +140,26 @@ export interface HoldingUpdateResponse {
     last_updated: string;
   };
 }
+
+/** One Binance coin held now, and how the stored history says it got there. */
+export interface CoinPosition {
+  asset: string;
+  quantity: number;
+  /** Null when no market prices the coin. */
+  worth_chf: number | null;
+  /** What the quantity held cost; null when most of it is not in the history. */
+  cost_chf: number | null;
+  /** Recorded quantity by how it moved; a kind that never happened is absent. */
+  flows: Partial<Record<"bought" | "sold" | "converted" | "deposited" | "withdrawn" | "rewards", number>>;
+  /** Held now minus every recorded movement: what the history does not explain. */
+  unrecorded: number;
+}
+
+export interface CoinsResponse {
+  /** Largest first; coins no market prices last. */
+  coins: CoinPosition[];
+  /** When the coins held were last read (ISO, UTC). */
+  synced_at: string | null;
+  /** When the history behind each coin was last rebuilt (ISO, UTC). */
+  rebuilt_at: string | null;
+}

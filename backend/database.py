@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -142,6 +143,23 @@ class SQLiteRepository:
                 start_date TEXT,
                 end_date TEXT,
                 reason TEXT NOT NULL
+            );
+
+            -- Each coin held now (Binance Spot and Earn), replaced by every sync.
+            CREATE TABLE IF NOT EXISTS coin_balances (
+                asset TEXT PRIMARY KEY,
+                quantity REAL NOT NULL,
+                value_chf REAL,
+                synced_at TEXT NOT NULL
+            );
+
+            -- Each coin's story from the stored history, replaced by every rebuild (backend.coins).
+            CREATE TABLE IF NOT EXISTS coin_history (
+                asset TEXT PRIMARY KEY,
+                quantity REAL NOT NULL,
+                cost_chf REAL NOT NULL,
+                flows TEXT NOT NULL,
+                rebuilt_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS cash_withdrawals (
@@ -461,6 +479,35 @@ class SQLiteRepository:
                 [(g["source"], g["start"], g["end"], g["reason"]) for g in gaps],
             )
         return stored
+
+    def replace_coin_balances(self, balances: list[dict]) -> None:
+        """Swap the coins held for the ones just read: `{"asset", "quantity", "value_chf"}` each."""
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connection:
+            self._connection.execute("DELETE FROM coin_balances")
+            self._connection.executemany(
+                "INSERT INTO coin_balances (asset, quantity, value_chf, synced_at) VALUES (?, ?, ?, ?)",
+                [(b["asset"], b["quantity"], b["value_chf"], now) for b in balances],
+            )
+
+    def list_coin_balances(self) -> list[dict]:
+        rows = self._connection.execute("SELECT * FROM coin_balances ORDER BY asset").fetchall()
+        return [dict(r) for r in rows]
+
+    def replace_coin_history(self, histories: list[dict]) -> None:
+        """Swap each coin's story for a fresh one: `{"asset", "quantity", "cost_chf", "flows"}` each."""
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connection:
+            self._connection.execute("DELETE FROM coin_history")
+            self._connection.executemany(
+                "INSERT INTO coin_history (asset, quantity, cost_chf, flows, rebuilt_at) VALUES (?, ?, ?, ?, ?)",
+                [(h["asset"], h["quantity"], h["cost_chf"], json.dumps(h["flows"], sort_keys=True), now)
+                 for h in histories],
+            )
+
+    def list_coin_history(self) -> list[dict]:
+        rows = self._connection.execute("SELECT * FROM coin_history ORDER BY asset").fetchall()
+        return [{**dict(r), "flows": json.loads(r["flows"])} for r in rows]
 
     def list_history_gaps(self) -> list[dict]:
         rows = self._connection.execute(

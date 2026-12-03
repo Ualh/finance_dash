@@ -100,6 +100,8 @@ const Curve: React.FC<{ history: MonthPoint[]; gaps: HistoryGap[]; currency: str
 
 const SourceRow: React.FC<{ info: SourceInfo; currency: string; year: number }> = ({ info, currency, year }) => {
   const date = info.as_of ? formatDay(info.as_of, year) : "Never";
+  // Binance opens its coins (Crypto page); a stale manual source is fixed on the Update page.
+  const to = info.source === "binance" ? "/crypto" : info.stale && info.kind === "manual" ? "/update" : null;
   const row = (
     <div className="flex items-center justify-between gap-3 py-3">
       <div className="min-w-0">
@@ -122,11 +124,11 @@ const SourceRow: React.FC<{ info: SourceInfo; currency: string; year: number }> 
       </div>
       <p className="text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
         {info.total_chf == null ? "—" : formatMoney(info.total_chf, currency)}
+        {to && <span className="ml-1.5 font-normal text-slate-400 dark:text-slate-500">›</span>}
       </p>
     </div>
   );
-  // A stale manual source is fixed on the Update page: the row takes you there.
-  return info.stale && info.kind === "manual" ? <Link to="/update">{row}</Link> : row;
+  return to ? <Link to={to}>{row}</Link> : row;
 };
 
 // The daily sync runs at 06:00; missing more than one run means it has stopped.

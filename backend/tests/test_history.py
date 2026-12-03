@@ -15,6 +15,7 @@ from backend.history import wise as wise_history
 from backend.history.engine import (
     MS_PER_DAY,
     IdPagedDataset,
+    ListedDataset,
     Pacer,
     WindowedDataset,
     date_to_ms,
@@ -191,6 +192,25 @@ class TestIdPaging:
         assert len(repo.list_history_records("test", "trades")) == 8
 
 
+class TestListed:
+
+    def test_reads_every_page_until_a_short_one_and_a_rerun_adds_nothing(self, repo):
+        rows = [{"id": str(i), "t": START + i} for i in range(5)]
+        pages: list[int] = []
+
+        def fetch(page: int) -> list[dict]:
+            pages.append(page)
+            return rows[(page - 1) * 2: page * 2]
+
+        ds = ListedDataset("test", "positions", fetch, lambda r: r["id"], lambda r: r["t"], page_size=2)
+        first = run_dataset(repo, ds)
+        again = run_dataset(repo, ds)
+
+        assert pages == [1, 2, 3, 1, 2, 3]
+        assert (first.new, again.new, again.fetched) == (5, 0, 5)
+        assert repo.get_history_cursor("test.positions")["status"] == "ok"
+
+
 class TestPacing:
 
     def test_calls_are_spaced_by_the_minimum_interval(self):
@@ -241,8 +261,9 @@ NOW = date_to_ms("2026-11-08")
 class FakeBinance:
     """Signed endpoints shaped after developers.binance.com, with call checks."""
 
-    def __init__(self):
+    def __init__(self, trades: bool = True):
         self.calls: list[tuple[str, dict]] = []
+        self.trades = trades
 
     def signed(self, endpoint, params=None, base_url=None):
         params = dict(params or {})
@@ -271,11 +292,32 @@ class FakeBinance:
         if endpoint == "/sapi/v1/convert/tradeFlow":
             assert end - start <= 30 * DAY
             return {"list": [], "moreData": False}
+        if endpoint == "/sapi/v1/asset/assetDividend":
+            assert end - start <= 30 * DAY and params["limit"] == 500
+            t = date_to_ms("2023-04-02")
+            return {"total": 1, "rows": [
+                {"id": 77, "asset": "DOT", "amount": "0.5", "divTime": t, "enInfo": "Flexible", "direction": 1}
+            ] if start <= t <= end else []}
+        if endpoint == "/sapi/v1/asset/dribblet":
+            assert end - start < 90 * DAY
+            return {"total": 0, "userAssetDribblets": []}
+        if endpoint == "/sapi/v1/lending/auto-invest/history/list":
+            assert end - start <= 30 * DAY
+            t = date_to_ms("2023-02-14")
+            return {"total": 1, "list": [
+                {"id": 9, "sourceAsset": "USDT", "targetAsset": "BTC", "transactionDateTime": t,
+                 "transactionStatus": "SUCCESS"}
+            ] if start <= t <= end else []}
+        if endpoint == "/sapi/v1/dci/product/positions":
+            assert params["status"] == "SETTLED"
+            return {"total": 1, "list": [
+                {"id": "1001", "investCoin": "BUSD", "exercisedCoin": "ETH", "settleDate": date_to_ms("2023-06-01")}
+            ] if params["pageIndex"] == 1 else []}
         if endpoint == "/api/v3/account":
             return {"balances": [{"asset": "ADA", "free": "10", "locked": "0"}]}
         if endpoint == "/api/v3/myTrades":
             assert params["limit"] == 1000
-            if params["symbol"] == "ETHBTC" and params["fromId"] == 0:
+            if self.trades and params["symbol"] == "ETHBTC" and params["fromId"] == 0:
                 return [{"symbol": "ETHBTC", "id": 5, "time": date_to_ms("2021-04-01")}]
             return []
         raise AssertionError(f"unexpected endpoint {endpoint}")
@@ -286,6 +328,7 @@ class FakeBinance:
             {"symbol": "ETHBTC", "baseAsset": "ETH", "quoteAsset": "BTC"},
             {"symbol": "SOLUSDT", "baseAsset": "SOL", "quoteAsset": "USDT"},
             {"symbol": "ADACHF", "baseAsset": "ADA", "quoteAsset": "CHF"},
+            {"symbol": "DOTUSDT", "baseAsset": "DOT", "quoteAsset": "USDT"},  # only ever a reward
             {"symbol": "DOGEUSDT", "baseAsset": "DOGE", "quoteAsset": "USDT"},  # never held
         ]}
 
@@ -308,8 +351,11 @@ class TestBinanceBackfill:
         assert results["binance.fiat_buys"].new == 1
         assert results["binance.spot_snapshots"].new == 1
         assert results["binance.trades"].new == 1
+        assert results["binance.dividends"].new == 1
+        assert results["binance.auto_invest"].new == 1
+        assert results["binance.dual_investments"].new == 1
         traded = sorted({p["symbol"] for e, p in fake.calls if e == "/api/v3/myTrades"})
-        assert traded == ["ADACHF", "ETHBTC", "SOLUSDT"]  # DOGE never appears in the account
+        assert traded == ["ADACHF", "DOTUSDT", "ETHBTC", "SOLUSDT"]  # DOGE never appears in the account
         # Deposits walked from Binance's opening day in under-90-day windows.
         deposit_calls = [p for e, p in fake.calls if e == "/sapi/v1/capital/deposit/hisrec"]
         assert deposit_calls[0]["startTime"] == date_to_ms("2017-07-01")
@@ -325,6 +371,35 @@ class TestBinanceBackfill:
         assert len(deposit_calls) == 1
         trade_calls = [p for e, p in fake.calls if e == "/api/v3/myTrades" and p["symbol"] == "ETHBTC"]
         assert trade_calls == [{"symbol": "ETHBTC", "fromId": 6, "limit": 1000}]
+
+    def test_a_trade_pass_that_finds_no_trade_is_recorded_as_done(self, repo):
+        # The live account: no pair has a trade, so no pair ever gets a cursor of its own.
+        results = {r.key: r for r in self.run(repo, FakeBinance(trades=False))}
+
+        assert results["binance.trades"].status == "ok"
+        assert repo.list_history_records("binance", "trades") == []
+        cursor = repo.get_history_cursor("binance.trades")
+        assert cursor["status"] == "ok"
+        assert cursor["note"] == "4 pairs read, 0 trades stored"
+
+    def test_a_trade_pass_that_cannot_list_pairs_is_recorded_as_failed(self, repo):
+        fake = FakeBinance()
+
+        def no_exchange_info(endpoint, params=None, base_url=None):
+            raise RuntimeError("HTTP 503")
+
+        fake.public = no_exchange_info
+        results = {r.key: r for r in self.run(repo, fake)}
+
+        assert results["binance.trades"].status == "error"
+        cursor = repo.get_history_cursor("binance.trades")
+        assert (cursor["status"], cursor["note"]) == ("error", "listing pairs: HTTP 503")
+
+    def test_assets_from_dust_widen_the_pairs_read(self, repo):
+        repo.save_history_batch("binance", "dust", [{"record_id": "1", "occurred_at": "2023-01-01T00:00:00+00:00",
+                                                     "payload": json.dumps({"userAssetDribbletDetails": [
+                                                         {"fromAsset": "xyz", "amount": "1"}]})}])
+        assert "XYZ" in binance_history.assets_in_history(repo)
 
     def test_one_failing_dataset_does_not_stop_the_others(self, repo):
         fake = FakeBinance()
