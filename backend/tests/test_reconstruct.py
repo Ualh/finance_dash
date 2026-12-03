@@ -340,11 +340,11 @@ class TestRebuild:
         rows = {(s["snapshot_date"], s["source"]): s for s in repo.list_snapshots()}
         # The recorded June value stays; months before it are rebuilt, months after it are not.
         assert rows[("2022-06-30", "binance")] == {"snapshot_date": "2022-06-30", "source": "binance",
-                                                   "total_chf": 999.0, "reconstructed": False}
+                                                   "total_chf": 999.0, "reconstructed": False, "asset_class": None}
         assert rows[("2022-05-31", "binance")]["reconstructed"] is True
         assert ("2022-07-31", "binance") not in rows
         assert rows[("2022-07-31", "neon")] == {"snapshot_date": "2022-07-31", "source": "neon",
-                                                "total_chf": 500.0, "reconstructed": True}
+                                                "total_chf": 500.0, "reconstructed": True, "asset_class": "cash"}
         assert lines[1].startswith("binance: 4 months reconstructed, 2022-01-31 to 2022-05-31; gap 2022-03-01")
 
     def test_a_rebuild_replaces_the_previous_one(self, repo):
@@ -583,4 +583,5 @@ def test_an_existing_snapshot_table_gains_the_reconstructed_flag(tmp_path):
     migrated = SQLiteRepository(db)
     migrated.initialise_schema()
     assert migrated.list_snapshots() == [
-        {"snapshot_date": "2026-06-23", "source": "total", "total_chf": 0.0, "reconstructed": False}]
+        {"snapshot_date": "2026-06-23", "source": "total", "total_chf": 0.0, "reconstructed": False,
+         "asset_class": None}]

@@ -37,6 +37,13 @@ _Avoid_: pot, sub-account, separate holding.
 A single stored valued line (e.g. a Wise currency balance, a Binance wallet, a hand-typed
 fund); it counts on the dashboard unless its source is hidden. `value_chf` is signed; negative = liability.
 
+**Asset class**:
+What kind of money an account is: cash, crypto, stock, ETF, pension, real estate, loan or other.
+An account counts whole under one class: its holdings' class, or the largest part's when they
+differ. The dashboard can show one class on its own: its total, curve and accounts. Each
+snapshot row stores its account's class; a row from before that counts under the class now.
+_Avoid_: category, type (in the UI).
+
 **Liquidity bucket**:
 A runtime classification of each Holding into **Disponible** (available),
 **Investi** (invested), or **Bloqué** (locked), derived from `asset_class`.

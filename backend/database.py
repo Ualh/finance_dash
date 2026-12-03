@@ -23,6 +23,15 @@ LIQUIDITY_BUCKET: dict[str, str] = {
 # counted nor shown. A source leaves this set once it syncs on its own.
 HIDDEN_SOURCES = frozenset({"neon", "finpension"})
 
+# The asset class of a source that holds nothing yet, or no longer: what its holdings always are.
+SOURCE_CLASS: dict[str, str] = {
+    "binance": "crypto",
+    "wise": "cash",
+    "neon": "cash",
+    "ibkr": "stock",
+    "finpension": "pension",
+}
+
 
 class SQLiteRepository:
     def __init__(self, database_path: Path) -> None:
@@ -194,6 +203,9 @@ class SQLiteRepository:
         existing = {row["name"] for row in cursor.execute("PRAGMA table_info(nw_snapshots)").fetchall()}
         if "reconstructed" not in existing:
             cursor.execute("ALTER TABLE nw_snapshots ADD COLUMN reconstructed INTEGER NOT NULL DEFAULT 0")
+        # The account's asset class on that day. Rows written before it existed hold NULL.
+        if "asset_class" not in existing:
+            cursor.execute("ALTER TABLE nw_snapshots ADD COLUMN asset_class TEXT")
 
     def upsert_holding(self, source: str, source_type: str, asset_class: str, value_chf: float,
                        label: Optional[str] = None, native_amount: Optional[float] = None,
@@ -295,20 +307,23 @@ class SQLiteRepository:
         return {"total_chf": total, "buckets": buckets, "sources": sources}
 
     def upsert_snapshot(self, snapshot_date: str, source: str, total_chf: float,
-                        available_chf: float, invested_chf: float, locked_chf: float) -> dict:
+                        available_chf: float, invested_chf: float, locked_chf: float,
+                        asset_class: Optional[str] = None) -> dict:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         cursor = self._connection.cursor()
         cursor.execute("""
-            INSERT INTO nw_snapshots (snapshot_date, source, total_chf, available_chf, invested_chf, locked_chf, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO nw_snapshots (snapshot_date, source, total_chf, available_chf, invested_chf, locked_chf,
+                                      created_at, asset_class)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(snapshot_date, source) DO UPDATE SET
                 total_chf = excluded.total_chf,
                 available_chf = excluded.available_chf,
                 invested_chf = excluded.invested_chf,
                 locked_chf = excluded.locked_chf,
                 created_at = excluded.created_at,
+                asset_class = excluded.asset_class,
                 reconstructed = 0
-        """, (snapshot_date, source, total_chf, available_chf, invested_chf, locked_chf, now))
+        """, (snapshot_date, source, total_chf, available_chf, invested_chf, locked_chf, now, asset_class))
         self._connection.commit()
         row = cursor.execute(
             "SELECT * FROM nw_snapshots WHERE snapshot_date = ? AND source = ?",
@@ -337,6 +352,17 @@ class SQLiteRepository:
             bucket = LIQUIDITY_BUCKET.get(r["asset_class"], "locked")
             buckets[bucket] = buckets.get(bucket, 0.0) + val
         return {"total_chf": total, "buckets": buckets}
+
+    def source_classes(self) -> dict[str, str]:
+        """Each source's asset class: the class of its holdings, or of the largest part when they differ."""
+        rows = self._connection.execute(
+            "SELECT source, asset_class, SUM(ABS(value_chf)) AS size FROM holdings "
+            "GROUP BY source, asset_class ORDER BY source, size DESC, asset_class"
+        ).fetchall()
+        classes: dict[str, str] = {}
+        for r in rows:
+            classes.setdefault(r["source"], r["asset_class"])
+        return classes
 
     def list_sources(self) -> list[str]:
         rows = self._connection.execute(
@@ -443,7 +469,8 @@ class SQLiteRepository:
     def list_snapshots(self) -> list[dict]:
         """Every snapshot row, recorded and reconstructed, per source and `total`, oldest first."""
         rows = self._connection.execute(
-            "SELECT snapshot_date, source, total_chf, reconstructed FROM nw_snapshots ORDER BY snapshot_date, source"
+            "SELECT snapshot_date, source, total_chf, reconstructed, asset_class FROM nw_snapshots "
+            "ORDER BY snapshot_date, source"
         ).fetchall()
         return [{**dict(r), "reconstructed": bool(r["reconstructed"])} for r in rows]
 
@@ -466,11 +493,11 @@ class SQLiteRepository:
             self._connection.execute("DELETE FROM nw_snapshots WHERE reconstructed = 1")
             cursor = self._connection.executemany(
                 """INSERT INTO nw_snapshots (snapshot_date, source, total_chf, available_chf, invested_chf,
-                                              locked_chf, created_at, reconstructed)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                                              locked_chf, created_at, reconstructed, asset_class)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
                    ON CONFLICT(snapshot_date, source) DO NOTHING""",
-                [(p["date"], p["source"], p["total_chf"], p["available_chf"], p["invested_chf"], p["locked_chf"], now)
-                 for p in points],
+                [(p["date"], p["source"], p["total_chf"], p["available_chf"], p["invested_chf"], p["locked_chf"], now,
+                  p.get("asset_class")) for p in points],
             )
             stored = cursor.rowcount
             self._connection.execute("DELETE FROM history_gaps")

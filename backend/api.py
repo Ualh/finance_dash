@@ -21,7 +21,7 @@ from .database import HIDDEN_SOURCES, LIQUIDITY_BUCKET, SQLiteRepository
 from .freshness import LABELS, NOTES, STALE_AFTER_DAYS, source_freshness
 from .fx import convert as fx_convert
 from .fx import convert_to_chf
-from .snapshots import monthly_history, record_snapshot
+from .snapshots import account_classes, monthly_history, record_snapshot
 from .spending import recent_spending
 from .sync.engine import run_sync_all
 
@@ -90,6 +90,30 @@ def _today() -> date_type:
     return datetime.now(timezone.utc).date()
 
 
+def _class_views(repo: SQLiteRepository, sources: dict[str, dict], today: date_type) -> list[dict]:
+    """Each asset class the shown accounts hold: its total, change since last month, curve and gaps.
+
+    An account counts whole under its class (`account_classes`), so a class's total is the sum of its
+    accounts. Classes come in the fixed order of `LIQUIDITY_BUCKET`.
+    """
+    totals: dict[str, float] = {}
+    for info in sources.values():
+        totals[info["asset_class"]] = totals.get(info["asset_class"], 0.0) + (info["total_chf"] or 0.0)
+    views = []
+    for asset_class in sorted(totals, key=lambda c: (list(LIQUIDITY_BUCKET).index(c) if c in LIQUIDITY_BUCKET
+                                                     else len(LIQUIDITY_BUCKET), c)):
+        total = round(totals[asset_class], 2)
+        history = monthly_history(repo, total, today, asset_class=asset_class)
+        views.append({
+            "asset_class": asset_class,
+            "total_chf": total,
+            "change_since_last_month": history["change_since_last_month"],
+            "history": history["months"],
+            "history_gaps": [{**g, "label": LABELS.get(g["source"], g["source"])} for g in history["gaps"]],
+        })
+    return views
+
+
 @app.get("/dashboard")
 def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], currency: str = "CHF") -> dict:
     agg = repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES)
@@ -97,6 +121,7 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
     history = monthly_history(repo, agg["total_chf"], today)
 
     freshness = source_freshness(repo, today)
+    class_of = account_classes(repo)
     sources: dict[str, dict] = {}
     for entry in freshness:
         info = agg["sources"].get(entry["source"])
@@ -110,6 +135,7 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
             "sync_error": failed,
             "sync_message": last_log["message"] if failed else None,
             "note": NOTES.get(entry["source"]),
+            "asset_class": class_of(entry["source"]),
         }
 
     payload = {
@@ -118,6 +144,7 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
         "change_since_last_month": history["change_since_last_month"],
         "history": history["months"],
         "history_gaps": [{**g, "label": LABELS.get(g["source"], g["source"])} for g in history["gaps"]],
+        "classes": _class_views(repo, sources, today),
         "spending": recent_spending(repo, today),
         "sources": sources,
         "stale_after_days": STALE_AFTER_DAYS,
@@ -133,10 +160,13 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
         payload["_fx"] = {"rate": rate["rate"], "stale": rate["stale"], "currency": target}
         payload["total_chf"] = conv(agg["total_chf"])
         payload["buckets"] = {k: conv(v) for k, v in agg["buckets"].items()}
-        if payload["change_since_last_month"]:
-            payload["change_since_last_month"]["amount_chf"] = conv(payload["change_since_last_month"]["amount_chf"])
-        for point in payload["history"]:
-            point["total_chf"] = conv(point["total_chf"])
+        for view in payload["classes"]:
+            view["total_chf"] = conv(view["total_chf"])
+        for view in [payload, *payload["classes"]]:
+            if view["change_since_last_month"]:
+                view["change_since_last_month"]["amount_chf"] = conv(view["change_since_last_month"]["amount_chf"])
+            for point in view["history"]:
+                point["total_chf"] = conv(point["total_chf"])
         for month in payload["spending"]:
             month["total_chf"], month["cash_chf"] = conv(month["total_chf"]), conv(month["cash_chf"])
         for src in sources.values():
