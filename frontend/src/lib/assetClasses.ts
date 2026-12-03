@@ -1,0 +1,42 @@
+import type { ClassView, DashboardResponse, SourceInfo } from "./types";
+
+const LABELS: Record<string, string> = {
+  cash: "Cash",
+  crypto: "Crypto",
+  stock: "Stocks",
+  etf: "ETFs",
+  pension: "Pension",
+  real_estate: "Real estate",
+  loan: "Loans",
+  other: "Other",
+};
+
+/** "crypto" → "Crypto"; a class the app does not know keeps its own name. */
+export function classLabel(assetClass: string): string {
+  return LABELS[assetClass] ?? assetClass;
+}
+
+/** What the dashboard shows: the whole of it, or one asset class on its own. */
+export interface DashboardView extends Omit<ClassView, "asset_class"> {
+  /** The class shown, or null for every account. */
+  assetClass: string | null;
+  sources: SourceInfo[];
+}
+
+/** The dashboard narrowed to `assetClass`, or whole when it is null or no shown account holds it. */
+export function dashboardView(data: DashboardResponse, assetClass: string | null): DashboardView {
+  const sources = Object.values(data.sources);
+  const chosen = data.classes.find((view) => view.asset_class === assetClass);
+  if (!chosen) {
+    const { total_chf, change_since_last_month, history, history_gaps } = data;
+    return { assetClass: null, total_chf, change_since_last_month, history, history_gaps, sources };
+  }
+  const { asset_class, ...view } = chosen;
+  return { ...view, assetClass: asset_class, sources: sources.filter((info) => info.asset_class === asset_class) };
+}
+
+/** A class's share of the total in whole percent; null when a share means nothing (nothing in total, or a debt). */
+export function classShare(part: number, total: number): number | null {
+  if (total <= 0 || part < 0) return null;
+  return Math.round((part / total) * 100);
+}

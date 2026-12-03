@@ -650,11 +650,12 @@ class MarketPrices:
 # --- Rebuild --------------------------------------------------------------------------------
 
 def _points(rebuilt: Reconstruction) -> Iterable[dict]:
-    bucket = LIQUIDITY_BUCKET[ASSET_CLASS[rebuilt.source]]
+    asset_class = ASSET_CLASS[rebuilt.source]
+    bucket = LIQUIDITY_BUCKET[asset_class]
     for day, value in rebuilt.values.items():
         buckets = {"available": 0.0, "invested": 0.0, "locked": 0.0, bucket: value}
         yield {"date": day, "source": rebuilt.source, "total_chf": value, "available_chf": buckets["available"],
-               "invested_chf": buckets["invested"], "locked_chf": buckets["locked"]}
+               "invested_chf": buckets["invested"], "locked_chf": buckets["locked"], "asset_class": asset_class}
 
 
 def binance_history(repo: SQLiteRepository) -> dict[str, list[dict]]:

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import clsx from "clsx";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
@@ -7,6 +7,7 @@ import { useApiClient } from "@/hooks/useApiClient";
 import { useDisplayCurrency } from "@/context/DisplayCurrencyContext";
 import { CurrencyToggle } from "@/components/CurrencyToggle";
 import { DataState } from "@/components/DataState";
+import { classLabel, classShare, dashboardView } from "@/lib/assetClasses";
 import { curveAxis, gapsSince, missingLabels, toCurvePoints, type CurvePoint } from "@/lib/curve";
 import {
   daysAgo,
@@ -19,7 +20,7 @@ import {
   formatMonthShort,
   formatYear,
 } from "@/lib/format";
-import type { DashboardResponse, HistoryGap, MonthPoint, SourceInfo } from "@/lib/types";
+import type { ClassView, DashboardResponse, HistoryGap, MonthPoint, SourceInfo } from "@/lib/types";
 
 /** The hovered month: its value (or that it is unknown), whether it was rebuilt, and which accounts it leaves out. */
 const CurveTooltip: React.FC<{ point?: CurvePoint; gaps: HistoryGap[]; currency: string }> = ({ point, gaps, currency }) => {
@@ -131,6 +132,48 @@ const SourceRow: React.FC<{ info: SourceInfo; currency: string; year: number }> 
   return to ? <Link to={to}>{row}</Link> : row;
 };
 
+/** All accounts, or one asset class on its own, with each class's share of the total. */
+const ClassSwitch: React.FC<{ classes: ClassView[]; total: number; chosen: string | null; onChoose: (c: string | null) => void }> = ({
+  classes,
+  total,
+  chosen,
+  onChoose,
+}) => {
+  const options = [
+    { value: null, label: "All", share: null },
+    ...classes.map((c) => ({ value: c.asset_class, label: classLabel(c.asset_class), share: classShare(c.total_chf, total) })),
+  ];
+  return (
+    <div role="group" aria-label="Asset class" className="flex flex-wrap gap-1.5">
+      {options.map((option) => {
+        const active = option.value === chosen;
+        return (
+          <button
+            key={option.value ?? "all"}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChoose(option.value)}
+            className={clsx(
+              "rounded-full px-3 py-1 text-xs font-medium transition-colors",
+              active
+                ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            )}
+          >
+            {option.label}
+            {option.share !== null && (
+              <>
+                {" "}
+                <span className={clsx("tabular-nums", !active && "text-slate-400 dark:text-slate-500")}>{option.share}%</span>
+              </>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 // The daily sync runs at 06:00; missing more than one run means it has stopped.
 const SYNC_LATE_AFTER_DAYS = 2;
 
@@ -159,6 +202,7 @@ const DashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
   const touchStartY = useRef(0);
   const pulling = useRef(false);
 
@@ -208,13 +252,17 @@ const DashboardPage: React.FC = () => {
   );
 
   const cur = data?._fx?.currency ?? "CHF";
-  const change = data?.change_since_last_month ?? null;
+  const view = data ? dashboardView(data, params.get("class")) : null;
+  const change = view?.change_since_last_month ?? null;
   const year = new Date().getFullYear();
+  const chooseClass = (assetClass: string | null) => setParams(assetClass ? { class: assetClass } : {}, { replace: true });
 
   return (
     <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} className="mx-auto max-w-xl space-y-8">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-slate-500 dark:text-slate-400">Net worth</h2>
+        <h2 className="text-sm font-medium text-slate-500 dark:text-slate-400">
+          {view?.assetClass ? classLabel(view.assetClass) : "Net worth"}
+        </h2>
         <div className="flex items-center gap-2">
           <CurrencyToggle size="sm" />
           <button
@@ -232,11 +280,15 @@ const DashboardPage: React.FC = () => {
       </div>
 
       <DataState loading={loading && !data} error={error} empty={!data}>
-        {data && (
+        {data && view && (
           <>
+            {data.classes.length > 1 && (
+              <ClassSwitch classes={data.classes} total={data.total_chf} chosen={view.assetClass} onChoose={chooseClass} />
+            )}
+
             <section>
               <p className="text-4xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-slate-50">
-                {formatMoney(data.total_chf, cur)}
+                {formatMoney(view.total_chf, cur)}
               </p>
               {change && (
                 <p
@@ -251,23 +303,28 @@ const DashboardPage: React.FC = () => {
                 </p>
               )}
               {data._fx?.stale && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Old exchange rate</p>}
-              <div className="mt-2">
+              <div className="mt-2 flex items-baseline justify-between gap-3">
                 <LastSync at={data.last_sync_at} />
+                {view.assetClass === "crypto" && (
+                  <Link to="/crypto" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
+                    Coins ›
+                  </Link>
+                )}
               </div>
-              {data.history.length > 1 && (
+              {view.history.length > 1 && (
                 <div className="mt-4">
-                  <Curve history={data.history} gaps={data.history_gaps} currency={cur} />
+                  <Curve history={view.history} gaps={view.history_gaps} currency={cur} />
                 </div>
               )}
             </section>
 
             <section className="divide-y divide-slate-200 dark:divide-slate-800">
-              {Object.values(data.sources).map((info) => (
+              {view.sources.map((info) => (
                 <SourceRow key={info.source} info={info} currency={cur} year={year} />
               ))}
             </section>
 
-            {data.spending.length > 0 && (
+            {(view.assetClass === null || view.assetClass === "cash") && data.spending.length > 0 && (
               <section className="space-y-1">
                 {data.spending.map((m) => (
                   <div key={m.month} className="flex items-baseline justify-between text-sm">

@@ -14,6 +14,8 @@ export interface SourceInfo {
   sync_message: string | null;
   /** A permanent, quiet remark about the source (e.g. Wise: balances only). */
   note: string | null;
+  /** The account's asset class (cash, crypto, stock, …): it counts whole under it. */
+  asset_class: string;
 }
 
 export interface FxInfo {
@@ -50,6 +52,15 @@ export interface MonthSpending {
   cash_chf: number;
 }
 
+/** One asset class on its own: its accounts' total, change, curve and gaps. */
+export interface ClassView {
+  asset_class: string;
+  total_chf: number;
+  change_since_last_month: { amount_chf: number; since: string; pct: number | null } | null;
+  history: MonthPoint[];
+  history_gaps: HistoryGap[];
+}
+
 export interface DashboardResponse {
   total_chf: number;
   buckets: {
@@ -60,6 +71,8 @@ export interface DashboardResponse {
   change_since_last_month: { amount_chf: number; since: string; pct: number | null } | null;
   history: MonthPoint[];
   history_gaps: HistoryGap[];
+  /** Every asset class the shown accounts hold, in a fixed order. */
+  classes: ClassView[];
   /** This month and last month, newest first; a month no bank feeds is left out. */
   spending: MonthSpending[];
   sources: Record<string, SourceInfo>;

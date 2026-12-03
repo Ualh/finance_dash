@@ -86,7 +86,7 @@ The 0.5-point margin absorbs drift when an unrelated change moves the total.
 
 | Metric | Today | Direction |
 |--------|-------|-----------|
-| Backend line coverage | 95.6% | must not fall |
+| Backend line coverage | 95.7% | must not fall |
 | Frontend line coverage | 100.0% | must not fall |
 | Known dependency vulnerabilities (osv-scanner) | 2 | must not grow |
 | Semgrep findings (none at high or above) | 5 | must not grow |
