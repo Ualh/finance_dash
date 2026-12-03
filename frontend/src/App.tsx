@@ -1,6 +1,7 @@
 import React from "react";
 import { BrowserRouter, Routes, Route, NavLink } from "react-router";
 
+import CryptoPage from "@/pages/CryptoPage";
 import DashboardPage from "@/pages/DashboardPage";
 import UpdatePage from "@/pages/UpdatePage";
 import SettingsPage from "@/pages/SettingsPage";
@@ -25,6 +26,7 @@ const App: React.FC = () => {
         <main className="flex-1 p-4 pb-20 md:p-8 md:pb-8">
           <Routes>
             <Route path="/" element={<DashboardPage />} />
+            <Route path="/crypto" element={<CryptoPage />} />
             <Route path="/update" element={<UpdatePage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Routes>

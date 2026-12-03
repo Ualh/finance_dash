@@ -1,4 +1,4 @@
-import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, DashboardResponse, HoldingUpdateResponse, HoldingsListResponse, SettingResponse, SyncAllResponse } from "@/lib/types";
+import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, HoldingUpdateResponse, HoldingsListResponse, SettingResponse, SyncAllResponse } from "@/lib/types";
 
 function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -28,6 +28,11 @@ export class ApiClient {
   async getDashboard(currency?: string): Promise<DashboardResponse> {
     const response = await fetch(this.url("dashboard", { currency }));
     return handleResponse<DashboardResponse>(response);
+  }
+
+  async getCoins(): Promise<CoinsResponse> {
+    const response = await fetch(this.url("coins"));
+    return handleResponse<CoinsResponse>(response);
   }
 
   async syncAll(): Promise<SyncAllResponse> {

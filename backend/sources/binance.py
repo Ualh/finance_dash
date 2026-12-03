@@ -3,6 +3,11 @@
 Uses `GET /sapi/v1/asset/wallet/balance` (USER_DATA, signed), which returns one
 valuation per wallet in BTC, then the public BTCUSDT price to reach USD, then CHF.
 Docs: https://developers.binance.com/docs/wallet/asset/query-user-wallet-balance
+
+Each sync also stores every coin held, for the coins page: Spot balances (`/api/v3/account`)
+plus Simple Earn positions (flexible and locked), valued at the latest public price. Spot also
+lists flexible Earn as "LD" coins, without the interest earned since: those are skipped, the
+Earn position has the full amount. A failure there is logged and never fails the wallet sync.
 """
 from __future__ import annotations
 
@@ -11,6 +16,7 @@ import hmac
 import logging
 import os
 import time
+from collections import defaultdict
 from typing import Optional
 from urllib.parse import urlencode
 
@@ -18,6 +24,7 @@ import requests
 
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
+from backend.assets import USD_STABLECOINS, binance_asset, is_earn_ticker
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +80,83 @@ def get_btc_usdt_price() -> float:
     return float(data["price"])
 
 
+EARN_PAGE = 100
+# Quotes tried in turn for a coin's USD price; BTC goes through BTCUSDT.
+PRICE_QUOTES = ("USDT", "USDC", "FDUSD", "BTC")
+
+
+def _earn_positions(endpoint: str, amount_key: str) -> dict[str, float]:
+    held: dict[str, float] = defaultdict(float)
+    page = 1
+    while True:
+        data = _signed_request(endpoint, {"current": page, "size": EARN_PAGE})
+        rows = data.get("rows") or []
+        for row in rows:
+            held[row["asset"]] += float(row.get(amount_key) or 0)
+        if len(rows) < EARN_PAGE:
+            return held
+        page += 1
+
+
+def get_coin_quantities() -> dict[str, float]:
+    """Every coin held in Spot and Earn, by asset (renamed tickers and Earn "LD" coins merged)."""
+    held: dict[str, float] = defaultdict(float)
+    account = _signed_request("/api/v3/account", {"omitZeroBalances": "true"})
+    for bal in account.get("balances", []):
+        asset = bal["asset"]
+        if is_earn_ticker(asset):
+            continue  # flexible Earn, read in full below
+        held[binance_asset(asset)] += float(bal.get("free") or 0) + float(bal.get("locked") or 0)
+    for endpoint, key in (("/sapi/v1/simple-earn/flexible/position", "totalAmount"),
+                          ("/sapi/v1/simple-earn/locked/position", "amount")):
+        for asset, qty in _earn_positions(endpoint, key).items():
+            held[binance_asset(asset)] += qty
+    return {asset: qty for asset, qty in held.items() if qty > 0}
+
+
+def usd_price(asset: str, tickers: dict[str, float]) -> Optional[float]:
+    """A coin's latest USD price from Binance's tickers, or None when no pair quotes it."""
+    if asset in USD_STABLECOINS:
+        return 1.0
+    for quote in PRICE_QUOTES:
+        price = tickers.get(f"{asset}{quote}")
+        if price is None:
+            continue
+        if quote != "BTC":
+            return price
+        btc = tickers.get("BTCUSDT")
+        return price * btc if btc is not None else None
+    return None
+
+
+def _fiat_in_chf(repo: SQLiteRepository, currency: str, qty: float,
+                 fx_client: Optional[FrankfurterClient]) -> Optional[float]:
+    """A fiat balance (EUR, GBP, ...) at the ECB rate; None for anything the ECB does not quote."""
+    if len(currency) != 3:
+        return None
+    rate = get_fx_rate(repo, currency, "CHF", fx_client)
+    return None if rate["source"] == "fallback" else round(qty * rate["rate"], 2)
+
+
+def sync_coins(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = None) -> int:
+    """Store every coin held now with its CHF value; a coin no pair or ECB rate prices has no value."""
+    quantities = get_coin_quantities()
+    tickers = {t["symbol"]: float(t["price"]) for t in _public_request("/api/v3/ticker/price")}
+    usd_to_chf = get_fx_rate(repo, "USD", "CHF", fx_client)["rate"]
+    balances = []
+    for asset, qty in sorted(quantities.items()):
+        usd = usd_price(asset, tickers)
+        if usd is not None:
+            value: Optional[float] = round(qty * usd * usd_to_chf, 2)
+        elif asset == "CHF":
+            value = round(qty, 2)
+        else:
+            value = _fiat_in_chf(repo, asset, qty, fx_client)
+        balances.append({"asset": asset, "quantity": qty, "value_chf": value})
+    repo.replace_coin_balances(balances)
+    return len(balances)
+
+
 def sync_binance(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = None) -> int:
     wallets = get_wallet_balances()
     holdings: list[dict] = []
@@ -90,4 +174,8 @@ def sync_binance(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] 
     else:
         logger.info("No non-zero Binance wallet found")
     repo.replace_source_holdings(SOURCE, "api", holdings)
+    try:
+        sync_coins(repo, fx_client)
+    except Exception:  # the wallet totals above are stored; the coins page keeps its last good read
+        logger.exception("could not read Binance coin balances")
     return len(holdings)

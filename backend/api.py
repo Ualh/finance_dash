@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from .coins import coin_positions
 from .config import load_config
 from .csv_source.neon import archive_csv, parse_neon_csv
 from .database import HIDDEN_SOURCES, LIQUIDITY_BUCKET, SQLiteRepository
@@ -142,6 +143,18 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
             src["total_chf"] = conv(src["total_chf"])
 
     return payload
+
+
+@app.get("/coins")
+def coins(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    """Every Binance coin held now: quantity, worth and cost in CHF, and how it got there."""
+    balances = repo.list_coin_balances()
+    histories = repo.list_coin_history()
+    return {
+        "coins": coin_positions(balances, histories),
+        "synced_at": max((b["synced_at"] for b in balances), default=None),
+        "rebuilt_at": max((h["rebuilt_at"] for h in histories), default=None),
+    }
 
 
 @app.get("/freshness")

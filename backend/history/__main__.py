@@ -8,7 +8,8 @@
 
 Safe to stop and re-run: it resumes from the last saved batch and never stores a row twice.
 Every run ends by rebuilding each account's month-end values from the stored activity
-(`backend.history.reconstruct`), which needs no credentials, only public prices.
+(`backend.history.reconstruct`) and each coin's story and cost (`backend.coins`), which needs
+no credentials, only public prices.
 Uses the same .env and database (FINANCE_DASH_DB_FILE) as the app. Exits 1 if any dataset
 or the rebuild failed.
 """
@@ -18,6 +19,7 @@ import argparse
 import logging
 import sys
 
+from backend.coins import rebuild_coins
 from backend.config import load_config
 from backend.database import SQLiteRepository
 from backend.history.binance import backfill_binance
@@ -65,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             for line in rebuild(repo):
                 print(f"reconstructed {line}")
+            print(f"rebuilt {rebuild_coins(repo)}")
         except Exception as exc:
             logging.exception("rebuilding the reconstructed past failed")
             print(f"reconstruction: error, {exc}; the previous reconstruction is kept")
