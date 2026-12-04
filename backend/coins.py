@@ -17,6 +17,10 @@ Two halves meet here:
 - The **coin balances**, refreshed by every sync (`sources.binance.sync_binance`): what each
   coin holds now across Spot and Earn, and its CHF value.
 
+The same walk notes every coin at each month end that has passed (what was held, what it cost)
+and prices it at that month's close, so `coin_pnl` can draw what a coin's holding was worth
+minus what it cost, month by month, up to the figures the list shows today.
+
 `coin_positions` joins them for `GET /coins`. When the history explains less than is held, the
 difference is "not in history" (old rewards Binance no longer serves) and costs
 nothing, unless it is most of the coin: then its cost is unknown. When the history explains
@@ -26,11 +30,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from backend.assets import binance_asset
 from backend.database import SQLiteRepository
+from backend.months import month_end, month_ends
 from backend.history.reconstruct import (
     DUST,
     Flow,
@@ -149,18 +154,56 @@ class _Ledger:
             self.give(incoming, moved if outside is None else outside + moved)
 
 
+MonthEnds = dict[date, dict[str, tuple[float, float]]]  # month end -> asset -> (quantity, cost_chf)
+
+
+def _replay(records: dict[str, list[dict]], prices: PriceBook, stop: Optional[date] = None) -> tuple[_Ledger, MonthEnds]:
+    """Walk every stored flow; with `stop`, note each coin seen so far at every month end before it."""
+    ledger = _Ledger(prices)
+    flows = binance_flows(records)
+    ends = month_ends(_day(flows[0]), stop) if flows and stop else []
+    noted: MonthEnds = {}
+
+    def note_until(day: Optional[date]) -> None:
+        while len(noted) < len(ends) and (day is None or ends[len(noted)] < day):
+            noted[ends[len(noted)]] = {a: (c.quantity, c.cost_chf) for a, c in ledger.coins.items()}
+
+    for flow in flows:
+        note_until(_day(flow))
+        ledger.apply(flow)
+    note_until(None)
+    return ledger, noted
+
+
 def coin_histories(records: dict[str, list[dict]], prices: PriceBook) -> list[dict]:
     """Per coin, from the stored Binance history: recorded quantities by kind, and the cost of what is left."""
-    ledger = _Ledger(prices)
-    for flow in binance_flows(records):
-        ledger.apply(flow)
+    ledger, _ = _replay(records, prices)
     return [coin.as_row() for coin in sorted(ledger.coins.values(), key=lambda c: c.asset)]
 
 
-def rebuild_coins(repo: SQLiteRepository, prices: Optional[PriceBook] = None) -> str:
-    """Replace every coin's story with one rebuilt from the stored Binance history."""
-    histories = coin_histories(binance_history(repo), prices or MarketPrices(repo))
-    repo.replace_coin_history(histories)
+def coin_month_ends(records: dict[str, list[dict]], prices: PriceBook, today: date) -> list[dict]:
+    """Every coin at each month end before `today`'s month, from its first flow on: held, cost, and worth.
+
+    The worth is the quantity at that month's close; None when no market or rate prices it then.
+    """
+    _, noted = _replay(records, prices, stop=today.replace(day=1))
+    rows = []
+    for end, coins in noted.items():
+        usd_chf = prices.chf_rate("USD", end)
+        for asset, (qty, cost) in sorted(coins.items()):
+            usd = prices.usd_price(asset, end) if qty > DUST else 0.0
+            worth = None if usd is None or usd_chf is None else round(qty * usd * usd_chf, 2)
+            rows.append({"asset": asset, "month": end.strftime("%Y-%m"), "quantity": qty,
+                         "cost_chf": round(cost, 2), "worth_chf": worth})
+    return rows
+
+
+def rebuild_coins(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
+    """Replace every coin's story, and its month ends, with ones rebuilt from the stored Binance history."""
+    records, prices = binance_history(repo), prices or MarketPrices(repo)
+    histories = coin_histories(records, prices)
+    months = coin_month_ends(records, prices, today or datetime.now(timezone.utc).date())
+    repo.replace_coin_history(histories, months)
     return f"coins: {len(histories)} with a Binance history"
 
 
@@ -191,3 +234,27 @@ def coin_positions(balances: list[dict], histories: list[dict]) -> list[dict]:
             "unrecorded": unrecorded,
         })
     return sorted(positions, key=lambda p: (p["worth_chf"] is None, -(p["worth_chf"] or 0.0), p["asset"]))
+
+
+COST_UNKNOWN, NO_PRICE = "cost_unknown", "no_price"
+
+
+def coin_pnl(position: dict, months: list[dict], synced_at: str) -> dict:
+    """What one coin's holding was worth minus what it cost: at each past month end, then now.
+
+    `position` is the coin as `coin_positions` shows it, `months` its stored month ends. A coin whose
+    cost or worth is unknown today has no line (`status` says which); a month no price reaches is
+    left out. The last point is the last sync's, the same figures the list shows.
+    """
+    if position["worth_chf"] is None:
+        return {"asset": position["asset"], "status": NO_PRICE, "points": []}
+    if position["cost_chf"] is None:
+        return {"asset": position["asset"], "status": COST_UNKNOWN, "points": []}
+
+    def point(day: str, worth: float, cost: float, now: bool = False) -> dict:
+        return {"date": day, "worth_chf": worth, "cost_chf": cost, "pnl_chf": round(worth - cost, 2), "now": now}
+
+    points = [point(month_end(m["month"]).isoformat(), m["worth_chf"], m["cost_chf"]) for m in months
+              if m["worth_chf"] is not None]
+    points.append(point(synced_at, position["worth_chf"], position["cost_chf"], now=True))
+    return {"asset": position["asset"], "status": "ok", "points": points}

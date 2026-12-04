@@ -11,6 +11,8 @@ import {
   iconsBySymbol,
   splitSmall,
   storyLine,
+  toPnlCurve,
+  zeroOffset,
 } from "./coins.ts";
 import type { CoinPosition } from "./types.ts";
 
@@ -99,4 +101,24 @@ test("the change since cost is coloured by its sign, or says why there is none",
   assert.deepEqual(changeSinceCost(244.2, null), { text: "Cost unknown", tone: "flat" });
   assert.deepEqual(changeSinceCost(309.85, 0), { text: "No cost", tone: "flat" });
   assert.deepEqual(changeSinceCost(null, 12), { text: "No price", tone: "flat" });
+});
+
+test("profit-and-loss points sit at their month end, the last one at the sync", () => {
+  const point = { worth_chf: 1, cost_chf: 1, pnl_chf: 0 };
+  const curve = toPnlCurve([
+    { ...point, date: "2025-10-31", now: false },
+    { ...point, date: "2026-01-05T06:00:00+00:00", now: true },
+  ]);
+  assert.deepEqual(
+    curve.map((p) => p.at),
+    [Date.UTC(2025, 9, 31), Date.UTC(2026, 0, 5, 6)]
+  );
+  assert.equal(curve[1].now, true);
+});
+
+test("zero splits the graph where gains turn into losses", () => {
+  assert.equal(zeroOffset([30, -10]), 0.75);
+  assert.equal(zeroOffset([5, 0, 10]), 1);
+  assert.equal(zeroOffset([-5, -1]), 0);
+  assert.equal(zeroOffset([0, 0]), 0);
 });

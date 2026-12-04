@@ -1,4 +1,4 @@
-import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, HoldingUpdateResponse, HoldingsListResponse, SettingResponse, SyncAllResponse } from "@/lib/types";
+import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinPnlResponse, CoinsResponse, DashboardResponse, HoldingUpdateResponse, HoldingsListResponse, SettingResponse, SyncAllResponse } from "@/lib/types";
 
 function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -33,6 +33,11 @@ export class ApiClient {
   async getCoins(): Promise<CoinsResponse> {
     const response = await fetch(this.url("coins"));
     return handleResponse<CoinsResponse>(response);
+  }
+
+  async getCoinPnl(asset: string): Promise<CoinPnlResponse> {
+    const response = await fetch(this.url(`coins/${encodeURIComponent(asset)}/pnl`));
+    return handleResponse<CoinPnlResponse>(response);
   }
 
   async syncAll(): Promise<SyncAllResponse> {

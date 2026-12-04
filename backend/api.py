@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from .coins import coin_positions
+from .coins import coin_pnl, coin_positions
 from .config import load_config
 from .csv_source.neon import archive_csv, parse_neon_csv
 from .database import HIDDEN_SOURCES, LIQUIDITY_BUCKET, SQLiteRepository
@@ -185,6 +185,16 @@ def coins(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
         "synced_at": max((b["synced_at"] for b in balances), default=None),
         "rebuilt_at": max((h["rebuilt_at"] for h in histories), default=None),
     }
+
+
+@app.get("/coins/{asset}/pnl")
+def coin_profit_and_loss(asset: str, repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    """What one coin held now was worth minus what it cost, at each past month end and today, in CHF."""
+    balance = next((b for b in repo.list_coin_balances() if b["asset"] == asset.upper()), None)
+    if balance is None:
+        raise HTTPException(404, f"No {asset.upper()} held")
+    position = coin_positions([balance], repo.list_coin_history())[0]
+    return coin_pnl(position, repo.list_coin_months(balance["asset"]), balance["synced_at"])
 
 
 @app.get("/freshness")
