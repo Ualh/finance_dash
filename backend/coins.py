@@ -2,8 +2,8 @@
 
 Two halves meet here:
 
-- The **coin history**, rebuilt offline with the reconstructed past (`python -m backend.history`),
-  walks every stored Binance flow in order. Per coin it sums the recorded quantities by how they
+- The **coin history**, rebuilt from the stored flows by every sync (`sync.engine`) and with the
+  reconstructed past (`python -m backend.history`), walks every stored Binance flow in order. Per coin it sums the recorded quantities by how they
   moved (bought, converted, deposited, withdrawn, rewards) and keeps what the coins cost in CHF,
   at average cost:
   - money from outside is counted at what it was worth that day: a card buy at the CHF it took

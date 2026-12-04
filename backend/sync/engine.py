@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 
+from backend.coins import rebuild_coins
 from backend.database import SQLiteRepository
 from backend.snapshots import record_snapshot
 from backend.sources import binance, ibkr, wise
@@ -53,5 +54,20 @@ def run_sync_all(repo: SQLiteRepository) -> dict[str, list[str]]:
             repo.log_sync_end(source.name, "error", str(exc), started_at)
             error_sources.append(source.name)
 
+    refresh_coin_months(repo)
     record_snapshot(repo)
     return {"ok": ok_sources, "error": error_sources}
+
+
+def refresh_coin_months(repo: SQLiteRepository) -> None:
+    """Rebuild each coin's story and month ends from the stored Binance history.
+
+    The coin profit-and-loss line reads those month ends, and a new month end appears every month,
+    so every sync rebuilds them. It reads only stored rows; prices come from the `fx_rates` cache,
+    and only a month not yet cached reaches the public market. A failure keeps the last rebuild
+    and never fails the sync.
+    """
+    try:
+        logger.info("rebuilt %s", rebuild_coins(repo))
+    except Exception:
+        logger.exception("rebuilding the coin month ends failed; the last rebuild is kept")
