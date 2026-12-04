@@ -3,9 +3,31 @@ import clsx from "clsx";
 
 import { useApiClient } from "@/hooks/useApiClient";
 import { DataState } from "@/components/DataState";
-import { coinTotals, formatQuantity, splitSmall, storyLine } from "@/lib/coins";
+import {
+  changeSinceCost,
+  coinLook,
+  coinTotals,
+  formatQuantity,
+  iconsBySymbol,
+  splitSmall,
+  storyLine,
+  type CoinChange,
+} from "@/lib/coins";
 import { formatChange, formatMoment, formatMoney } from "@/lib/format";
 import type { CoinPosition, CoinsResponse } from "@/lib/types";
+import names from "../assets/coins/names.json";
+
+/** The bundled coin icons (CC0, see assets/coins/LICENSE.md): one file each, loaded only for coins shown. */
+const ICONS = iconsBySymbol(
+  import.meta.glob<string>("../assets/coins/*.svg", { eager: true, query: "?no-inline", import: "default" })
+);
+const NAMES = new Map(Object.entries(names));
+
+const TONE: Record<CoinChange["tone"], string> = {
+  up: "text-green-600 dark:text-green-400",
+  down: "text-red-600 dark:text-red-400",
+  flat: "text-slate-500 dark:text-slate-400",
+};
 
 const Change: React.FC<{ amount: number }> = ({ amount }) => (
   <span
@@ -18,57 +40,90 @@ const Change: React.FC<{ amount: number }> = ({ amount }) => (
   </span>
 );
 
-/** What a coin cost and, next to it, how far its worth has moved from that. */
-const Cost: React.FC<{ worth: number | null; cost: number | null }> = ({ worth, cost }) =>
-  cost === null ? (
-    <>Cost unknown</>
+/** A hairline ring keeps a dark logo visible on the dark page and a pale one on the light page. */
+const DISC = "h-9 w-9 shrink-0 rounded-full ring-1 ring-black/5 dark:ring-white/10";
+
+/** The coin's icon, or its letter in a plain disc. */
+const Mark: React.FC<{ icon: string | null; letter: string }> = ({ icon, letter }) =>
+  icon ? (
+    <img src={icon} alt="" width={36} height={36} className={DISC} />
   ) : (
-    <>
-      Cost {formatMoney(cost)}
-      {worth !== null && (
-        <>
-          {" · "}
-          <Change amount={worth - cost} />
-        </>
+    <span
+      aria-hidden
+      className={clsx(
+        DISC,
+        "flex items-center justify-center bg-slate-200 text-sm font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
       )}
-    </>
+    >
+      {letter}
+    </span>
   );
 
-const Row: React.FC<{ title: React.ReactNode; worth: number | null; cost: number | null; story: string }> = ({
-  title,
-  worth,
-  cost,
-  story,
-}) => (
-  <div className="flex items-start justify-between gap-4 py-3">
-    <div className="min-w-0">
-      <p className="text-sm text-slate-800 dark:text-slate-100">{title}</p>
-      {story && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{story}</p>}
-    </div>
-    <div className="shrink-0 text-right">
-      <p className="text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-        {worth === null ? "—" : formatMoney(worth)}
-      </p>
-      <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">
-        <Cost worth={worth} cost={cost} />
-      </p>
-    </div>
-  </div>
-);
+/** One line of the list: mark, name over detail, worth over change. With `more`, a tap shows it underneath. */
+const Row: React.FC<{
+  mark: React.ReactNode;
+  name: string;
+  detail: string;
+  worth: number | null;
+  change?: CoinChange;
+  more?: React.ReactNode;
+}> = ({ mark, name, detail, worth, change, more }) => {
+  const line = (
+    <>
+      {mark}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[15px] font-medium text-slate-900 dark:text-slate-50">{name}</p>
+        <p className={clsx("text-xs tabular-nums text-slate-500 dark:text-slate-400", more ? "truncate" : "break-words")}>
+          {detail}
+        </p>
+      </div>
+      <div className="shrink-0 text-right">
+        <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-slate-50">{worth === null ? "—" : formatMoney(worth)}</p>
+        {change && <p className={clsx("text-xs font-medium tabular-nums", TONE[change.tone])}>{change.text}</p>}
+      </div>
+    </>
+  );
+  const box = "-mx-3 flex items-center gap-3 rounded-xl px-3 py-2.5";
+  if (!more) return <div className={box}>{line}</div>;
+  return (
+    <details>
+      <summary
+        className={clsx(
+          box,
+          "cursor-pointer list-none transition-colors hover:bg-slate-100 dark:hover:bg-slate-900 [&::-webkit-details-marker]:hidden"
+        )}
+      >
+        {line}
+      </summary>
+      <div className="space-y-0.5 pb-3 pl-12 text-xs tabular-nums text-slate-500 dark:text-slate-400">{more}</div>
+    </details>
+  );
+};
 
-const CoinRow: React.FC<{ coin: CoinPosition }> = ({ coin }) => (
-  <Row
-    title={
-      <>
-        <span className="font-medium">{coin.asset}</span>{" "}
-        <span className="tabular-nums text-slate-500 dark:text-slate-400">{formatQuantity(coin.quantity)}</span>
-      </>
-    }
-    worth={coin.worth_chf}
-    cost={coin.cost_chf}
-    story={storyLine(coin)}
-  />
-);
+/** A coin: what it is, how much is held, its worth and its change since cost; a tap tells how it got there. */
+const CoinRow: React.FC<{ coin: CoinPosition }> = ({ coin }) => {
+  const look = coinLook(coin.asset, ICONS, NAMES);
+  const story = storyLine(coin);
+  return (
+    <Row
+      mark={<Mark icon={look.icon} letter={look.letter} />}
+      name={look.name}
+      detail={`${formatQuantity(coin.quantity)} ${coin.asset}`}
+      worth={coin.worth_chf}
+      change={changeSinceCost(coin.worth_chf, coin.cost_chf)}
+      more={
+        <>
+          {coin.cost_chf !== null && coin.worth_chf !== null && (
+            <p>
+              Cost {formatMoney(coin.cost_chf)} · <Change amount={coin.worth_chf - coin.cost_chf} />
+            </p>
+          )}
+          {story && <p>{story}</p>}
+        </>
+      }
+    />
+  );
+};
 
 /** Every Binance coin held: what it is worth, what it cost, and how it got there. */
 const CryptoPage: React.FC = () => {
@@ -109,16 +164,16 @@ const CryptoPage: React.FC = () => {
               )}
             </section>
 
-            <section className="divide-y divide-slate-200 dark:divide-slate-800">
+            <section>
               {shown.map((coin) => (
                 <CoinRow key={coin.asset} coin={coin} />
               ))}
               {small && (
                 <Row
-                  title={`${small.count} small coins`}
+                  mark={<Mark icon={null} letter={String(small.count)} />}
+                  name="Small coins"
+                  detail={small.assets.join(", ")}
                   worth={small.worth_chf}
-                  cost={small.cost_chf}
-                  story={small.assets.join(", ")}
                 />
               )}
             </section>

@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { SMALL_COIN_CHF, coinTotals, formatQuantity, splitSmall, storyLine } from "./coins.ts";
+import {
+  SMALL_COIN_CHF,
+  changeSinceCost,
+  coinLook,
+  coinTotals,
+  formatPercentChange,
+  formatQuantity,
+  iconsBySymbol,
+  splitSmall,
+  storyLine,
+} from "./coins.ts";
 import type { CoinPosition } from "./types.ts";
 
 const coin = (over: Partial<CoinPosition>): CoinPosition => ({
@@ -58,4 +68,35 @@ test("totals compare worth and cost only over coins whose cost is known", () => 
   assert.equal(totals.worth_chf, 180.6);
   assert.equal(totals.cost_chf, 40.25);
   assert.equal(totals.change_chf, 80.25);
+});
+
+test("bundled icons are found by lowercase symbol, whatever folder they sit in", () => {
+  const icons = iconsBySymbol({ "../assets/coins/btc.svg": "/assets/btc-1a2b.svg", "../assets/coins/$pac.svg": "/assets/_pac.svg" });
+  assert.deepEqual([...icons], [["btc", "/assets/btc-1a2b.svg"], ["$pac", "/assets/_pac.svg"]]);
+});
+
+test("a coin shows its name and icon from the set, else its symbol and first letter", () => {
+  const icons = new Map([["btc", "/assets/btc.svg"]]);
+  const names = new Map([["BTC", "Bitcoin"]]);
+  assert.deepEqual(coinLook("BTC", icons, names), { name: "Bitcoin", icon: "/assets/btc.svg", letter: "B" });
+  assert.deepEqual(coinLook("RENDER", icons, names), { name: "RENDER", icon: null, letter: "R" });
+  assert.deepEqual(coinLook("CONSTRUCTOR", icons, names), { name: "CONSTRUCTOR", icon: null, letter: "C" });
+});
+
+test("percent changes keep one decimal below ten percent and a true minus sign", () => {
+  assert.equal(formatPercentChange(0.651), "+65%");
+  assert.equal(formatPercentChange(0.0423), "+4.2%");
+  assert.equal(formatPercentChange(-0.4837), "−48%");
+  assert.equal(formatPercentChange(-0.0035), "−0.4%");
+  assert.equal(formatPercentChange(0.00004), "0%");
+  assert.equal(formatPercentChange(0), "0%");
+});
+
+test("the change since cost is coloured by its sign, or says why there is none", () => {
+  assert.deepEqual(changeSinceCost(3120.4, 1890), { text: "+65%", tone: "up" });
+  assert.deepEqual(changeSinceCost(2104.75, 2390.5), { text: "−12%", tone: "down" });
+  assert.deepEqual(changeSinceCost(56.9, 56.9), { text: "0%", tone: "flat" });
+  assert.deepEqual(changeSinceCost(244.2, null), { text: "Cost unknown", tone: "flat" });
+  assert.deepEqual(changeSinceCost(309.85, 0), { text: "No cost", tone: "flat" });
+  assert.deepEqual(changeSinceCost(null, 12), { text: "No price", tone: "flat" });
 });
