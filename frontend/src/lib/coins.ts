@@ -1,4 +1,4 @@
-import type { CoinPosition } from "./types";
+import type { CoinPosition, PnlPoint } from "./types";
 
 const LOCALE = "de-CH";
 
@@ -119,4 +119,26 @@ export function coinTotals(coins: CoinPosition[]): CoinTotals {
     cost_chf: cents(cost),
     change_chf: cents(costed.reduce((sum, c) => sum + (c.worth_chf ?? 0), 0) - cost),
   };
+}
+
+/** A profit-and-loss point placed on a time axis. */
+export interface PnlCurvePoint extends PnlPoint {
+  /** Its moment as a UTC timestamp (ms): a month end at midnight, now at the last sync. */
+  at: number;
+}
+
+export function toPnlCurve(points: PnlPoint[]): PnlCurvePoint[] {
+  return points.map((point) => ({ ...point, at: Date.parse(point.now ? point.date : `${point.date}T00:00:00Z`) }));
+}
+
+/**
+ * Where zero sits on the graph, as a fraction from its top: 0 when every value is at or below zero, 1
+ * when every value is at or above it. The line is green above zero and red below.
+ */
+export function zeroOffset(values: number[]): number {
+  const max = Math.max(...values);
+  const min = Math.min(...values);
+  if (max <= 0) return 0;
+  if (min >= 0) return 1;
+  return max / (max - min);
 }

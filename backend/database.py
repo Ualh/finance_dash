@@ -171,6 +171,17 @@ class SQLiteRepository:
                 rebuilt_at TEXT NOT NULL
             );
 
+            -- Each coin at every month end of its history: what was held, what it cost, what it was
+            -- worth (NULL: no price that month). Replaced with coin_history (backend.coins).
+            CREATE TABLE IF NOT EXISTS coin_months (
+                asset TEXT NOT NULL,
+                month TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                cost_chf REAL NOT NULL,
+                worth_chf REAL,
+                PRIMARY KEY (asset, month)
+            );
+
             CREATE TABLE IF NOT EXISTS cash_withdrawals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 date TEXT NOT NULL,
@@ -521,11 +532,22 @@ class SQLiteRepository:
         rows = self._connection.execute("SELECT * FROM coin_balances ORDER BY asset").fetchall()
         return [dict(r) for r in rows]
 
-    def replace_coin_history(self, histories: list[dict]) -> None:
-        """Swap each coin's story for a fresh one: `{"asset", "quantity", "cost_chf", "flows"}` each."""
+    def replace_coin_history(self, histories: list[dict], months: Optional[list[dict]] = None) -> None:
+        """Swap each coin's story for a fresh one: `{"asset", "quantity", "cost_chf", "flows"}` each.
+
+        `months`, when given, replaces each coin's month ends:
+        `{"asset", "month", "quantity", "cost_chf", "worth_chf"}` each.
+        """
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._connection:
             self._connection.execute("DELETE FROM coin_history")
+            if months is not None:
+                self._connection.execute("DELETE FROM coin_months")
+                self._connection.executemany(
+                    "INSERT INTO coin_months (asset, month, quantity, cost_chf, worth_chf) "
+                    "VALUES (:asset, :month, :quantity, :cost_chf, :worth_chf)",
+                    months,
+                )
             self._connection.executemany(
                 "INSERT INTO coin_history (asset, quantity, cost_chf, flows, rebuilt_at) VALUES (?, ?, ?, ?, ?)",
                 [(h["asset"], h["quantity"], h["cost_chf"], json.dumps(h["flows"], sort_keys=True), now)
@@ -535,6 +557,13 @@ class SQLiteRepository:
     def list_coin_history(self) -> list[dict]:
         rows = self._connection.execute("SELECT * FROM coin_history ORDER BY asset").fetchall()
         return [{**dict(r), "flows": json.loads(r["flows"])} for r in rows]
+
+    def list_coin_months(self, asset: str) -> list[dict]:
+        """One coin's month ends, oldest first."""
+        rows = self._connection.execute(
+            "SELECT month, quantity, cost_chf, worth_chf FROM coin_months WHERE asset = ? ORDER BY month", (asset,)
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def list_history_gaps(self) -> list[dict]:
         rows = self._connection.execute(

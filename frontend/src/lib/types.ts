@@ -176,3 +176,22 @@ export interface CoinsResponse {
   /** When the history behind each coin was last rebuilt (ISO, UTC). */
   rebuilt_at: string | null;
 }
+
+export interface PnlPoint {
+  /** A month end ("2025-10-31"), or the last sync's moment (ISO) for the point that is now. */
+  date: string;
+  worth_chf: number;
+  cost_chf: number;
+  /** Worth minus cost. */
+  pnl_chf: number;
+  /** The last point: today's figures, as the coin list shows them. */
+  now: boolean;
+}
+
+export interface CoinPnlResponse {
+  asset: string;
+  /** No line when the coin's cost is unknown (mostly not in the history) or no market prices it. */
+  status: "ok" | "cost_unknown" | "no_price";
+  /** Oldest first. */
+  points: PnlPoint[];
+}

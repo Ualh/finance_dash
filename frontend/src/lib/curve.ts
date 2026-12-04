@@ -59,7 +59,7 @@ function periodStarts(from: Date, end: number, stepMonths: 1 | 12): number[] {
  * Where the time axis is labelled: month starts for up to a year of history, year starts (`byYear`) beyond,
  * thinned to at most six evenly spaced ticks.
  */
-export function curveAxis(points: CurvePoint[]): { ticks: number[]; byYear: boolean } {
+export function curveAxis(points: Array<{ at: number }>): { ticks: number[]; byYear: boolean } {
   const start = new Date(points[0].at);
   const end = points[points.length - 1].at;
   const monthStarts = periodStarts(start, end, 1);

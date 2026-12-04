@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.api import app
-from backend.coins import coin_histories, coin_positions, rebuild_coins
+from backend.coins import coin_histories, coin_month_ends, coin_pnl, coin_positions, rebuild_coins
 from backend.config import AppConfig
 from backend.database import SQLiteRepository
 from backend.history import reconstruct
@@ -123,6 +124,88 @@ class TestCoinHistory:
         stored = by_asset(repo.list_coin_history())
         assert "OLD" not in stored
         assert stored["SOL"]["flows"] == {"converted": 50.0, "rewards": 5.0, "withdrawn": -11.0}
+
+
+class TestMonthEnds:
+
+    def months(self, rows: list[dict], asset: str) -> dict[str, dict]:
+        return {r["month"]: r for r in rows if r["asset"] == asset}
+
+    def test_each_coin_at_every_past_month_end_from_its_first_flow(self, repo):
+        rows = coin_month_ends(store(repo, ACCOUNT), Prices(), today=date(2022, 4, 15))
+
+        # 0.002 BTC for CHF 100, at 50'000 USD and 0.8 CHF per USD: worth 80; half of it left for SOL in March.
+        assert self.months(rows, "BTC") == {
+            "2022-01": {"asset": "BTC", "month": "2022-01", "quantity": 0.002, "cost_chf": 100.0, "worth_chf": 80.0},
+            "2022-02": {"asset": "BTC", "month": "2022-02", "quantity": 0.002, "cost_chf": 100.0, "worth_chf": 80.0},
+            "2022-03": {"asset": "BTC", "month": "2022-03", "quantity": 0.001, "cost_chf": 50.0, "worth_chf": 40.0},
+        }
+        assert list(self.months(rows, "ETH")) == ["2022-02", "2022-03"]  # nothing before its deposit, nor April's
+        # No market prices SOL here: its worth is unknown, its cost is not.
+        assert self.months(rows, "SOL")["2022-03"]["worth_chf"] is None
+        assert self.months(rows, "SOL")["2022-03"]["cost_chf"] == 50.0
+
+    def test_a_coin_no_longer_held_is_worth_nothing_and_costs_nothing(self, repo):
+        rows = coin_month_ends(store(repo, ACCOUNT), Prices(), today=date(2022, 7, 1))
+        assert self.months(rows, "ADA")["2022-06"] == {"asset": "ADA", "month": "2022-06", "quantity": 0.0,
+                                                       "cost_chf": 0.0, "worth_chf": 0.0}
+
+    def test_a_month_without_a_usd_rate_has_no_worth(self, repo):
+        class NoRate(Prices):
+            def chf_rate(self, currency, day):
+                return None
+
+        rows = coin_month_ends(store(repo, ACCOUNT[:1]), NoRate(), today=date(2022, 2, 1))
+        assert [(r["month"], r["worth_chf"]) for r in rows] == [("2022-01", None)]
+
+    def test_no_history_no_months(self, repo):
+        assert coin_month_ends({}, Prices(), today=date(2022, 4, 15)) == []
+
+    def test_a_rebuild_replaces_the_stored_month_ends(self, repo):
+        store(repo, ACCOUNT)
+        repo.replace_coin_history([], [{"asset": "BTC", "month": "2021-12", "quantity": 1.0, "cost_chf": 1.0,
+                                        "worth_chf": 1.0}])
+
+        rebuild_coins(repo, Prices(), today=date(2022, 3, 1))
+
+        assert [m["month"] for m in repo.list_coin_months("BTC")] == ["2022-01", "2022-02"]
+        assert repo.list_coin_months("BTC")[0] == {"month": "2022-01", "quantity": 0.002, "cost_chf": 100.0,
+                                                   "worth_chf": 80.0}
+
+    def test_replacing_only_the_stories_keeps_the_month_ends(self, repo):
+        repo.replace_coin_history([], [{"asset": "BTC", "month": "2022-01", "quantity": 1.0, "cost_chf": 1.0,
+                                        "worth_chf": 2.0}])
+        repo.replace_coin_history([])
+        assert len(repo.list_coin_months("BTC")) == 1
+
+
+def sol(**over) -> dict:
+    return {"asset": "SOL", "quantity": 1.0, "worth_chf": 55.0, "cost_chf": 58.0, "flows": {}, "unrecorded": 0.0, **over}
+
+
+class TestProfitAndLoss:
+
+    MONTHS = [
+        {"month": "2025-10", "quantity": 1.0, "cost_chf": 60.0, "worth_chf": 150.0},
+        {"month": "2025-11", "quantity": 1.0, "cost_chf": 60.0, "worth_chf": None},
+        {"month": "2025-12", "quantity": 1.0, "cost_chf": 58.0, "worth_chf": 40.0},
+    ]
+
+    def test_worth_minus_cost_at_each_priced_month_end_then_at_the_last_sync(self):
+        pnl = coin_pnl(sol(), self.MONTHS, "2026-01-05T06:00:00+00:00")
+        assert pnl["status"] == "ok"
+        assert pnl["points"] == [
+            {"date": "2025-10-31", "worth_chf": 150.0, "cost_chf": 60.0, "pnl_chf": 90.0, "now": False},
+            {"date": "2025-12-31", "worth_chf": 40.0, "cost_chf": 58.0, "pnl_chf": -18.0, "now": False},
+            {"date": "2026-01-05T06:00:00+00:00", "worth_chf": 55.0, "cost_chf": 58.0, "pnl_chf": -3.0, "now": True},
+        ]
+
+    def test_a_coin_whose_cost_is_unknown_has_no_line(self):
+        assert coin_pnl(sol(cost_chf=None), self.MONTHS, "2026-01-05") == {"asset": "SOL", "status": "cost_unknown",
+                                                                              "points": []}
+
+    def test_a_coin_no_market_prices_has_no_line(self):
+        assert coin_pnl(sol(worth_chf=None), self.MONTHS, "2026-01-05")["status"] == "no_price"
 
 
 HISTORIES = [
@@ -294,3 +377,24 @@ class TestCoinsEndpoint:
 
     def test_nothing_synced_yet_is_an_empty_list(self, client):
         assert client.get("/coins").json() == {"coins": [], "synced_at": None, "rebuilt_at": None}
+
+    def test_one_coins_profit_and_loss_by_month_then_now(self, client):
+        repo = app.state.repository
+        repo.replace_coin_balances([{"asset": "SOL", "quantity": 44.0, "value_chf": 100.0}])
+        repo.replace_coin_history(HISTORIES, [{"asset": "SOL", "month": "2025-12", "quantity": 44.0,
+                                               "cost_chf": 40.0, "worth_chf": 30.0}])
+
+        body = client.get("/coins/sol/pnl").json()
+
+        assert (body["asset"], body["status"]) == ("SOL", "ok")
+        assert [(p["date"][:10], p["pnl_chf"], p["now"]) for p in body["points"]] == [
+            ("2025-12-31", -10.0, False), (repo.list_coin_balances()[0]["synced_at"][:10], 60.0, True)]
+
+    def test_a_coin_mostly_not_in_history_says_its_cost_is_unknown(self, client):
+        app.state.repository.replace_coin_balances([{"asset": "BTC", "quantity": 0.002, "value_chf": 87.0}])
+        app.state.repository.replace_coin_history(HISTORIES)
+        assert client.get("/coins/BTC/pnl").json() == {"asset": "BTC", "status": "cost_unknown", "points": []}
+
+    def test_a_coin_not_held_is_not_found(self, client):
+        response = client.get("/coins/DOGE/pnl")
+        assert (response.status_code, response.json()["detail"]) == (404, "No DOGE held")
