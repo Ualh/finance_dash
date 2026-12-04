@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from freezegun import freeze_time
 
 from backend.api import app
 from backend.coins import coin_histories, coin_month_ends, coin_pnl, coin_positions, rebuild_coins
@@ -14,6 +15,7 @@ from backend.config import AppConfig
 from backend.database import SQLiteRepository
 from backend.history import reconstruct
 from backend.sources import binance
+from backend.sync import engine
 
 USD_CHF = 0.8
 
@@ -177,6 +179,49 @@ class TestMonthEnds:
                                         "worth_chf": 2.0}])
         repo.replace_coin_history([])
         assert len(repo.list_coin_months("BTC")) == 1
+
+
+
+class TestSyncFillsMonthEnds:
+    """The regular sync, not only `python -m backend.history`, keeps the month ends the P&L line draws."""
+
+    @pytest.fixture(autouse=True)
+    def no_sources(self, monkeypatch):
+        monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [])
+
+    def test_a_sync_writes_every_past_month_end_from_the_stored_history(self, repo, monkeypatch):
+        store(repo, ACCOUNT)
+        monkeypatch.setattr("backend.coins.MarketPrices", lambda repo: Prices())
+        assert repo.list_coin_months("BTC") == []
+
+        with freeze_time("2022-04-15 08:00:00"):
+            engine.run_sync_all(repo)
+
+        assert [m["month"] for m in repo.list_coin_months("BTC")] == ["2022-01", "2022-02", "2022-03"]
+        assert repo.list_coin_months("BTC")[0] == {"month": "2022-01", "quantity": 0.002, "cost_chf": 100.0,
+                                                   "worth_chf": 80.0}
+        assert by_asset(repo.list_coin_history())["BTC"]["cost_chf"] == 145.0  # the August EUR buy too
+
+    def test_the_next_month_s_sync_adds_its_month_end(self, repo, monkeypatch):
+        store(repo, ACCOUNT)
+        monkeypatch.setattr("backend.coins.MarketPrices", lambda repo: Prices())
+        with freeze_time("2022-04-15 08:00:00"):
+            engine.run_sync_all(repo)
+        with freeze_time("2022-05-02 08:00:00"):
+            engine.run_sync_all(repo)
+        assert repo.list_coin_months("BTC")[-1]["month"] == "2022-04"
+
+    def test_a_failed_rebuild_keeps_the_last_month_ends_and_the_sync(self, repo, monkeypatch):
+        store(repo, ACCOUNT)
+        kept = [{"asset": "BTC", "month": "2022-01", "quantity": 1.0, "cost_chf": 1.0, "worth_chf": 2.0}]
+        repo.replace_coin_history([], kept)
+
+        def offline(repo):
+            raise RuntimeError("market unreachable")
+
+        monkeypatch.setattr("backend.coins.MarketPrices", offline)
+        assert engine.run_sync_all(repo) == {"ok": [], "error": []}
+        assert repo.list_coin_months("BTC") == [{k: v for k, v in kept[0].items() if k != "asset"}]
 
 
 def sol(**over) -> dict:
