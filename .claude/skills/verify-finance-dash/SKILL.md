@@ -14,7 +14,7 @@ Verification means using the real app: build the frontend, start the server, cli
 - The live app is `finance-dash.service` on stella, port **8001**, run from `~/Projects/finance_dash` with the captain's real database. Never open, restart, stop or write to it, and never run this skill from that checkout (`control.sh launch` refuses).
 - Ports 8000 (dev API) and 5173 (Vite) belong to the captain's dev setup. The helper picks a free port.
 - Never put real credentials in the instance. The helper blanks the Binance, Wise and IBKR variables, so a `.env` that `load_dotenv()` finds cannot fill them, and points outbound HTTP at a dead proxy (`127.0.0.1:9`).
-- Never click the floating `Noter` button or send its form: it posts a note to the captain's real notes service on the tailnet. (The browser is proxied to nowhere as well, so a stray click fails instead of sending.)
+- Never click the floating `Note` button or send its form: it posts a note to the captain's real notes service on the tailnet. (The browser is proxied to nowhere as well, so a stray click fails instead of sending.)
 
 ## Helper
 
@@ -92,7 +92,7 @@ $S browser $RUN wait "cash recorded"
 - Wait for text (`wait "<text>"`), never a fixed sleep.
 - Date fields: `fill` does not reach React. Click the field's month spinbutton (`spinbutton "Month Month"` on the Update page), then `type MMDDYYYY`.
 - Amounts render with a no-break space after the currency (`CHF\u00a01'350`). Never pass an amount inside a name to `ref`; match on the words, and read amounts back with `sql` or `api`.
-- At desktop width the bottom tab bar is hidden and there is no other menu: navigate with `open "$URL/update"` instead, and say so in the proof. At phone width the `Noter` pill sits inside the tab bar, right of the tabs, so the tabs are clickable.
+- At desktop width the bottom tab bar is hidden and there is no other menu: navigate with `open "$URL/update"` instead, and say so in the proof. At phone width the `Note` pill sits inside the tab bar, right of the tabs, so the tabs are clickable.
 
 The feature map in [`features/README.md`](features/README.md) has one recipe per user-facing feature. Read it before driving.
 
