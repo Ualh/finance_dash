@@ -59,6 +59,50 @@ export function splitSmall(coins: CoinPosition[]): { shown: CoinPosition[]; smal
   };
 }
 
+export interface CoinLook {
+  /** "Bitcoin"; the symbol itself when the icon set does not name it. */
+  name: string;
+  /** The bundled icon's URL, or null when the set has none. */
+  icon: string | null;
+  /** Shown in a plain disc when there is no icon. */
+  letter: string;
+}
+
+/** The bundled icon files by lowercase symbol: "../assets/coins/btc.svg" → "btc". */
+export function iconsBySymbol(files: Record<string, string>): Map<string, string> {
+  return new Map(Object.entries(files).map(([path, url]) => [path.slice(path.lastIndexOf("/") + 1, -".svg".length), url]));
+}
+
+/** How a coin shows in the list: its name and icon from the bundled set, else its symbol and first letter. */
+export function coinLook(asset: string, icons: Map<string, string>, names: Map<string, string>): CoinLook {
+  return { name: names.get(asset) ?? asset, icon: icons.get(asset.toLowerCase()) ?? null, letter: asset.charAt(0) };
+}
+
+export interface CoinChange {
+  text: string;
+  tone: "up" | "down" | "flat";
+}
+
+/** "+42%", "−4.2%", "0%": one decimal below ten percent, whole percents above. */
+export function formatPercentChange(ratio: number): string {
+  return new Intl.NumberFormat(LOCALE, {
+    style: "percent",
+    signDisplay: "exceptZero",
+    maximumFractionDigits: Math.abs(ratio) < 0.1 ? 1 : 0,
+  })
+    .format(ratio)
+    .replace("-", "−");
+}
+
+/** What a coin's worth has done since its cost, in percent; or, with nothing to compare, why. */
+export function changeSinceCost(worth: number | null, cost: number | null): CoinChange {
+  if (worth === null) return { text: "No price", tone: "flat" };
+  if (cost === null) return { text: "Cost unknown", tone: "flat" };
+  if (cost <= 0) return { text: "No cost", tone: "flat" };
+  const text = formatPercentChange((worth - cost) / cost);
+  return { text, tone: text.startsWith("+") ? "up" : text.startsWith("−") ? "down" : "flat" };
+}
+
 export interface CoinTotals {
   worth_chf: number;
   /** What the coins with a known cost cost. */
