@@ -5,7 +5,7 @@ from pathlib import Path
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 # The page is plain http, so it loads Ship's widget from the service's http address. Loaded from the
 # service, it follows every change to the widget; the app keeps no copy of its own.
-TAG = '<script src="http://100.127.215.65:8096/notes.js" data-app="Finance"></script>'
+TAG = '<script src="http://100.127.215.65:8096/notes.js" data-app="Finance" data-above="#tab-bar"></script>'
 
 
 def test_index_embeds_notes_widget_before_body_end():
@@ -31,7 +31,7 @@ def test_index_loads_the_widget_once_and_from_the_service():
     assert "data-endpoint" not in html
 
 
-BUBBLE_TAG = '<script src="http://monitor.home/widget.js" defer></script>'
+BUBBLE_TAG = '<script src="http://monitor.home/widget.js" data-above="#tab-bar" defer></script>'
 
 
 def test_index_embeds_the_llm_monitor_bubble_before_body_end():
