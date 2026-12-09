@@ -4,6 +4,6 @@ import { readFileSync } from "node:fs";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("the phone tab bar starts to the right of the LLM Monitor bubble, which sits bottom-left", () => {
-  assert.match(read("../App.tsx"), /<nav className="[^"]*\bpl-32\b[^"]*\bmd:hidden\b/);
+test("the LLM Monitor bubble stands above the phone tab bar", () => {
+  assert.match(read("../../index.html"), /<script src="http:\/\/monitor\.home\/widget\.js" data-above="#tab-bar" defer><\/script>/);
 });

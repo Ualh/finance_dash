@@ -4,12 +4,12 @@ import { readFileSync } from "node:fs";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("the Noter button rises by --ship-notes-lift", () => {
-  assert.match(read("../../public/notes.js"), /\.pill\{bottom:calc\([^}]*var\(--ship-notes-lift,0px\)\)/);
+test("the Note button comes from the notes service, with no lift and no copy in the app", () => {
+  assert.match(read("../../index.html"), /<script src="http:\/\/100\.127\.215\.65:8096\/notes\.js" data-app="Finance" data-above="#tab-bar"><\/script>/);
 });
 
-// Lifted above the bar, the button floated over the figures on a phone.
-test("the Noter button sits inside the phone tab bar, which keeps its right side free, so it covers no figure", () => {
+// The Note button and the GPU bubble stand 12px above the phone tab bar (data-above), so they cover no tab.
+test("the phone tab bar is the one the Note button and the GPU bubble stand above", () => {
   assert.doesNotMatch(read("../styles.css"), /--ship-notes-lift/);
-  assert.match(read("../App.tsx"), /<nav className="[^"]*\bpr-24\b[^"]*\bmd:hidden\b/);
+  assert.match(read("../App.tsx"), /<nav id="tab-bar" className="[^"]*\bfixed\b[^"]*\bbottom-0\b[^"]*\bmd:hidden\b/);
 });
