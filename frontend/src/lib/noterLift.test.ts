@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("the Noter button rises by --ship-notes-lift", () => {
-  assert.match(read("../../public/notes.js"), /\.pill\{bottom:calc\([^}]*var\(--ship-notes-lift,0px\)\)/);
+test("the Note button comes from the notes service, with no lift and no copy in the app", () => {
+  assert.match(read("../../index.html"), /<script src="http:\/\/100\.127\.215\.65:8096\/notes\.js" data-app="Finance"><\/script>/);
 });
 
 // Lifted above the bar, the button floated over the figures on a phone.
