@@ -182,6 +182,18 @@ class SQLiteRepository:
                 PRIMARY KEY (asset, month)
             );
 
+            -- Each IBKR stock held now (Open Positions), replaced by every sync. Worth in CHF.
+            CREATE TABLE IF NOT EXISTS stock_positions (
+                conid TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                worth_chf REAL NOT NULL,
+                synced_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS cash_withdrawals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 date TEXT NOT NULL,
@@ -493,15 +505,16 @@ class SQLiteRepository:
         ).fetchall()
         return {r["source"]: r["first"] for r in rows}
 
-    def replace_reconstruction(self, points: list[dict], gaps: list[dict]) -> int:
-        """Swap the reconstructed past for a fresh one, in one transaction.
+    def replace_reconstruction(self, points: list[dict], gaps: list[dict], source: Optional[str] = None) -> int:
+        """Swap the reconstructed past for a fresh one, in one transaction; with `source`, only that account's.
 
         A recorded snapshot always wins: a point whose day and source already hold a recorded
         row is dropped, never written over it. Returns how many points were stored.
         """
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        where, params = (" AND source = ?", (source,)) if source is not None else ("", ())
         with self._connection:
-            self._connection.execute("DELETE FROM nw_snapshots WHERE reconstructed = 1")
+            self._connection.execute("DELETE FROM nw_snapshots WHERE reconstructed = 1" + where, params)
             cursor = self._connection.executemany(
                 """INSERT INTO nw_snapshots (snapshot_date, source, total_chf, available_chf, invested_chf,
                                               locked_chf, created_at, reconstructed, asset_class)
@@ -511,7 +524,7 @@ class SQLiteRepository:
                   p.get("asset_class")) for p in points],
             )
             stored = cursor.rowcount
-            self._connection.execute("DELETE FROM history_gaps")
+            self._connection.execute("DELETE FROM history_gaps WHERE 1 = 1" + where, params)
             self._connection.executemany(
                 "INSERT INTO history_gaps (source, start_date, end_date, reason) VALUES (?, ?, ?, ?)",
                 [(g["source"], g["start"], g["end"], g["reason"]) for g in gaps],
@@ -527,6 +540,24 @@ class SQLiteRepository:
                 "INSERT INTO coin_balances (asset, quantity, value_chf, synced_at) VALUES (?, ?, ?, ?)",
                 [(b["asset"], b["quantity"], b["value_chf"], now) for b in balances],
             )
+
+    def replace_stock_positions(self, positions: list[dict]) -> None:
+        """Swap the IBKR stocks held for the ones just read.
+
+        `{"conid", "symbol", "name", "category", "currency", "quantity", "worth_chf"}` each.
+        """
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connection:
+            self._connection.execute("DELETE FROM stock_positions")
+            self._connection.executemany(
+                "INSERT INTO stock_positions (conid, symbol, name, category, currency, quantity, worth_chf, synced_at) "
+                "VALUES (:conid, :symbol, :name, :category, :currency, :quantity, :worth_chf, :synced_at)",
+                [{**p, "synced_at": now} for p in positions],
+            )
+
+    def list_stock_positions(self) -> list[dict]:
+        rows = self._connection.execute("SELECT * FROM stock_positions ORDER BY worth_chf DESC, symbol").fetchall()
+        return [dict(r) for r in rows]
 
     def list_coin_balances(self) -> list[dict]:
         rows = self._connection.execute("SELECT * FROM coin_balances ORDER BY asset").fetchall()
@@ -710,6 +741,12 @@ class SQLiteRepository:
     def get_history_cursor(self, key: str) -> Optional[dict]:
         row = self._connection.execute("SELECT * FROM history_cursors WHERE key = ?", (key,)).fetchone()
         return dict(row) if row else None
+
+    def move_history_cursor(self, key: str, position: str) -> None:
+        """Record that everything up to `position` is stored."""
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connection:
+            self._set_history_cursor(key, position, "ok", None, now)
 
     def set_history_cursor_status(self, key: str, status: str, note: Optional[str]) -> None:
         """Record why a dataset stopped (e.g. refused by the provider) without moving its position."""

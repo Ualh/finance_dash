@@ -87,6 +87,20 @@ What a coin holds now that no stored record explains (Binance does not serve its
 rewards). A coin mostly not in history has no Cost.
 _Avoid_: missing, unknown balance.
 
+### Stocks
+
+**Stock**:
+One IBKR position, whatever IBKR calls it (share, ETF, ADR): its ticker, how many shares, what
+they cost at average cost in CHF, from the trades IBKR reports. Shares no trade explains are
+"Not in history", as for a **Coin**.
+_Avoid_: holding, position (in the UI).
+
+**Put in**:
+The money deposited into the IBKR account less the money taken out, each in CHF at its day's
+rate. The account's gain is its worth less what was put in, so a deposit is never gain. Shares
+transferred in from elsewhere make it unknown.
+_Avoid_: invested, contributions, cost (a **Cost** is a coin's or a stock's).
+
 ### Freshness & spending
 
 **Stale**:

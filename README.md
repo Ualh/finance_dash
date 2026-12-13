@@ -54,7 +54,7 @@ a bank feeds.
 |--------|------|-------------|
 | **Binance** | Automatic | Read-only API key. Every wallet (Spot, Funding, Earn, …) is valued through `GET /sapi/v1/asset/wallet/balance`, one line per wallet. |
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
-| **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value. |
+| **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value, each stock, and its whole history since the account opened (see the Stocks page). |
 | **Cash withdrawals** | Manual | Amount, date and an optional note on the Update page. |
 | **Other holdings** | Manual | Any account in any currency (converted to CHF) from the Update page. |
 
@@ -88,12 +88,13 @@ fell when the cash left it, and cash in hand is treated as spent.
 
 ### Past data (history backfill)
 
-The sync reads today's balances. To also keep the past that Binance and Wise still
-serve, run the backfill by hand, on the machine that holds `.env` and the database:
+The sync reads today's balances, and for IBKR its history too (below). To also keep the past
+that Binance and Wise still serve, run the backfill by hand, on the machine that holds `.env`
+and the database:
 
 ```bash
 .venv/bin/python -m backend.history                  # every configured source
-.venv/bin/python -m backend.history --source binance # or --source wise
+.venv/bin/python -m backend.history --source binance # or --source wise, --source ibkr
 .venv/bin/python -m backend.history --since 2021-01-01
 ```
 
@@ -113,6 +114,7 @@ dataset and record id), with the resume position of each dataset in
 |--------|--------------|--------------|
 | Binance | Daily Spot snapshots, crypto deposits and withdrawals, fiat deposits and withdrawals, card/fiat buys and sells, Convert trades, rewards (Earn interest, staking, airdrops, token swaps), dust conversions, Auto-Invest buys, settled Dual Investments, Spot trades | Snapshots: the last 30 days only (Binance keeps one month). Rewards: as far back as Binance still serves them. Everything else: back to July 2017, in windows under each endpoint's limit (90 days, 30 days for Convert, rewards and Auto-Invest) |
 | Wise | Activity feed (card payments, transfers, deposits, …) and sent transfers | Back to 2011 |
+| IBKR | The Flex report's daily net asset value, cash transactions (deposits, withdrawals, dividends, fees), trades, daily closes of each stock (Prior Period Positions) and transfers | Back to the day the account opened, a year per request (IBKR's limit is 366 days). Every IBKR sync reads it too: the first walks back to the opening (about a minute), later ones read the days since the last, less three |
 
 What stays out of reach:
 
@@ -144,6 +146,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | Neon (hidden: rebuilt, not drawn) | Anchor + transactions up to each month-end, the live balance's rule; before the anchor, the anchor less the stored transactions in between | Before the first stored statement |
 | Binance | Walked backward from the earliest stored daily balance snapshot, undoing every stored flow; before that, replayed forward from the empty account at its first activity. Valued at each asset's monthly close on Binance (USDT pair), fiat at the ECB rate, and USD at the ECB USD/CHF rate (Frankfurter), cached in `fx_rates` | Where neither walk holds up: an asset would be short by more than a dollar, so some activity is missing (the oldest rewards, trades on delisted pairs) |
 | Wise | Activity feed replayed forward from zero, per currency, a day at a time, valued at the ECB rate | From the first day a balance would go below zero, or a payment the feed does not split by balance, until the first sync: the feed does not say which transfers were paid from the balance |
+| IBKR | The account's value as IBKR reported it on the last business day of each month, in CHF. Every IBKR sync rebuilds it | Never: IBKR reports every day since the account opened |
 
 A stretch that cannot be rebuilt is stored in `history_gaps`, listed under the curve
 ("Not counted: …") and left out of the months it covers; a month no account is known for is a
@@ -174,6 +177,20 @@ It prints one line per account (months rebuilt, gaps, coins without a price) and
 previous reconstruction in one transaction; if it cannot fetch a price or the USD/CHF rate, it
 keeps the previous one and exits 1.
 
+### Stocks page
+
+`/stocks` (tap IBKR on the dashboard, or *Stocks* in the stock view) shows the IBKR account the
+way the Crypto page shows coins. At the top: what the account is worth, what was **put in**
+(money deposited less money taken out, each in CHF at its day's rate) and the difference, with
+that difference drawn month by month since the account opened. A deposit raises the worth and
+what was put in alike, so it never reads as profit. Below: every stock (whatever IBKR calls it: share, ETF, ADR), largest first, with
+its worth, its cost (the average cost of its buys in CHF, commission included, at each trade's
+rate; a sale takes its share out), and, on a tap, its own profit-and-loss line (each month end
+priced at IBKR's last close that month) and its full name. Cash not invested is a line of its
+own. When the trades explain less than is held (shares transferred in, a split), the
+difference is "Not in history", as for coins; with any share transfer stored, what was put in
+is unknown and the account has no line.
+
 ### Getting the keys
 
 - **Binance**: API Management → Create API → tick only *Enable Reading* (no
@@ -185,11 +202,12 @@ keeps the previous one and exits 1.
   not requested. This is expected, not a sync error; the dashboard says so under
   the Wise row.
 - **IBKR**: Client Portal → Performance & Reports → Flex Queries. Create an
-  Activity Flex Query (XML, period *Last Business Day*) with the section
-  *Net Asset Value (NAV) in Base* (or *Change in NAV*); note its Query ID. Then
-  in *Flex Web Service Configuration* enable the service and generate a token
-  (optionally IP-restricted). The token only reads reports. Put them in
-  `IBKR_FLEX_TOKEN` / `IBKR_FLEX_QUERY_ID`.
+  Activity Flex Query (XML; any period, each request names its own days) with the
+  sections *Net Asset Value (NAV) in Base*, *Open Positions*, *Trades*, *Prior
+  Period Positions*, *Cash Transactions* (at least *Deposits & Withdrawals*) and
+  *Transfers*; note its Query ID. Then in *Flex Web Service Configuration* enable
+  the service and generate a token (optionally IP-restricted). The token only reads
+  reports. Put them in `IBKR_FLEX_TOKEN` / `IBKR_FLEX_QUERY_ID`.
 
 ## Prerequisites
 
@@ -346,6 +364,7 @@ finance_dash/
 │   ├── sync/            # Sync engine (automatic sources)
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
+│   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
 │   ├── freshness.py     # Per-source age and stale list
 │   ├── spending.py      # Monthly spending, cash matched once
 │   ├── backup.py        # Daily SQLite backup
@@ -357,7 +376,7 @@ finance_dash/
 │       ├── context/     # Theme + currency providers
 │       ├── hooks/       # Custom React hooks
 │       ├── lib/         # Shared types
-│       └── pages/       # Dashboard, Update, Settings
+│       └── pages/       # Dashboard, Crypto, Stocks, Update, Settings
 ├── deploy/systemd/      # User units: app, daily sync, daily backup
 ├── docs/
 │   └── v1_plan.md       # PRD v1 scope reference

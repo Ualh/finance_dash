@@ -5,6 +5,7 @@ import CryptoPage from "@/pages/CryptoPage";
 import DashboardPage from "@/pages/DashboardPage";
 import UpdatePage from "@/pages/UpdatePage";
 import SettingsPage from "@/pages/SettingsPage";
+import StocksPage from "@/pages/StocksPage";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 const tabs = [
@@ -27,6 +28,7 @@ const App: React.FC = () => {
           <Routes>
             <Route path="/" element={<DashboardPage />} />
             <Route path="/crypto" element={<CryptoPage />} />
+            <Route path="/stocks" element={<StocksPage />} />
             <Route path="/update" element={<UpdatePage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Routes>

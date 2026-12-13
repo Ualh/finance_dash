@@ -98,10 +98,19 @@ const Curve: React.FC<{ history: MonthPoint[]; gaps: HistoryGap[]; currency: str
   );
 };
 
+/** The page listing what an account holds: coins, stocks. */
+const ACCOUNT_PAGE: Record<string, string> = { binance: "/crypto", ibkr: "/stocks" };
+
+/** The page an asset class opens from its view, and what the link says. */
+const CLASS_PAGE: Record<string, { to: string; label: string }> = {
+  crypto: { to: "/crypto", label: "Coins" },
+  stock: { to: "/stocks", label: "Stocks" },
+};
+
 const SourceRow: React.FC<{ info: SourceInfo; currency: string; year: number }> = ({ info, currency, year }) => {
   const date = info.as_of ? formatDay(info.as_of, year) : "Never";
-  // Binance opens its coins (Crypto page); a stale manual source is fixed on the Update page.
-  const to = info.source === "binance" ? "/crypto" : info.stale && info.kind === "manual" ? "/update" : null;
+  // Binance opens its coins (Crypto page), IBKR its stocks (Stocks page); a stale manual source is fixed on the Update page.
+  const to = ACCOUNT_PAGE[info.source] ?? (info.stale && info.kind === "manual" ? "/update" : null);
   const row = (
     <div className="flex items-center justify-between gap-3 py-3">
       <div className="min-w-0">
@@ -252,6 +261,7 @@ const DashboardPage: React.FC = () => {
   const cur = data?._fx?.currency ?? "CHF";
   const view = data ? dashboardView(data, params.get("class")) : null;
   const change = view?.change_since_last_month ?? null;
+  const classPage = view?.assetClass ? CLASS_PAGE[view.assetClass] : undefined;
   const year = new Date().getFullYear();
   const chooseClass = (assetClass: string | null) => setParams(assetClass ? { class: assetClass } : {}, { replace: true });
 
@@ -303,9 +313,9 @@ const DashboardPage: React.FC = () => {
               {data._fx?.stale && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Old exchange rate</p>}
               <div className="mt-2 flex items-baseline justify-between gap-3">
                 <SyncLine data={data} />
-                {view.assetClass === "crypto" && (
-                  <Link to="/crypto" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
-                    Coins ›
+                {classPage && (
+                  <Link to={classPage.to} className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
+                    {classPage.label} ›
                   </Link>
                 )}
               </div>
