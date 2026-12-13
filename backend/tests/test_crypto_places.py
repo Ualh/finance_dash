@@ -65,6 +65,8 @@ def test_loading_again_replaces_the_stored_set(repo, tmp_path):
     ({**EMPTY, "key": ""}, "needs a key"),
     ({**EMPTY, "name": ""}, "name is required"),
     ({**EMPTY, "addresses": [{"chain": "bitcoin"}]}, "needs its chain and address"),
+    ({**EMPTY, "addresses": ["bc1qexample1"]}, "needs its chain and address"),
+    ({**EMPTY, "credits": ["credited"]}, "needs transfer"),
     ({**EMPTY, "credits": [{"transfer": "t", "coin": "USDT", "amount": 1, "credited": "yes"}]}, "needs transfer"),
 ])
 def test_an_invalid_place_stores_nothing(repo, tmp_path, broken, message):

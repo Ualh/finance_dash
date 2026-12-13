@@ -41,10 +41,12 @@ def validate_places(places: object) -> list[dict]:
                 raise ValueError(f"{key}: {field} must be one of {', '.join(allowed)}")
         if not place.get("name"):
             raise ValueError(f"{key}: name is required")
-        if any(not a.get("chain") or not a.get("address") for a in place.get("addresses", [])):
+        if any(not isinstance(a, dict) or not a.get("chain") or not a.get("address")
+               for a in place.get("addresses", [])):
             raise ValueError(f"{key}: an address needs its chain and address")
-        if any(c.get("transfer") is None or c.get("coin") is None or not isinstance(c.get("amount"), (int, float))
-               or not isinstance(c.get("credited"), bool) for c in place.get("credits", [])):
+        if any(not isinstance(c, dict) or c.get("transfer") is None or c.get("coin") is None
+               or not isinstance(c.get("amount"), (int, float)) or not isinstance(c.get("credited"), bool)
+               for c in place.get("credits", [])):
             raise ValueError(f"{key}: a credit needs transfer, coin, amount and credited (true or false)")
     return places
 
