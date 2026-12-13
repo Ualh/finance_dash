@@ -10,15 +10,14 @@ import { DataState } from "@/components/DataState";
 import { classLabel, classShare, dashboardView } from "@/lib/assetClasses";
 import { curveAxis, gapsSince, missingLabels, toCurvePoints, type CurvePoint } from "@/lib/curve";
 import {
-  daysAgo,
   formatChange,
   formatDay,
   formatGap,
-  formatMoment,
   formatMoney,
   formatMonthLong,
   formatMonthShort,
   formatYear,
+  syncStatus,
 } from "@/lib/format";
 import type { ClassView, DashboardResponse, HistoryGap, MonthPoint, SourceInfo } from "@/lib/types";
 
@@ -109,7 +108,7 @@ const SourceRow: React.FC<{ info: SourceInfo; currency: string; year: number }> 
         <p className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-100">
           {info.label}
           {info.sync_error && (
-            <span className="h-2 w-2 rounded-full bg-red-500" title={info.sync_message ?? "Last sync failed"} />
+            <span className="h-2 w-2 rounded-full bg-red-500" title={`Last sync failed: ${info.sync_message ?? "no reason given"}`} />
           )}
         </p>
         <p
@@ -174,24 +173,23 @@ const ClassSwitch: React.FC<{ classes: ClassView[]; total: number; chosen: strin
   );
 };
 
-// The daily sync runs at 06:00; missing more than one run means it has stopped.
-const SYNC_LATE_AFTER_DAYS = 2;
-
-/** "Synced today 06:00": orange when the sync never ran or is late. */
-const LastSync: React.FC<{ at: string | null }> = ({ at }) => {
-  const now = new Date();
+/** "Synced today 06:00", orange when the sync never ran or is late; red, with why, when the latest sync failed. */
+const SyncLine: React.FC<{ data: DashboardResponse }> = ({ data }) => {
+  const status = syncStatus(data, new Date());
   return (
-    <p
-      className={clsx(
-        "text-xs",
-        !at || daysAgo(at, now) > SYNC_LATE_AFTER_DAYS
-          ? "font-medium text-amber-600 dark:text-amber-400"
-          : "text-slate-500 dark:text-slate-400"
-      )}
-      title={at ? new Date(at).toLocaleString("en-GB") : undefined}
-    >
-      Synced {at ? formatMoment(at, now) : "never"}
-    </p>
+    <div className="text-xs">
+      <p
+        className={clsx(
+          status.tone === "ok" && "text-slate-500 dark:text-slate-400",
+          status.tone === "late" && "font-medium text-amber-600 dark:text-amber-400",
+          status.tone === "failed" && "font-medium text-red-600 dark:text-red-400"
+        )}
+        title={data.last_sync_at ? `Last good sync ${new Date(data.last_sync_at).toLocaleString("en-GB")}` : undefined}
+      >
+        {status.text}
+      </p>
+      {status.reason && <p className="text-slate-500 dark:text-slate-400">{status.reason}</p>}
+    </div>
   );
 };
 
@@ -304,7 +302,7 @@ const DashboardPage: React.FC = () => {
               )}
               {data._fx?.stale && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Old exchange rate</p>}
               <div className="mt-2 flex items-baseline justify-between gap-3">
-                <LastSync at={data.last_sync_at} />
+                <SyncLine data={data} />
                 {view.assetClass === "crypto" && (
                   <Link to="/crypto" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
                     Coins ›

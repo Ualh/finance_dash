@@ -274,7 +274,7 @@ while nobody is logged in):
 
 | Unit | What it does |
 |------|--------------|
-| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Wise, IBKR) and writes the day's snapshot |
+| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Wise, IBKR) and writes the day's snapshot. When every source fails (the endpoint answers 502) or the app is down, the service tries again every hour, up to 5 times |
 | `finance-dash-backup.timer` | 06:30 daily: `python -m backend.backup`, a consistent SQLite copy in `~/backups/finance_dash/`, last 30 kept |
 
 To install them on a new machine: copy `deploy/systemd/finance-dash-*.service`
@@ -283,6 +283,13 @@ and `finance-dash-*.timer` to `~/.config/systemd/user/`, run
 `systemctl --user enable --now finance-dash-sync.timer finance-dash-backup.timer`.
 Without `loginctl enable-linger $USER`, user timers only run while you are
 logged in. The sync button on the dashboard runs the same sync on demand.
+
+The dashboard's sync line shows when the last sync that worked ran. When the
+latest sync of a source failed, it reads "Sync failed, figures from 9 Dec" (or
+"Wise sync failed, …" when only some failed) with a plain reason such as "could
+not connect (no network?)". The raw error is written only to the app log
+(`journalctl --user -u finance-dash.service`), since it can carry a signed
+request URL.
 
 ### Access via Tailscale (mobile / remote)
 

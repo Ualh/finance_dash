@@ -1,4 +1,4 @@
-import type { HistoryGap } from "./types";
+import type { DashboardResponse, HistoryGap, SourceInfo } from "./types";
 
 const LOCALE = "de-CH";
 
@@ -76,4 +76,48 @@ export function formatGap(gap: HistoryGap): string {
   if (gap.end !== null) return `${gap.label} until ${formatMonthYear(gap.end)}`;
   if (gap.start !== null) return `${gap.label} from ${formatMonthYear(gap.start)}`;
   return gap.label;
+}
+
+// The daily sync runs at 06:00; missing more than one run means it has stopped.
+const SYNC_LATE_AFTER_DAYS = 2;
+
+export interface SyncStatus {
+  /** "Synced today 06:01", or "Sync failed, figures from 9 Dec" when the latest sync of a source failed. */
+  text: string;
+  /** Which sources failed and why, in plain words; null when nothing failed. */
+  reason: string | null;
+  tone: "ok" | "late" | "failed";
+}
+
+/** "Binance", "Binance and Wise", "Binance, Wise and IBKR". */
+function joinLabels(labels: string[]): string {
+  return labels.length < 2 ? labels.join("") : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
+function failureReason(failing: SourceInfo[]): string {
+  const byReason = new Map<string, string[]>();
+  for (const info of failing) {
+    const reason = info.sync_message ?? "";
+    byReason.set(reason, [...(byReason.get(reason) ?? []), info.label]);
+  }
+  return [...byReason].map(([reason, labels]) => `${joinLabels(labels)}: ${reason}`).join(" · ");
+}
+
+/** The dashboard's sync line: when the last good sync ran, or that the latest one failed and how old the figures are. */
+export function syncStatus(data: Pick<DashboardResponse, "sources" | "last_sync_at">, now: Date): SyncStatus {
+  const sources = Object.values(data.sources);
+  const failing = sources.filter((s) => s.sync_error);
+  if (failing.length === 0) {
+    const at = data.last_sync_at;
+    return {
+      text: `Synced ${at ? formatMoment(at, now) : "never"}`,
+      reason: null,
+      tone: !at || daysAgo(at, now) > SYNC_LATE_AFTER_DAYS ? "late" : "ok",
+    };
+  }
+  const automatic = sources.filter((s) => s.kind === "automatic");
+  const who = failing.length === automatic.length ? "Sync" : `${joinLabels(failing.map((s) => s.label))} sync`;
+  const oldest = failing.map((s) => s.as_of).filter((d) => d !== null).sort()[0];
+  const figures = oldest ? `figures from ${formatDay(oldest, now.getFullYear())}` : "no figures yet";
+  return { text: `${who} failed, ${figures}`, reason: failureReason(failing), tone: "failed" };
 }

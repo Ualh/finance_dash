@@ -1,7 +1,13 @@
 [Unit]
 Description=finance_dash daily sync (Binance, Wise, IBKR, FX) and net-worth snapshot
 After=finance-dash.service
+# Up to 6 tries within 12 hours: the 06:00 run and 5 retries, each an hour apart.
+StartLimitIntervalSec=12h
+StartLimitBurst=6
 
 [Service]
 Type=oneshot
+# curl --fail exits non-zero when every source failed (the app answers 502) or the app is down.
 ExecStart=/usr/bin/curl --fail --silent --show-error --max-time 300 -X POST http://127.0.0.1:8001/sync/all
+Restart=on-failure
+RestartSec=1h

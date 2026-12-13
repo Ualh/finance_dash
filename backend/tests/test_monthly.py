@@ -121,8 +121,8 @@ class TestFreshness:
 
         d = client.get("/dashboard").json()
         assert "last_neon_import_at" not in d
-        # The latest run counts even when it failed or is still running: it says when the sync last ran.
-        assert d["last_sync_at"] >= "2026-11-04T06:00:01+00:00"
+        # Only a sync that worked counts: a failed or running one says nothing about the figures.
+        assert d["last_sync_at"] is None
 
 
 class TestHiddenSources:
