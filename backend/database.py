@@ -585,10 +585,10 @@ class SQLiteRepository:
         ).fetchone()
         return row["at"]
 
-    def get_last_sync_run(self) -> Optional[str]:
-        """When the most recent sync of any automatic source ended (or started, if still running)."""
+    def get_last_good_sync_run(self) -> Optional[str]:
+        """When the most recent sync of any automatic source that worked ended."""
         row = self._connection.execute(
-            "SELECT MAX(COALESCE(finished_at, started_at)) AS at FROM sync_log"
+            "SELECT MAX(COALESCE(finished_at, started_at)) AS at FROM sync_log WHERE status = 'ok'"
         ).fetchone()
         return row["at"]
 

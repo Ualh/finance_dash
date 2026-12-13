@@ -9,7 +9,7 @@ from typing import Annotated
 from pathlib import Path
 
 import mimetypes
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
@@ -23,7 +23,7 @@ from .fx import convert as fx_convert
 from .fx import convert_to_chf
 from .snapshots import account_classes, monthly_history, record_snapshot
 from .spending import recent_spending
-from .sync.engine import run_sync_all
+from .sync.engine import run_sync_all, shown_failure_reason
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,7 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
             "last_updated": info["last_updated"] if info else None,
             "last_sync": last_log["started_at"] if last_log else None,
             "sync_error": failed,
-            "sync_message": last_log["message"] if failed else None,
+            "sync_message": shown_failure_reason(last_log["message"]) if failed else None,
             "note": NOTES.get(entry["source"]),
             "asset_class": class_of(entry["source"]),
         }
@@ -148,7 +148,7 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
         "spending": recent_spending(repo, today),
         "sources": sources,
         "stale_after_days": STALE_AFTER_DAYS,
-        "last_sync_at": repo.get_last_sync_run(),
+        "last_sync_at": repo.get_last_good_sync_run(),
     }
 
     target = currency.upper()
@@ -232,8 +232,11 @@ def delete_cash_withdrawal(withdrawal_id: int, repo: Annotated[SQLiteRepository,
 
 @app.get("/sync/all")
 @app.post("/sync/all")
-def sync_all(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+def sync_all(repo: Annotated[SQLiteRepository, Depends(get_repository)], response: Response) -> dict:
+    """502 when every configured source failed, so whatever runs the sync sees it failed and can retry."""
     result = run_sync_all(repo)
+    if result["error"] and not result["ok"]:
+        response.status_code = 502
     return result
 
 

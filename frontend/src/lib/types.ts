@@ -10,7 +10,9 @@ export interface SourceInfo {
   total_chf: number | null;
   last_updated: string | null;
   last_sync: string | null;
+  /** The latest sync of this source failed. */
   sync_error: boolean;
+  /** Why it failed, in plain words ("could not connect (no network?)"); never the raw error. */
   sync_message: string | null;
   /** A permanent, quiet remark about the source (e.g. Wise: balances only). */
   note: string | null;
@@ -77,7 +79,7 @@ export interface DashboardResponse {
   spending: MonthSpending[];
   sources: Record<string, SourceInfo>;
   stale_after_days: number;
-  /** When the latest sync of an automatic source ran (ISO timestamp, UTC), whatever its outcome. */
+  /** When the latest sync of an automatic source that worked ran (ISO timestamp, UTC). */
   last_sync_at: string | null;
   _fx?: FxInfo;
 }

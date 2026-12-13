@@ -40,8 +40,16 @@ export class ApiClient {
     return handleResponse<CoinPnlResponse>(response);
   }
 
+  /**
+   * The app answers 502 when every source failed; its body still says which, and the dashboard then shows why.
+   * A 502 without that body (the app itself unreachable) is an error.
+   */
   async syncAll(): Promise<SyncAllResponse> {
     const response = await fetch(this.url("sync/all"), { method: "POST" });
+    if (response.status === 502) {
+      const result = await response.clone().json().catch(() => null);
+      if (Array.isArray(result?.error)) return result as SyncAllResponse;
+    }
     return handleResponse<SyncAllResponse>(response);
   }
 

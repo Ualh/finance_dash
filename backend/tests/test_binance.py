@@ -201,4 +201,4 @@ class TestBinanceSyncAll:
         assert resp.json() == {"ok": [], "error": ["binance"]}
         log = repo.get_last_sync_log("binance")
         assert log["status"] == "error"
-        assert "Binance API unreachable" in log["message"]
+        assert log["message"] == "failed unexpectedly (see the app log)"

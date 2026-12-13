@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 
+import requests
+
 from backend.coins import rebuild_coins
 from backend.database import SQLiteRepository
 from backend.snapshots import record_snapshot
@@ -29,6 +31,41 @@ AUTOMATIC_SOURCES: list[AutomaticSource] = [
 ]
 
 
+UNEXPECTED_FAILURE = "failed unexpectedly (see the app log)"
+SYNC_FAILURE_REASONS = (
+    "could not connect (no network?)",
+    "took too long to answer",
+    "refused the API key",
+    "asked to slow down",
+    "had a problem on its side",
+    UNEXPECTED_FAILURE,
+)
+
+
+def sync_failure_reason(exc: Exception) -> str:
+    """Why a source's sync failed, in words the dashboard can show.
+
+    The raw error stays in the app log: it can carry a signed request URL.
+    """
+    if isinstance(exc, requests.Timeout):
+        return "took too long to answer"
+    if isinstance(exc, requests.ConnectionError):
+        return "could not connect (no network?)"
+    status = exc.response.status_code if isinstance(exc, requests.HTTPError) and exc.response is not None else None
+    if status in (401, 403):
+        return "refused the API key"
+    if status == 429:
+        return "asked to slow down"
+    if status is not None and status >= 500:
+        return "had a problem on its side"
+    return UNEXPECTED_FAILURE
+
+
+def shown_failure_reason(message: str | None) -> str:
+    """A logged failure message as the dashboard may show it: one of the plain reasons, never a raw error."""
+    return message if message in SYNC_FAILURE_REASONS else UNEXPECTED_FAILURE
+
+
 def get_syncable_sources() -> list[AutomaticSource]:
     """Every automatic source whose credentials are set, whether or not it has holdings yet.
 
@@ -51,7 +88,7 @@ def run_sync_all(repo: SQLiteRepository) -> dict[str, list[str]]:
             ok_sources.append(source.name)
         except Exception as exc:
             logger.exception("sync failed for %s", source.name)
-            repo.log_sync_end(source.name, "error", str(exc), started_at)
+            repo.log_sync_end(source.name, "error", sync_failure_reason(exc), started_at)
             error_sources.append(source.name)
 
     refresh_coin_months(repo)

@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
+import requests
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
 
@@ -25,6 +26,12 @@ def _make_repo(db_path: Path):
     repo = SQLiteRepository(db_path)
     repo.initialise_schema()
     return repo
+
+
+def _response(status: int) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status
+    return response
 
 
 def seed_holding(repo, source: str, source_type: str, asset_class: str, value_chf: float, label: str | None = None):
@@ -92,7 +99,46 @@ class TestSyncAll:
             "SELECT source, status, message FROM sync_log ORDER BY source"
         ).fetchall()
         statuses = {r["source"]: (r["status"], r["message"]) for r in log}
-        assert statuses == {"alpha": ("error", "API unreachable"), "beta": ("ok", "sync completed")}
+        assert statuses == {"alpha": ("error", "failed unexpectedly (see the app log)"), "beta": ("ok", "sync completed")}
+
+    def test_sync_fails_when_every_source_fails(self, client, monkeypatch):
+        """The timer's curl --fail exits non-zero, so systemd tries the sync again later that day."""
+        from backend.sync import engine
+
+        def offline(repo):
+            raise requests.ConnectionError("Failed to resolve 'api.example.com'")
+
+        monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [
+            engine.AutomaticSource("alpha", lambda: True, offline),
+            engine.AutomaticSource("beta", lambda: True, offline),
+        ])
+
+        resp = client.post("/sync/all")
+
+        assert resp.status_code == 502
+        assert resp.json() == {"ok": [], "error": ["alpha", "beta"]}
+
+    @pytest.mark.parametrize("failure, reason", [
+        (requests.ConnectionError("Failed to resolve 'api.binance.com'"), "could not connect (no network?)"),
+        (requests.ConnectTimeout("connect timed out"), "took too long to answer"),
+        (requests.HTTPError(response=_response(401)), "refused the API key"),
+        (requests.HTTPError(response=_response(429)), "asked to slow down"),
+        (requests.HTTPError(response=_response(503)), "had a problem on its side"),
+        (requests.HTTPError("no response"), "failed unexpectedly (see the app log)"),
+        (RuntimeError("signed https://api.binance.com/?signature=abc"), "failed unexpectedly (see the app log)"),
+    ])
+    def test_failed_sync_logs_a_plain_reason_not_the_raw_error(self, client, monkeypatch, failure, reason):
+        from backend.sync import engine
+
+        def broken(repo):
+            raise failure
+
+        monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [engine.AutomaticSource("alpha", lambda: True, broken)])
+        repo = app.state.repository
+
+        client.post("/sync/all")
+
+        assert repo.get_last_sync_log("alpha")["message"] == reason
 
     def test_sync_writes_snapshot_for_manual_sources(self, client):
         repo = app.state.repository
@@ -156,6 +202,29 @@ class TestDashboard:
         d = dash.json()
         assert d["sources"]["frankly"]["sync_error"] is True
         assert d["sources"]["frankly"]["last_sync"] is not None
+
+    def test_dashboard_shows_a_plain_reason_for_an_older_raw_error(self, client):
+        repo = app.state.repository
+        seed_holding(repo, "frankly", "api", "pension", 100_000)
+        repo.log_sync_start("frankly", "2026-12-10T06:01:00")
+        repo.log_sync_end("frankly", "error", "HTTPSConnectionPool: url=/?signature=abc", "2026-12-10T06:01:00")
+
+        source = client.get("/dashboard").json()["sources"]["frankly"]
+
+        assert source["sync_message"] == "failed unexpectedly (see the app log)"
+
+    def test_dashboard_last_sync_is_the_last_good_one(self, client):
+        repo = app.state.repository
+        with freeze_time("2026-12-09 06:01:30"):
+            repo.log_sync_start("binance", "2026-12-09T06:01:00+00:00")
+            repo.log_sync_end("binance", "ok", "sync completed", "2026-12-09T06:01:00+00:00")
+        with freeze_time("2026-12-10 06:01:30"):
+            repo.log_sync_start("binance", "2026-12-10T06:01:00+00:00")
+            repo.log_sync_end("binance", "error", "could not connect (no network?)", "2026-12-10T06:01:00+00:00")
+
+        d = client.get("/dashboard").json()
+
+        assert d["last_sync_at"] == "2026-12-09T06:01:30+00:00"
 
 class TestSettings:
 
