@@ -45,7 +45,8 @@ def is_configured() -> bool:
 
 def _call(endpoint: str, token: str, q: str) -> ET.Element:
     # IBKR rejects requests without a User-Agent; the token never goes to the logs.
-    # Errors are re-raised without the request URL, which carries the token.
+    # Errors are re-raised without the request URL, which carries the token; a network error keeps its kind,
+    # which the sync turns into a plain reason.
     try:
         resp = requests.get(
             f"{FLEX_BASE}/{endpoint}",
@@ -54,7 +55,7 @@ def _call(endpoint: str, token: str, q: str) -> ET.Element:
             timeout=30,
         )
     except requests.RequestException as exc:
-        raise RuntimeError(f"IBKR Flex {endpoint} unreachable ({type(exc).__name__})") from None
+        raise type(exc)(f"IBKR Flex {endpoint} unreachable ({type(exc).__name__})") from None
     if resp.status_code >= 400:
         raise RuntimeError(f"IBKR Flex {endpoint} returned HTTP {resp.status_code}")
     return ET.fromstring(resp.content)

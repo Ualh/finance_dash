@@ -31,15 +31,13 @@ AUTOMATIC_SOURCES: list[AutomaticSource] = [
 ]
 
 
+NO_CONNECTION = "could not connect (no network?)"
+TIMED_OUT = "took too long to answer"
+KEY_REFUSED = "refused the API key"
+RATE_LIMITED = "asked to slow down"
+SERVICE_ERROR = "had a problem on its side"
 UNEXPECTED_FAILURE = "failed unexpectedly (see the app log)"
-SYNC_FAILURE_REASONS = (
-    "could not connect (no network?)",
-    "took too long to answer",
-    "refused the API key",
-    "asked to slow down",
-    "had a problem on its side",
-    UNEXPECTED_FAILURE,
-)
+SYNC_FAILURE_REASONS = (NO_CONNECTION, TIMED_OUT, KEY_REFUSED, RATE_LIMITED, SERVICE_ERROR, UNEXPECTED_FAILURE)
 
 
 def sync_failure_reason(exc: Exception) -> str:
@@ -48,16 +46,16 @@ def sync_failure_reason(exc: Exception) -> str:
     The raw error stays in the app log: it can carry a signed request URL.
     """
     if isinstance(exc, requests.Timeout):
-        return "took too long to answer"
+        return TIMED_OUT
     if isinstance(exc, requests.ConnectionError):
-        return "could not connect (no network?)"
+        return NO_CONNECTION
     status = exc.response.status_code if isinstance(exc, requests.HTTPError) and exc.response is not None else None
     if status in (401, 403):
-        return "refused the API key"
+        return KEY_REFUSED
     if status == 429:
-        return "asked to slow down"
+        return RATE_LIMITED
     if status is not None and status >= 500:
-        return "had a problem on its side"
+        return SERVICE_ERROR
     return UNEXPECTED_FAILURE
 
 

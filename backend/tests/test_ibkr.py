@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pytest
+import requests
 
 from backend.database import SQLiteRepository
 from backend.sources import ibkr
@@ -123,6 +124,14 @@ class TestIbkrFlex:
     def test_http_error_is_reported_without_the_token(self, repo, flex_token):
         with patch("backend.sources.ibkr.requests.get", return_value=Resp("", status=503)):
             with pytest.raises(RuntimeError, match="HTTP 503") as err:
+                ibkr.sync_ibkr(repo, fx_client=MockFXClient(), sleep=lambda s: None)
+        assert "secret-flex-token" not in str(err.value)
+
+    def test_network_error_keeps_its_kind_without_the_token(self, repo, flex_token):
+        """The sync names an outage "could not connect" from the error's kind, so it must survive the re-raise."""
+        offline = requests.ConnectionError("https://example/SendRequest?t=secret-flex-token")
+        with patch("backend.sources.ibkr.requests.get", side_effect=offline):
+            with pytest.raises(requests.ConnectionError, match="unreachable") as err:
                 ibkr.sync_ibkr(repo, fx_client=MockFXClient(), sleep=lambda s: None)
         assert "secret-flex-token" not in str(err.value)
 
