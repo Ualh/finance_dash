@@ -177,6 +177,24 @@ It prints one line per account (months rebuilt, gaps, coins without a price) and
 previous reconstruction in one transaction; if it cannot fetch a price or the USD/CHF rate, it
 keeps the previous one and exits 1.
 
+### Crypto places (wallets and exchange accounts besides Binance)
+
+The owner's self-custody wallets and other exchange accounts are stored as **places**, from a JSON
+file the owner keeps outside the repository (addresses tie a person to their coins, and the
+repository is public). Load it on the machine that holds the database, then read it back:
+
+```bash
+.venv/bin/python -m backend.crypto_places places.json   # replaces the stored set; nothing is stored if any place is invalid
+curl localhost:8001/crypto/places
+```
+
+Each place has a `key`, a `kind` (`wallet` or `exchange`), a `name`, an `access` (`open`, or `lost`
+for a wallet that can no longer be opened), a `holding` and optional `note`, `addresses`
+(`chain`, `address`) and `credits` (a `transfer` sent to the place, its `coin`, `amount`, and whether
+the place `credited` it). `holding` is `held_unmeasured` for money known to be there with no
+reader to measure it (never counted as zero) and `empty` for a confirmed zero. Places are not
+part of net worth until a reader measures them.
+
 ### Stocks page
 
 `/stocks` (tap IBKR on the dashboard, or *Stocks* in the stock view) shows the IBKR account the

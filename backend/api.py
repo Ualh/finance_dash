@@ -189,6 +189,12 @@ def coins(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     }
 
 
+@app.get("/crypto/places")
+def crypto_places(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    """The wallets and exchange accounts (other than Binance) the owner confirmed as theirs."""
+    return {"places": repo.list_crypto_places()}
+
+
 @app.get("/coins/{asset}/pnl")
 def coin_profit_and_loss(asset: str, repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     """What one coin held now was worth minus what it cost, at each past month end and today, in CHF."""
