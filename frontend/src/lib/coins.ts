@@ -23,6 +23,12 @@ export function formatQuantity(quantity: number): string {
   return new Intl.NumberFormat(LOCALE, options).format(quantity).replace("-", "−");
 }
 
+/** An IBKR stock's line under its ticker: "29.76 shares · ETF", "1 share · Stock". */
+export function stockDetail(quantity: number, category: string): string {
+  const shares = `${formatQuantity(quantity)} ${quantity === 1 ? "share" : "shares"}`;
+  return category ? `${shares} · ${category}` : shares;
+}
+
 function signed(quantity: number): string {
   return quantity > 0 ? `+${formatQuantity(quantity)}` : formatQuantity(quantity);
 }

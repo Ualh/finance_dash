@@ -190,10 +190,36 @@ export interface PnlPoint {
   now: boolean;
 }
 
-export interface CoinPnlResponse {
+/** A coin's or a stock's worth minus its cost, over time; for the IBKR account, minus what was put in. */
+export interface PnlResponse {
   asset: string;
-  /** No line when the coin's cost is unknown (mostly not in the history) or no market prices it. */
+  /** No line when the cost is unknown (mostly not in the history) or no market prices it. */
   status: "ok" | "cost_unknown" | "no_price";
   /** Oldest first. */
   points: PnlPoint[];
+}
+
+/** One IBKR stock held now: a coin's figures, plus what it is. `asset` is its ticker. */
+export interface StockPosition extends CoinPosition {
+  /** IBKR's id for the instrument. */
+  conid: string;
+  /** "VANGUARD TOTAL STOCK MKT ETF". */
+  name: string;
+  /** "ETF", "Stock", "Bond"... */
+  category: string;
+}
+
+export interface StocksResponse {
+  account: {
+    /** The account's value at the last sync; null before the first. */
+    worth_chf: number | null;
+    /** Money deposited less money taken out; null when shares were transferred in, so it is unknown. */
+    put_in_chf: number | null;
+    /** What the account holds besides its stocks: cash, dividends not yet reinvested. */
+    cash_chf: number | null;
+  };
+  /** Largest first. */
+  stocks: StockPosition[];
+  /** When the stocks held were last read (ISO, UTC). */
+  synced_at: string | null;
 }

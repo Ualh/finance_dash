@@ -24,6 +24,9 @@ How each account is rebuilt:
   The feed does not say whether a sent transfer was paid from the balance or straight from a
   bank, so the first activity that would take a balance below zero, or that the feed does not
   describe fully, ends what can be known: from there to the first recorded snapshot is a gap.
+- IBKR: the account's value as IBKR reported it on the last day of each month on or before the
+  month-end (`backend.history.ibkr`), from the month the account opened. Deposits are in that value
+  as they are in any balance; the Stocks page tells them apart from profit.
 
 Coins and currencies no market quotes are left out of the value and named in the output.
 """
@@ -43,13 +46,14 @@ import requests
 from backend.assets import RENAMED, USD_STABLECOINS, binance_asset
 from backend.database import LIQUIDITY_BUCKET, SQLiteRepository
 from backend.fx.service import FrankfurterClient
+from backend.history import ibkr as ibkr_history
 from backend.history.engine import date_to_ms, ms_to_iso
 from backend.months import last_day_of_month, month_end, month_ends
 from backend.sources import binance as binance_api
 
 logger = logging.getLogger(__name__)
 
-ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto"}
+ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto", "ibkr": "stock"}
 # Quantities this small are rounding left over by the provider, not something held.
 DUST = 1e-9
 # A balance this far below zero cannot have happened: the activity is incomplete.
@@ -569,6 +573,19 @@ def wise_reconstruction(records: list[dict], prices: PriceBook, horizon: Horizon
     return result
 
 
+# --- IBKR -----------------------------------------------------------------------------------
+
+def ibkr_reconstruction(nav: list[ibkr_history.NavDay], prices: PriceBook, horizon: Horizon) -> Reconstruction:
+    """Each month-end's value: the last value IBKR reported by then, in CHF at that day's rate."""
+    result = Reconstruction("ibkr")
+    if not nav:
+        return result
+    for day in month_ends(_day(nav[0].day), horizon.stop):
+        last = ibkr_history.value_on(nav, day.isoformat())
+        result.value(day, {last.currency: last.value}, lambda currency: prices.chf_rate(currency, day))
+    return result
+
+
 # --- Prices ---------------------------------------------------------------------------------
 
 KLINES_SINCE_MS = date_to_ms("2017-07-01")
@@ -675,8 +692,19 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
         neon_reconstruction(repo.list_neon_transactions(), anchor_date, anchor_amount, horizons["neon"]),
         binance_reconstruction(binance_records, prices, horizons["binance"]),
         wise_reconstruction(repo.list_history_records("wise", "activities"), prices, horizons["wise"]),
+        ibkr_reconstruction(ibkr_history.nav_days(ibkr_history.stored(repo, "nav")), prices, horizons["ibkr"]),
     ]
     points = [p for r in rebuilt for p in _points(r)]
     gaps = [asdict(g) for r in rebuilt for g in r.gaps]
     repo.replace_reconstruction(points, gaps)
     return [r.line() for r in rebuilt]
+
+
+def rebuild_ibkr(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
+    """Replace only IBKR's reconstructed past, from its stored daily values. The sync runs it."""
+    today = today or datetime.now(timezone.utc).date()
+    horizon = Horizon(repo.first_recorded_snapshot_dates().get("ibkr"), today)
+    rebuilt = ibkr_reconstruction(ibkr_history.nav_days(ibkr_history.stored(repo, "nav")),
+                                  prices or MarketPrices(repo), horizon)
+    repo.replace_reconstruction(list(_points(rebuilt)), [], source=rebuilt.source)
+    return rebuilt.line()

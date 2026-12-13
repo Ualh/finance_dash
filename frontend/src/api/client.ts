@@ -1,4 +1,4 @@
-import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinPnlResponse, CoinsResponse, DashboardResponse, HoldingUpdateResponse, HoldingsListResponse, SettingResponse, SyncAllResponse } from "@/lib/types";
+import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, HoldingUpdateResponse, HoldingsListResponse, PnlResponse, SettingResponse, StocksResponse, SyncAllResponse } from "@/lib/types";
 
 function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -35,9 +35,25 @@ export class ApiClient {
     return handleResponse<CoinsResponse>(response);
   }
 
-  async getCoinPnl(asset: string): Promise<CoinPnlResponse> {
+  async getCoinPnl(asset: string): Promise<PnlResponse> {
     const response = await fetch(this.url(`coins/${encodeURIComponent(asset)}/pnl`));
-    return handleResponse<CoinPnlResponse>(response);
+    return handleResponse<PnlResponse>(response);
+  }
+
+  async getStocks(): Promise<StocksResponse> {
+    const response = await fetch(this.url("stocks"));
+    return handleResponse<StocksResponse>(response);
+  }
+
+  /** The IBKR account's worth minus the money put in, over time. */
+  async getStocksPnl(): Promise<PnlResponse> {
+    const response = await fetch(this.url("stocks/pnl"));
+    return handleResponse<PnlResponse>(response);
+  }
+
+  async getStockPnl(symbol: string): Promise<PnlResponse> {
+    const response = await fetch(this.url(`stocks/${encodeURIComponent(symbol)}/pnl`));
+    return handleResponse<PnlResponse>(response);
   }
 
   /**

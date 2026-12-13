@@ -8,6 +8,7 @@ import {
   coinTotals,
   formatPercentChange,
   formatQuantity,
+  stockDetail,
   iconsBySymbol,
   splitSmall,
   storyLine,
@@ -121,4 +122,10 @@ test("zero splits the graph where gains turn into losses", () => {
   assert.equal(zeroOffset([5, 0, 10]), 1);
   assert.equal(zeroOffset([-5, -1]), 0);
   assert.equal(zeroOffset([0, 0]), 0);
+});
+
+test("an IBKR stock says how many shares and what kind", () => {
+  assert.equal(stockDetail(29.7572, "ETF"), "29.76 shares · ETF");
+  assert.equal(stockDetail(1, "Stock"), "1 share · Stock");
+  assert.equal(stockDetail(0.3102, ""), "0.3102 shares");
 });

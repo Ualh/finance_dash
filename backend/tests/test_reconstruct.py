@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -16,19 +17,23 @@ from backend.config import AppConfig
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient
 from backend.history import reconstruct
+from backend.history.ibkr import NavDay, statement_records
 from backend.history.reconstruct import (
     Horizon,
     MarketPrices,
     PriceUnavailable,
     binance_reconstruction,
+    ibkr_reconstruction,
     neon_reconstruction,
     rebuild,
+    rebuild_ibkr,
     split_symbol,
     wise_amount,
     wise_reconstruction,
 )
 from backend.months import month_ends
 from backend.snapshots import monthly_history
+from backend.tests import flex_reports
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -428,6 +433,52 @@ class TestCurve:
         history = monthly_history(repo, 1_000.0, date(2022, 5, 20))
         assert [m["total_chf"] for m in history["months"]] == [300.0, None, 1_000.0]
         assert history["change_since_last_month"]["since"] == "2022-03-31"
+
+
+class TestIbkr:
+
+    def store_nav(self, repo, *days: tuple[str, float], currency: str = "CHF") -> None:
+        rows = [flex_reports.nav(day, value, currency) for day, value in days]
+        for dataset, records in statement_records(ET.fromstring(flex_reports.report(rows))).items():
+            repo.save_history_batch("ibkr", dataset, records)
+
+    def test_each_month_end_is_the_last_value_ibkr_reported_by_then_in_chf(self):
+        nav = [NavDay("2026-01-05", 1000.0, "USD"), NavDay("2026-01-30", 1100.0, "USD"),
+               NavDay("2026-03-02", 1300.0, "USD")]
+        prices = FakePrices(usd={}, chf={"USD": {"2026-01": 0.9, "2026-02": 0.8, "2026-03": 0.8}})
+        rebuilt = ibkr_reconstruction(nav, prices, Horizon(None, date(2026, 4, 10)))
+        assert rebuilt.values == {"2026-01-31": 990.0, "2026-02-28": 880.0, "2026-03-31": 1040.0}
+        assert rebuilt.gaps == []
+
+    def test_nothing_stored_means_nothing_rebuilt(self):
+        assert ibkr_reconstruction([], FakePrices({}, {}), Horizon(None, date(2026, 4, 10))).values == {}
+
+    def test_connecting_ibkr_does_not_read_as_a_gain_since_last_month(self, repo):
+        """The day IBKR is connected its value is new to the curve; its past months come from IBKR's own figures."""
+        repo.upsert_snapshot("2026-11-25", "wise", 1_400.0, 1_400.0, 0, 0)
+        repo.upsert_snapshot("2026-11-25", "total", 1_400.0, 1_400.0, 0, 0)
+        self.store_nav(repo, ("2026-10-30", 10_500.0), ("2026-11-27", 10_900.0), ("2026-12-11", 10_728.0))
+        repo.upsert_snapshot("2026-12-13", "ibkr", 10_728.0, 0, 10_728.0, 0)
+
+        rebuild_ibkr(repo, FakePrices({}, {}), today=date(2026, 12, 13))
+        history = monthly_history(repo, 12_128.0, date(2026, 12, 13))
+        assert [(m["month"], m["total_chf"]) for m in history["months"]] == [
+            ("2026-10", 10_500.0), ("2026-11", 12_300.0), ("2026-12", 12_128.0)]
+        assert history["change_since_last_month"]["amount_chf"] == -172.0
+
+    def test_rebuilding_ibkr_leaves_the_other_accounts_past_alone(self, repo):
+        repo.replace_reconstruction([point("2026-09-30", "binance", 400.0)], [gap("binance", "2026-08-01", "2026-08-31")])
+        self.store_nav(repo, ("2026-09-30", 900.0))
+        assert rebuild_ibkr(repo, FakePrices({}, {}), today=date(2026, 10, 5)) == (
+            "ibkr: 1 months reconstructed, 2026-09-30 to 2026-09-30")
+        rows = {(s["source"], s["total_chf"], s["asset_class"]) for s in repo.list_snapshots()}
+        assert rows == {("binance", 400.0, None), ("ibkr", 900.0, "stock")}
+        assert [g["source"] for g in repo.list_history_gaps()] == ["binance"]
+
+    def test_the_full_rebuild_rebuilds_ibkr_too(self, repo):
+        self.store_nav(repo, ("2026-09-30", 900.0))
+        lines = rebuild(repo, FakePrices({}, {}), today=date(2026, 10, 5))
+        assert lines[-1] == "ibkr: 1 months reconstructed, 2026-09-30 to 2026-09-30"
 
 
 def point(day: str, source: str, value: float) -> dict:
