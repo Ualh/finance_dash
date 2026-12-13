@@ -91,7 +91,7 @@ SECTIONS: dict[str, Section] = {
                    lambda r: flex_day(r.get("reportDate"))),
     "cash_transactions": Section("CashTransaction", _transaction_id,
                                  lambda r: flex_day(r.get("dateTime") or r.get("reportDate")), level="DETAIL"),
-    "trades": Section("Trade", _transaction_id, lambda r: trade_day(r), level="EXECUTION"),
+    "trades": Section("Trade", _transaction_id, trade_day, level="EXECUTION"),
     "prior_positions": Section("PriorPeriodPosition",
                                lambda r: f"{r.get('accountId', '')}:{r.get('conid') or r.get('symbol')}:{r['date']}",
                                lambda r: flex_day(r.get("date"))),

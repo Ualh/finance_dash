@@ -23,7 +23,7 @@ from .fx import convert as fx_convert
 from .fx import convert_to_chf
 from .history.reconstruct import MarketPrices
 from .snapshots import account_classes, monthly_history, record_snapshot
-from .stocks import account_pnl, load_account, put_in, stock_pnl, stock_positions
+from .stocks import Account, account_pnl, load_account, put_in, stock_pnl, stock_positions
 from .spending import recent_spending
 from .sync.engine import run_sync_all, shown_failure_reason
 
@@ -199,7 +199,7 @@ def coin_profit_and_loss(asset: str, repo: Annotated[SQLiteRepository, Depends(g
     return coin_pnl(position, repo.list_coin_months(balance["asset"]), balance["synced_at"])
 
 
-def _ibkr_account(repo: SQLiteRepository):
+def _ibkr_account(repo: SQLiteRepository) -> Account:
     return load_account(repo, MarketPrices(repo))
 
 
