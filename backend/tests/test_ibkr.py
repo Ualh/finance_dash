@@ -305,6 +305,17 @@ class TestHistory:
     def test_flex_dates_read_as_days(self, value, day):
         assert flex_day(value) == day
 
+    def test_a_row_without_an_ibkr_id_is_keyed_by_its_content(self):
+        row = trade("2026-01-06", "VTI", 2, 300.0).replace('transactionID="t2026-01-06VTI2EXECUTION"', "")
+        (record,) = statement_records(ET.fromstring(report([row])))["trades"]
+        again = statement_records(ET.fromstring(report([row])))["trades"][0]
+        assert len(record["record_id"]) == 40 and record["record_id"] == again["record_id"]
+
+    def test_rows_without_a_day_are_left_out(self):
+        undated = {"reportDate": "", "total": "10", "currency": "CHF"}
+        assert nav_days([undated]) == []
+        assert deposits([{"type": "Deposits/Withdrawals", "amount": "10", "dateTime": "", "reportDate": ""}]) == []
+
     def test_the_account_value_adds_up_accounts_and_skips_days_it_held_nothing(self):
         rows = [json.loads(json.dumps(e.attrib)) for e in ET.fromstring(report([
             nav("2026-01-02", 0.0), nav("2026-01-05", 100.0), nav("2026-01-05", 50.0, account="U2"),
@@ -360,6 +371,15 @@ class TestSync:
             results = ibkr.backfill_ibkr(repo, since_ms=date_to_ms("2026-11-01"), sleep=lambda s: None, today=TODAY)
         assert results[0].key == CURSOR and results[0].batches == 1
         assert calls[0][1]["fd"] == "20261101"
+
+    def test_a_read_position_after_today_reads_nothing_and_says_so(self, repo, flex_token):
+        repo.move_history_cursor(CURSOR, "2026-12-01")
+        with pytest.raises(RuntimeError, match="no report"):
+            ibkr.sync_ibkr(repo, fx_client=MockFXClient(), sleep=lambda s: None, today=TODAY)
+
+    def test_only_the_summary_of_each_open_position_counts(self):
+        lots = report([position("VTI", 3, 400.0), position("VTI", 1, 130.0).replace('"SUMMARY"', '"LOT"')])
+        assert [p["quantity"] for p in ibkr.parse_positions(ET.fromstring(lots))] == [3.0]
 
     def test_the_history_cli_knows_ibkr(self):
         assert SOURCES["ibkr"] == (ibkr.is_configured, ibkr.backfill_ibkr)
