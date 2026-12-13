@@ -97,9 +97,10 @@ _Avoid_: holding, position (in the UI).
 
 **Put in**:
 The money deposited into the IBKR account less the money taken out, each in CHF at its day's
-rate. The account's gain is its worth less what was put in, so a deposit is never gain. Shares
+rate. The account's profit is its worth less what was put in, so a deposit is never profit; on
+the account's profit-and-loss line, what was put in stands where a coin's **Cost** stands. Shares
 transferred in from elsewhere make it unknown.
-_Avoid_: invested, contributions, cost (a **Cost** is a coin's or a stock's).
+_Avoid_: invested, contributions.
 
 ### Freshness & spending
 

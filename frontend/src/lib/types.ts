@@ -190,7 +190,7 @@ export interface PnlPoint {
   now: boolean;
 }
 
-/** A coin's, a stock's or the IBKR account's worth minus its cost, over time. */
+/** A coin's or a stock's worth minus its cost, over time; for the IBKR account, minus what was put in. */
 export interface PnlResponse {
   asset: string;
   /** No line when the cost is unknown (mostly not in the history) or no market prices it. */

@@ -121,6 +121,12 @@ class TestStocks:
         assert vti["flows"] == {"bought": 20.0, "sold": -5.0}
         assert vti["unrecorded"] == 0.0
 
+    def test_a_trade_without_a_day_is_left_out(self, repo):
+        undated = trade("2026-01-05", "VTI", 3, 100.0).replace('dateTime="20260105;093000"', 'dateTime=""').replace(
+            'tradeDate="20260105"', 'tradeDate=""')
+        store(repo, undated, *VTI_TRADES)
+        assert len(load_account(repo, Rates()).trades) == 3
+
     def test_currency_exchanges_make_no_stock(self, repo):
         store(repo, *VTI_TRADES)
         assert {t["symbol"] for t in load_account(repo, Rates()).trades} == {"VTI"}

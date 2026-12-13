@@ -114,7 +114,7 @@ dataset and record id), with the resume position of each dataset in
 |--------|--------------|--------------|
 | Binance | Daily Spot snapshots, crypto deposits and withdrawals, fiat deposits and withdrawals, card/fiat buys and sells, Convert trades, rewards (Earn interest, staking, airdrops, token swaps), dust conversions, Auto-Invest buys, settled Dual Investments, Spot trades | Snapshots: the last 30 days only (Binance keeps one month). Rewards: as far back as Binance still serves them. Everything else: back to July 2017, in windows under each endpoint's limit (90 days, 30 days for Convert, rewards and Auto-Invest) |
 | Wise | Activity feed (card payments, transfers, deposits, …) and sent transfers | Back to 2011 |
-| IBKR | The Flex report's daily net asset value, cash transactions (deposits, withdrawals, dividends, fees), trades, daily closes of each stock (Prior Period Positions) and transfers | Back to the day the account opened, a year per request (IBKR's limit is 366 days). Every IBKR sync reads it too: the first walks back to the opening (about a minute), later ones read the days since the last, less three |
+| IBKR | The Flex report's daily net asset value, cash transactions (deposits, withdrawals, dividends, fees), trades, daily closes of each stock (Prior Period Positions) and transfers | Back to the day the account opened, a year per request (IBKR's limit is 366 days). Every IBKR sync reads it too: the first walks back to the opening (about a minute), later ones read the days since the last, less a week |
 
 What stays out of reach:
 

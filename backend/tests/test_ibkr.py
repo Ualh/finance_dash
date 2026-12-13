@@ -117,7 +117,7 @@ class TestIbkrFlex:
 
         send, get = calls
         assert send[0].endswith("/FlexWebService/SendRequest")
-        assert send[1] == {"t": "secret-flex-token", "q": "987654", "v": "3", "fd": "20261031", "td": "20261104"}
+        assert send[1] == {"t": "secret-flex-token", "q": "987654", "v": "3", "fd": "20261027", "td": "20261104"}
         assert get[1] == {"t": "secret-flex-token", "q": "5550001", "v": "3"}
         assert send[2]["User-Agent"]
 
@@ -253,11 +253,17 @@ class TestHistory:
         fetch_history(repo, bank, today=date(2026, 11, 4), since=date(2025, 6, 2))
         assert bank.asked == periods(("2025-11-05", "2026-11-04"), ("2025-06-02", "2025-11-04"))
 
-    def test_later_reads_start_a_few_days_before_the_last_day_read(self, repo):
+    def test_later_reads_start_a_week_before_the_last_day_read(self, repo):
         repo.move_history_cursor(CURSOR, "2026-11-01")
         bank = FakeIbkr(opened=date(2020, 1, 6))
         fetch_history(repo, bank, today=date(2026, 11, 4))
-        assert bank.asked == periods(("2026-10-29", "2026-11-04"))
+        assert bank.asked == periods(("2026-10-25", "2026-11-04"))
+
+    def test_a_second_read_the_day_after_a_holiday_monday_still_finds_a_statement(self, repo):
+        repo.move_history_cursor(CURSOR, "2026-11-10")
+        bank = FakeIbkr(opened=date(2020, 1, 6), last_statement=date(2026, 11, 6))  # Monday 9th a holiday
+        run = fetch_history(repo, bank, today=date(2026, 11, 10))
+        assert run.latest.find(".//FlexStatement").get("toDate") == "20261106"
 
     def test_a_later_read_stops_at_days_with_no_statement_yet(self, repo):
         repo.move_history_cursor(CURSOR, "2026-11-04")

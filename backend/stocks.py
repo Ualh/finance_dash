@@ -5,7 +5,8 @@ sync read; amounts are in CHF, the account's base currency taken at each day's r
 
 - The **account**: its worth is its value; what was **put in** is the money deposited less the money
   taken out, each at its day's rate. Its profit is worth minus put in, so a deposit raises both and
-  is never profit. At each past month end the same, from the value IBKR reported for that day and
+  is never profit. On its profit-and-loss line (`coin_pnl`), what was put in stands where a coin's
+  cost stands. At each past month end the same, from the value IBKR reported for that day and
   the deposits up to it. Shares transferred in from elsewhere are money put in that no deposit
   shows: with any transfer stored, what was put in is unknown.
 - A **stock**: its trades are walked in order, at average cost: a buy adds what it took (price and
@@ -62,8 +63,9 @@ def load_account(repo, prices: PriceBook) -> Account:
     return Account(
         nav=history.nav_days(history.stored(repo, "nav")),
         deposits=history.deposits(history.stored(repo, "cash_transactions")),
-        trades=sorted((t for t in history.stored(repo, "trades") if t.get("assetCategory") not in NOT_STOCKS),
-                      key=lambda t: history.flex_day(t.get("dateTime") or t.get("tradeDate")) or ""),
+        trades=sorted((t for t in history.stored(repo, "trades")
+                       if t.get("assetCategory") not in NOT_STOCKS and history.trade_day(t)),
+                      key=history.trade_day),
         prior_positions=history.stored(repo, "prior_positions"),
         transferred=bool(repo.list_history_records(history.SOURCE, "transfers")),
         prices=prices,
@@ -97,11 +99,10 @@ def account_months(account: Account, today: date) -> list[dict]:
     months = []
     for end in month_ends(date.fromisoformat(account.nav[0].day), today.replace(day=1)):
         day = end.isoformat()
-        last = next(n for n in reversed(account.nav) if n.day <= day)
-        worth = account.in_chf(last.value, day)
-        cost = put_in(account, day)
-        if worth is not None and cost is not None:
-            months.append({"month": day[:7], "worth_chf": round(worth, 2), "cost_chf": cost})
+        worth = account.in_chf(history.value_on(account.nav, day).value, day)
+        put_in_by_then = put_in(account, day)
+        if worth is not None and put_in_by_then is not None:
+            months.append({"month": day[:7], "worth_chf": round(worth, 2), "cost_chf": put_in_by_then})
     return months
 
 
@@ -113,17 +114,13 @@ def account_pnl(account: Account, worth_now: float, synced_at: str, today: date)
 
 # --- Stocks ---------------------------------------------------------------------------------
 
-def _trade_day(trade: dict) -> str:
-    return history.flex_day(trade.get("dateTime") or trade.get("tradeDate")) or ""
-
-
 def _replay(account: Account, stop: Optional[date] = None) -> tuple[dict[str, _Stock], dict[str, dict[str, tuple[float, float]]]]:
     """Walk every trade; with `stop`, note each stock held at every month end before it.
 
     Returns each stock by conid, and month end -> conid -> (quantity, cost in CHF).
     """
     stocks: dict[str, _Stock] = defaultdict(_Stock)
-    ends = month_ends(date.fromisoformat(_trade_day(account.trades[0])), stop) if account.trades and stop else []
+    ends = month_ends(date.fromisoformat(history.trade_day(account.trades[0])), stop) if account.trades and stop else []
     noted: dict[str, dict[str, tuple[float, float]]] = {}
 
     def note_until(day: Optional[str]) -> None:
@@ -132,7 +129,7 @@ def _replay(account: Account, stop: Optional[date] = None) -> tuple[dict[str, _S
                                                    if h.quantity > DUST}
 
     for trade in account.trades:
-        day = _trade_day(trade)
+        day = history.trade_day(trade)
         note_until(day)
         stock = stocks[trade.get("conid") or trade.get("symbol") or ""]
         quantity = float(trade.get("quantity") or 0)

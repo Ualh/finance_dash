@@ -5,7 +5,7 @@ import { DataState } from "@/components/DataState";
 import { Change, Mark, PnlGraph, Row } from "@/components/PnlList";
 import { changeSinceCost, stockDetail, storyLine } from "@/lib/coins";
 import { formatMoment, formatMoney } from "@/lib/format";
-import { accountGain, shownCash } from "@/lib/stocks";
+import { accountProfit, shownCash } from "@/lib/stocks";
 import type { StockPosition, StocksResponse } from "@/lib/types";
 
 /** Why a stock has no line. */
@@ -16,8 +16,8 @@ const NO_LINE = {
 
 /** Why the account has no line. */
 const NO_ACCOUNT_LINE = {
-  cost_unknown: "No profit and loss line: shares were transferred in, so what was put in is unknown.",
-  no_price: "No profit and loss line until IBKR has synced.",
+  cost_unknown: "No profit and loss line: what was put in is unknown (shares were transferred in, or a day's exchange rate is missing).",
+  no_price: "No profit and loss line: the account has no value yet.",
 };
 
 /** A stock: its ticker, how many shares, its worth and its change since cost; a tap shows its line and its full name. */
@@ -62,7 +62,7 @@ const StocksPage: React.FC = () => {
     api.getStocks().then(setData, (e: Error) => setError(e.message));
   }, [api]);
 
-  const gain = data ? accountGain(data.account) : null;
+  const profit = data ? accountProfit(data.account) : null;
   const cash = data ? shownCash(data.account) : null;
 
   return (
@@ -81,9 +81,9 @@ const StocksPage: React.FC = () => {
               <p className="text-4xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-slate-50">
                 {formatMoney(data.account.worth_chf)}
               </p>
-              {gain && (
+              {profit && (
                 <p className="mt-1 text-sm font-medium tabular-nums text-slate-500 dark:text-slate-400">
-                  Put in {formatMoney(gain.put_in_chf)} · <Change amount={gain.gain_chf} />
+                  Put in {formatMoney(profit.put_in_chf)} · <Change amount={profit.profit_chf} />
                 </p>
               )}
               {data.synced_at && (

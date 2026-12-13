@@ -199,6 +199,10 @@ def coin_profit_and_loss(asset: str, repo: Annotated[SQLiteRepository, Depends(g
     return coin_pnl(position, repo.list_coin_months(balance["asset"]), balance["synced_at"])
 
 
+def _ibkr_account(repo: SQLiteRepository):
+    return load_account(repo, MarketPrices(repo))
+
+
 def _ibkr_worth(repo: SQLiteRepository) -> Optional[float]:
     values = [h["value_chf"] for h in repo.list_holdings() if h["source"] == "ibkr"]
     return round(sum(values), 2) if values else None
@@ -208,7 +212,7 @@ def _ibkr_worth(repo: SQLiteRepository) -> Optional[float]:
 def stocks(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     """The IBKR account (worth, money put in, cash) and every stock in it: quantity, worth and cost in CHF."""
     positions = repo.list_stock_positions()
-    account = load_account(repo, MarketPrices(repo))
+    account = _ibkr_account(repo)
     worth = _ibkr_worth(repo)
     held = round(sum(p["worth_chf"] for p in positions), 2)
     return {
@@ -226,7 +230,7 @@ def stocks_profit_and_loss(repo: Annotated[SQLiteRepository, Depends(get_reposit
     if worth is None:
         raise HTTPException(404, "No IBKR account synced")
     synced_at = max(h["last_updated"] for h in repo.list_holdings() if h["source"] == "ibkr")
-    return account_pnl(load_account(repo, MarketPrices(repo)), worth, synced_at, _today())
+    return account_pnl(_ibkr_account(repo), worth, synced_at, _today())
 
 
 @app.get("/stocks/{symbol}/pnl")
@@ -235,7 +239,7 @@ def stock_profit_and_loss(symbol: str, repo: Annotated[SQLiteRepository, Depends
     held = next((p for p in repo.list_stock_positions() if p["symbol"] == symbol.upper()), None)
     if held is None:
         raise HTTPException(404, f"No {symbol.upper()} held")
-    account = load_account(repo, MarketPrices(repo))
+    account = _ibkr_account(repo)
     position = stock_positions([held], account)[0]
     return stock_pnl(position, account, held["synced_at"], _today())
 

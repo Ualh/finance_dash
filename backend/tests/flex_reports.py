@@ -79,17 +79,18 @@ def weekdays(start: date, end: date) -> list[date]:
 class FakeIbkr:
     """IBKR serving an account that opened on `opened` and held `value` every business day since.
 
-    Like IBKR, it has no statement for a range ending on a weekend, or ending before the account opened.
+    Like IBKR, it has no statement for a range ending on a weekend, before the account opened, or
+    after `last_statement` (a holiday, or a day not reported yet).
     """
 
-    def __init__(self, opened: date, value: float = 1000.0) -> None:
-        self.opened, self.value = opened, value
+    def __init__(self, opened: date, value: float = 1000.0, last_statement: date = date.max) -> None:
+        self.opened, self.value, self.last_statement = opened, value, last_statement
         self.asked: list[tuple[date, date]] = []
 
     def __call__(self, period: tuple[date, date]) -> ET.Element:
         start, end = period
         self.asked.append(period)
-        if end.weekday() >= 5 or end < self.opened:
+        if end.weekday() >= 5 or end < self.opened or end > self.last_statement:
             raise StatementUnavailable("1003")
         rows = [nav(d.isoformat(), self.value if d >= self.opened else 0.0) for d in weekdays(start, end)]
         return ET.fromstring(report(rows, start.strftime("%Y%m%d"), end.strftime("%Y%m%d")))

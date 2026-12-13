@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { accountGain, shownCash } from "./stocks.ts";
+import { accountProfit, shownCash } from "./stocks.ts";
 
-test("the account's gain is its worth less the money put in, so a deposit is not gain", () => {
-  assert.deepEqual(accountGain({ worth_chf: 10945.92, put_in_chf: 8444.67, cash_chf: 268 }), {
+test("the account's profit is its worth less the money put in, so a deposit is not profit", () => {
+  assert.deepEqual(accountProfit({ worth_chf: 10945.92, put_in_chf: 8444.67, cash_chf: 268 }), {
     put_in_chf: 8444.67,
-    gain_chf: 2501.25,
+    profit_chf: 2501.25,
   });
-  assert.equal(accountGain({ worth_chf: 10945.92, put_in_chf: null, cash_chf: 268 }), null);
-  assert.equal(accountGain({ worth_chf: null, put_in_chf: 0, cash_chf: null }), null);
+  assert.equal(accountProfit({ worth_chf: 10945.92, put_in_chf: null, cash_chf: 268 }), null);
+  assert.equal(accountProfit({ worth_chf: null, put_in_chf: 0, cash_chf: null }), null);
 });
 
 test("cash shows only when there is some to speak of", () => {

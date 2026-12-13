@@ -581,7 +581,7 @@ def ibkr_reconstruction(nav: list[ibkr_history.NavDay], prices: PriceBook, horiz
     if not nav:
         return result
     for day in month_ends(_day(nav[0].day), horizon.stop):
-        last = next(n for n in reversed(nav) if n.day <= day.isoformat())
+        last = ibkr_history.value_on(nav, day.isoformat())
         result.value(day, {last.currency: last.value}, lambda currency: prices.chf_rate(currency, day))
     return result
 

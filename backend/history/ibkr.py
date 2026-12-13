@@ -38,8 +38,9 @@ SOURCE = "ibkr"
 CURSOR = "ibkr.statements"
 # IBKR refuses a range over 366 days; 365 keeps a leap year inside the limit.
 WINDOW_DAYS = 365
-# Re-read this much before the last day read, so bookings IBKR adds late are picked up.
-OVERLAP_DAYS = 3
+# Re-read this much before the last day read, so bookings IBKR adds late are picked up and the
+# range always holds a business day to end on (a second sync the day after a holiday Monday).
+OVERLAP_DAYS = 7
 # A range ending on a day without a statement is retried ending this many days earlier at most:
 # a weekend next to a holiday week is the longest run of days without one.
 DAYS_WITHOUT_STATEMENT = 7
@@ -57,6 +58,15 @@ def flex_day(value: Optional[str]) -> Optional[str]:
     if len(digits) < 8:
         return None
     return f"{digits[:4]}-{digits[4:6]}-{digits[6:8]}"
+
+
+# A total smaller than this is an empty account, not money.
+EMPTY = 0.005
+
+
+def trade_day(row: dict) -> Optional[str]:
+    """The day a trade was made."""
+    return flex_day(row.get("dateTime") or row.get("tradeDate"))
 
 
 def _digest(row: dict) -> str:
@@ -81,8 +91,7 @@ SECTIONS: dict[str, Section] = {
                    lambda r: flex_day(r.get("reportDate"))),
     "cash_transactions": Section("CashTransaction", _transaction_id,
                                  lambda r: flex_day(r.get("dateTime") or r.get("reportDate")), level="DETAIL"),
-    "trades": Section("Trade", _transaction_id,
-                      lambda r: flex_day(r.get("dateTime") or r.get("tradeDate")), level="EXECUTION"),
+    "trades": Section("Trade", _transaction_id, lambda r: trade_day(r), level="EXECUTION"),
     "prior_positions": Section("PriorPeriodPosition",
                                lambda r: f"{r.get('accountId', '')}:{r.get('conid') or r.get('symbol')}:{r['date']}",
                                lambda r: flex_day(r.get("date"))),
@@ -111,7 +120,7 @@ Fetch = Callable[[tuple[date, date]], ET.Element]
 @dataclass
 class HistoryRun:
     result: DatasetResult
-    latest: Optional[ET.Element]  # the report that reaches today, read first
+    latest: Optional[ET.Element]  # the report that reaches today
 
 
 def _fetch_until(fetch: Fetch, start: date, end: date) -> tuple[ET.Element, date]:
@@ -134,7 +143,7 @@ def _fetch_until(fetch: Fetch, start: date, end: date) -> tuple[ET.Element, date
 def _starts_empty(report: ET.Element) -> bool:
     """True when the report's first day finds the account holding nothing: it opened during the report."""
     days = sorted(report.iter(SECTIONS["nav"].tag), key=lambda e: e.get("reportDate", ""))
-    return bool(days) and abs(float(days[0].get("total") or 0)) < 0.005
+    return bool(days) and abs(float(days[0].get("total") or 0)) < EMPTY
 
 
 def _save(repo: SQLiteRepository, report: ET.Element, result: DatasetResult) -> None:
@@ -179,7 +188,9 @@ def fetch_history(repo: SQLiteRepository, fetch: Fetch, today: date, since: Opti
             except StatementUnavailable:
                 if latest is None:
                     raise
-                logger.info("%s: no statement up to %s, the account opened after", CURSOR, end)
+                logger.warning("%s: IBKR has no statement up to %s although the account held money then; "
+                               "the history before it is not stored (run the history CLI with --restart to "
+                               "try again)", CURSOR, end)
                 break
             latest = latest if latest is not None else report
             _save(repo, report, result)
@@ -206,9 +217,9 @@ class NavDay:
 
 
 def nav_days(rows: list[dict]) -> list[NavDay]:
-    """The account's value on every reported day, summed across accounts, oldest first.
+    """The account's value on every reported day, summed across accounts (they share one base currency).
 
-    Days before the account held anything (a zero total) are left out.
+    Oldest first; days before the account held anything (a zero total) are left out.
     """
     totals: dict[str, float] = {}
     currency: dict[str, str] = {}
@@ -218,7 +229,12 @@ def nav_days(rows: list[dict]) -> list[NavDay]:
             continue
         totals[day] = totals.get(day, 0.0) + float(row["total"])
         currency[day] = row.get("currency") or currency.get(day) or ""
-    return [NavDay(d, totals[d], currency[d]) for d in sorted(totals) if abs(totals[d]) >= 0.005]
+    return [NavDay(d, totals[d], currency[d]) for d in sorted(totals) if abs(totals[d]) >= EMPTY]
+
+
+def value_on(nav: list[NavDay], day: str) -> NavDay:
+    """The last value IBKR reported on or before `day`, which must not be before the first."""
+    return next(n for n in reversed(nav) if n.day <= day)
 
 
 @dataclass(frozen=True)

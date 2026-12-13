@@ -108,8 +108,8 @@ const PnlTooltip: React.FC<{ point?: PnlCurvePoint; costLabel: string }> = ({ po
 };
 
 /**
- * What a coin, a stock or the account was worth minus what it cost, at each month end of its history and now: green above
- * zero, red below. Loaded when shown. `noLine` says why there is no line, by status.
+ * What a coin or a stock was worth minus what it cost (the account: minus what was put in), at each month end of
+ * its history and now: green above zero, red below. Loaded when shown. `noLine` says why there is no line, by status.
  */
 export const PnlGraph: React.FC<{
   label: string;
