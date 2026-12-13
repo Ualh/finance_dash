@@ -87,6 +87,13 @@ What a coin holds now that no stored record explains (Binance does not serve its
 rewards). A coin mostly not in history has no Cost.
 _Avoid_: missing, unknown balance.
 
+**Place**:
+A self-custody wallet or an exchange account other than Binance that the owner confirmed as
+theirs. Its holding is *held, unmeasured* (known to hold something, no reader yet: never zero)
+or *empty*. A wallet the owner can no longer open has access *lost*. Not counted in net worth
+until a reader measures it.
+_Avoid_: account (it is also a source's holdings), address (a wallet has several).
+
 ### Stocks
 
 **Stock**:

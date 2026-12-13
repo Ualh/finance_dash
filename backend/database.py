@@ -194,6 +194,34 @@ class SQLiteRepository:
                 synced_at TEXT NOT NULL
             );
 
+            -- Wallets and exchange accounts the owner confirmed as theirs (backend.crypto_places).
+            CREATE TABLE IF NOT EXISTS crypto_places (
+                key TEXT PRIMARY KEY,
+                kind TEXT NOT NULL CHECK (kind IN ('wallet', 'exchange')),
+                name TEXT NOT NULL,
+                access TEXT NOT NULL CHECK (access IN ('open', 'lost')),
+                holding TEXT NOT NULL CHECK (holding IN ('held_unmeasured', 'empty')),
+                note TEXT,
+                confirmed_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS crypto_place_addresses (
+                place_key TEXT NOT NULL REFERENCES crypto_places(key) ON DELETE CASCADE,
+                chain TEXT NOT NULL,
+                address TEXT NOT NULL,
+                PRIMARY KEY (place_key, chain, address)
+            );
+
+            -- A transfer sent to a place, and whether the place credited it.
+            CREATE TABLE IF NOT EXISTS crypto_place_credits (
+                place_key TEXT NOT NULL REFERENCES crypto_places(key) ON DELETE CASCADE,
+                transfer TEXT NOT NULL,
+                coin TEXT NOT NULL,
+                amount REAL NOT NULL,
+                credited INTEGER NOT NULL,
+                PRIMARY KEY (place_key, transfer)
+            );
+
             CREATE TABLE IF NOT EXISTS cash_withdrawals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 date TEXT NOT NULL,
@@ -558,6 +586,44 @@ class SQLiteRepository:
     def list_stock_positions(self) -> list[dict]:
         rows = self._connection.execute("SELECT * FROM stock_positions ORDER BY worth_chf DESC, symbol").fetchall()
         return [dict(r) for r in rows]
+
+    def replace_crypto_places(self, places: list[dict]) -> None:
+        """Make `places` the confirmed set, in one transaction.
+
+        `{"key", "kind", "name", "access", "holding", "note", "addresses": [{"chain", "address"}],
+        "credits": [{"transfer", "coin", "amount", "credited"}]}` each.
+        """
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connection:
+            self._connection.execute("DELETE FROM crypto_places")
+            for place in places:
+                self._connection.execute(
+                    "INSERT INTO crypto_places (key, kind, name, access, holding, note, confirmed_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (place["key"], place["kind"], place["name"], place["access"], place["holding"],
+                     place.get("note"), now),
+                )
+                self._connection.executemany(
+                    "INSERT INTO crypto_place_addresses (place_key, chain, address) VALUES (?, ?, ?)",
+                    [(place["key"], a["chain"], a["address"]) for a in place.get("addresses", [])],
+                )
+                self._connection.executemany(
+                    "INSERT INTO crypto_place_credits (place_key, transfer, coin, amount, credited) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    [(place["key"], c["transfer"], c["coin"], c["amount"], 1 if c["credited"] else 0)
+                     for c in place.get("credits", [])],
+                )
+
+    def list_crypto_places(self) -> list[dict]:
+        places = [dict(r) for r in self._connection.execute("SELECT * FROM crypto_places ORDER BY kind, key")]
+        for place in places:
+            place["addresses"] = [dict(r) for r in self._connection.execute(
+                "SELECT chain, address FROM crypto_place_addresses WHERE place_key = ? ORDER BY chain, address",
+                (place["key"],))]
+            place["credits"] = [{**dict(r), "credited": bool(r["credited"])} for r in self._connection.execute(
+                "SELECT transfer, coin, amount, credited FROM crypto_place_credits WHERE place_key = ? ORDER BY transfer",
+                (place["key"],))]
+        return places
 
     def list_coin_balances(self) -> list[dict]:
         rows = self._connection.execute("SELECT * FROM coin_balances ORDER BY asset").fetchall()
