@@ -27,12 +27,12 @@ from collections import defaultdict
 from typing import Optional
 
 import requests
-from requests.adapters import HTTPAdapter
 
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
 from backend.history.reconstruct import rebuild_kucoin
 from backend.sources.binance import usd_price
+from backend.sources.ipv4 import ipv4_session
 
 logger = logging.getLogger(__name__)
 
@@ -58,24 +58,6 @@ FUTURES_SETTLEMENT_COINS = {"USDT": "USDT", "USDC": "USDC", "XBT": "BTC"}
 
 class KeyRefused(requests.HTTPError):
     """KuCoin refused the key: wrong key, secret or passphrase, missing permission, or an address it does not allow."""
-
-
-class IPv4Adapter(HTTPAdapter):
-    """Connects over IPv4 only.
-
-    The KuCoin key is bound to this machine's IPv4 address. The machine reaches KuCoin over IPv6 by default,
-    with an address that changes daily, and KuCoin refuses the key from it. Binding the socket to 0.0.0.0
-    makes urllib3 skip every IPv6 address of the host.
-    """
-
-    def init_poolmanager(self, *args, **kwargs):
-        super().init_poolmanager(*args, source_address=("0.0.0.0", 0), **kwargs)
-
-
-def ipv4_session() -> requests.Session:
-    session = requests.Session()
-    session.mount("https://", IPv4Adapter())
-    return session
 
 
 _SESSION = ipv4_session()
