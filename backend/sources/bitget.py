@@ -20,7 +20,6 @@ import logging
 import os
 import time
 from typing import Optional
-from urllib.parse import urlencode
 
 import requests
 
