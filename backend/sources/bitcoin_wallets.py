@@ -125,16 +125,15 @@ def sync_bitcoin_wallets(repo: SQLiteRepository, fx_client: Optional[Frankfurter
             balances[place["name"]] = place_balance_btc(place)
             movements[place["key"]] = place_movements(place)
         except requests.RequestException as exc:
-            balances.pop(place["name"], None)
             failure = failure or exc
 
     repo.replace_history_groups(SOURCE, MOVEMENTS, movements, kept=[p["key"] for p in places])
-    refresh_past(repo)
 
     if balances:
         chf_per_btc = get_btc_usdt_price() * get_fx_rate(repo, "USD", "CHF", fx_client)["rate"]
         for name, btc in balances.items():
             repo.upsert_holding(SOURCE, "api", "crypto", round(btc * chf_per_btc, 2), name, btc, "BTC")
+    refresh_past(repo)
     if failure:
         raise failure
     return len(balances)

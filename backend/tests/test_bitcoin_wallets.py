@@ -32,14 +32,14 @@ def wallet(key="btc-hardware-wallet", name="Bitcoin hardware wallet", *addresses
             "addresses": [{"chain": "bitcoin", "address": a} for a in (addresses or (FIRST, SECOND))], **extra}
 
 
-def transaction(txid: str, day: str, pays: dict[str, int] = {}, spends: dict[str, int] = {}) -> dict:
+def transaction(txid: str, day: str, pays: dict[str, int] | None = None, spends: dict[str, int] | None = None) -> dict:
     """A confirmed transaction mined on `day`: outputs paying the given addresses, inputs spending theirs."""
     block_time = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
     return {"txid": txid, "status": {"confirmed": True, "block_time": block_time},
-            "vin": [{"prevout": {"scriptpubkey_address": a, "value": v}} for a, v in spends.items()]
+            "vin": [{"prevout": {"scriptpubkey_address": a, "value": v}} for a, v in (spends or {}).items()]
                    + [{"prevout": {"scriptpubkey_address": "bc1qmadeupstranger", "value": 7}},
                       {"coinbase": True, "prevout": None}],
-            "vout": [{"scriptpubkey_address": a, "value": v} for a, v in pays.items()]
+            "vout": [{"scriptpubkey_address": a, "value": v} for a, v in (pays or {}).items()]
                     + [{"scriptpubkey_address": "bc1qmadeupstranger"}, {"scriptpubkey_type": "op_return", "value": 0}]}
 
 
@@ -53,6 +53,7 @@ class Explorer:
         self.requested: list[str] = []
         self.listed: list[str] = []
         self.failure: Exception | dict[str, Exception] | None = None
+        self.listing_failure: Exception | None = None
         monkeypatch.setattr(bitcoin_wallets.requests, "get", self.get)
 
     def get(self, url, timeout):
@@ -64,6 +65,8 @@ class Explorer:
         response.status_code = 200
         if listing:
             self.listed.append(address)
+            if self.listing_failure is not None:
+                raise self.listing_failure
             transactions = self.history.get(address, [])
             after = listing.removeprefix("txs/chain").removeprefix("/")
             start = [t["txid"] for t in transactions].index(after) + 1 if after else 0
@@ -352,6 +355,18 @@ class TestPast:
         with pytest.raises(requests.ConnectionError):
             bitcoin_wallets.sync_bitcoin_wallets(repo)
 
+        assert len(stored_movements(repo)) == 3
+
+    def test_a_transaction_list_that_cannot_be_read_still_updates_the_balance_and_fails_the_sync(self, repo, monkeypatch, past):
+        bitcoin_wallets.sync_bitcoin_wallets(repo)
+        explorer = Explorer(monkeypatch, {FIRST: (250_000_000, 50_000_000), SECOND: (30_000_000, 0)}, PAST)
+        explorer.listing_failure = requests.ReadTimeout("slow")
+
+        with pytest.raises(requests.Timeout):
+            bitcoin_wallets.sync_bitcoin_wallets(repo)
+
+        [holding] = wallet_holdings(repo)
+        assert holding["native_amount"] == pytest.approx(2.3)
         assert len(stored_movements(repo)) == 3
 
     def test_a_wallet_removed_from_the_places_loses_its_movements(self, repo, monkeypatch, past):
