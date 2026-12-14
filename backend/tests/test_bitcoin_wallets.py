@@ -153,7 +153,9 @@ def test_a_wallet_that_was_never_read_stays_unmeasured_when_the_explorer_is_down
         bitcoin_wallets.sync_bitcoin_wallets(repo)
 
     assert wallet_holdings(repo) == []
-    overview = build_overview(repo, {}, 0.0, date(2026, 12, 14))
+    unread = {"label": "Bitcoin wallets", "total_chf": None, "asset_class": "crypto", "as_of": None, "stale": True}
+    overview = build_overview(repo, {SOURCE: unread}, 0.0, date(2026, 12, 14))
+    assert overview["assets"] == []
     assert "Bitcoin hardware wallet" in [row["label"] for row in overview["not_connected"]]
 
 

@@ -9,7 +9,7 @@ Built only from what the app has stored. A figure the data cannot back is `None`
 - **spending** is last month's, as `backend.spending` counts it, and only when a bank feeds that month;
 - a **debt** is a source whose value is negative; **recurring costs** have no data behind them yet;
 - a holding the app does not read is a **not connected** row, so the totals never look complete when they are not;
-  a wallet leaves that list once a reading of it is stored, and its asset row names the wallet with its amount.
+  a wallet is listed there until a reading of it is stored, then it is an asset, named with its amount.
 """
 from __future__ import annotations
 
@@ -95,7 +95,8 @@ def _coverage(income: Optional[float], spending: Optional[float]) -> dict:
 
 
 def build_overview(repo: SQLiteRepository, sources: dict[str, dict], total_chf: float, today: date) -> dict:
-    holdings = [(key, info) for key, info in sources.items() if (info["total_chf"] or 0.0) >= 0]
+    holdings = [(key, info) for key, info in sources.items()
+                if (info["total_chf"] or 0.0) >= 0 and (key != WALLETS or _wallet_lines(repo))]
     assets = [_asset(key, info, repo, today) for key, info in holdings]
     debts = [{"source": key, "label": info["label"], "owed_chf": round(-info["total_chf"], 2)}
              for key, info in sources.items() if (info["total_chf"] or 0.0) < 0]
