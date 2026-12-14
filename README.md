@@ -1,6 +1,6 @@
 # finance_dash
 
-Local-first personal finance dashboard. Sync Binance, Bitget, Bybit, Wise and IBKR (plus any
+Local-first personal finance dashboard. Sync Binance, Bitget, Bybit, KuCoin, Wise and IBKR (plus any
 holding typed by hand) into a single SQLite database, then view everything
 through a clean React dashboard.
 
@@ -57,6 +57,7 @@ a bank feeds.
 | **Binance** | Automatic | Read-only API key. Every wallet (Spot, Funding, Earn, …) is valued through `GET /sapi/v1/asset/wallet/balance`, one line per wallet. |
 | **Bitget** | Automatic | Read-only API key (key, secret and passphrase). `GET /api/v2/account/all-account-balance` lists every account the key sees (spot, funding, futures, earn, bots, margin), each valued by Bitget. Spot and Funding are read coin by coin and valued at Bitget's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per coin; every other account is one line at Bitget's own valuation. A coin no Bitget pair prices is left out and named in the app log. |
 | **Bybit** | Automatic | API key and secret. Only GET requests are sent, to a fixed list of read endpoints (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or transfer permissions is still only read. The unified account (`/v5/account/wallet-balance`, each coin at its equity), the funding account (`/v5/asset/transfer/query-account-coins-balance`) and earn positions (`/v5/earn/position`, flexible and on-chain) are read coin by coin and valued at Bybit's public spot prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per coin. A coin no Bybit pair prices is left out and named in the app log. |
+| **KuCoin** | Automatic | Read-only API key (key, secret and passphrase), requested over IPv4 only because the key is bound to the machine's IPv4 address. `GET /api/v1/accounts` lists every coin held in the Spot-side accounts (main, trade, margin, high-frequency) and the futures account is read per settlement coin (USDT, USDC, XBT); each coin is valued at KuCoin's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin no KuCoin pair prices is left out and named in the app log. Only GET requests to three read paths are ever sent. Isolated margin and Earn are not read. |
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
 | **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value, each stock, and its whole history since the account opened (see the Stocks page). |
 | **Bitcoin wallets** | Automatic | No key. The Bitcoin addresses of each open wallet place (below), read from the public mempool.space API: what the chain confirmed they received less what they spent, valued in CHF at Binance's public BTC price. One line per wallet, with the BTC amount. |
@@ -143,6 +144,10 @@ What stays out of reach:
 - **Bybit's past**: Bybit has no endpoint for past balances, so the app's record of it
   starts the day it is first read, and the net-worth page lists "Bybit until <that month>" under the curve
   as not counted (see `docs/adr/0007-bybit-starts-from-its-first-reading.md`).
+- **KuCoin's past**: KuCoin gives no balance history, only a ledger served one day per request, so no
+  balance can be rebuilt. KuCoin has no backfill: the app's record of it starts the day it is first read, and
+  the net-worth page lists "KuCoin until <that month>" under the curve as not counted (see
+  `docs/adr/0008-kucoin-over-ipv4-by-get-only.md`).
 - **Old Binance rewards**: Binance does not serve its oldest ones. A coin held
   that the stored history does not explain shows as "Not in history" on the Crypto page.
 
@@ -162,6 +167,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | IBKR | The account's value as IBKR reported it on the last business day of each month, in CHF. Every IBKR sync rebuilds it | Never: IBKR reports every day since the account opened |
 | Bitget | Not rebuilt: Bitget keeps 90 days of activity | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | Bybit | Not rebuilt: Bybit offers no past balances | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
+| KuCoin | Not rebuilt: KuCoin gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | Bitcoin wallets | The coins the chain confirmed in each open wallet up to each month-end, from the month the first ones arrived, valued at Binance's monthly BTCUSDT close and the ECB USD/CHF rate like the Binance coins. Every wallet sync rebuilds it | Never: the explorer lists every confirmed transaction |
 
 A stretch that cannot be rebuilt is stored in `history_gaps`, listed under the curve
@@ -283,6 +289,12 @@ net-worth curve and sources moved to `/net-worth`, and the page needs no new dat
 
 ### Getting the keys
 
+- **KuCoin**: create an API key in KuCoin's API management with only the *General* permission (no
+  trading, no transfer, no withdrawals), a passphrase of your choice, and bind it to the server's IPv4
+  address (KuCoin accepts a key from a bound address only; the app connects to KuCoin over IPv4 for that
+  reason). Put `KUCOIN_API_KEY`, `KUCOIN_API_SECRET` and `KUCOIN_API_PASSPHRASE` in `.env`. A key KuCoin
+  refuses shows as "refused the API key" on the dashboard.
+
 - **Bitget**: create an API key in Bitget's API key settings with only the *Read-only* permission (no
   trading, no withdrawals), and bind it to the server's IP. Put `BITGET_API_KEY`, `BITGET_API_SECRET` and
   `BITGET_API_PASSPHRASE` (the passphrase chosen when creating the key) in `.env`. A key Bitget
@@ -392,7 +404,7 @@ while nobody is logged in):
 
 | Unit | What it does |
 |------|--------------|
-| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Bitget, Bybit, Wise, IBKR) and writes the day's snapshot. When every source fails (the endpoint answers 502) or the app is down, the service tries again every hour, up to 5 times |
+| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Bitget, Bybit, KuCoin, Wise, IBKR) and writes the day's snapshot. When every source fails (the endpoint answers 502) or the app is down, the service tries again every hour, up to 5 times |
 | `finance-dash-backup.timer` | 06:30 daily: `python -m backend.backup`, a consistent SQLite copy in `~/backups/finance_dash/`, last 30 kept |
 
 To install them on a new machine: copy `deploy/systemd/finance-dash-*.service`
@@ -444,6 +456,7 @@ Every change (sync, manual value) rewrites today's snapshot, so the curve and
 | `BINANCE_API_KEY` / `BINANCE_API_SECRET` | For Binance | — | Read-only Binance key |
 | `BITGET_API_KEY` / `BITGET_API_SECRET` / `BITGET_API_PASSPHRASE` | For Bitget | — | Read-only Bitget key, its secret and its passphrase |
 | `BYBIT_API_KEY` / `BYBIT_API_SECRET` | For Bybit | — | Bybit key and its secret (read-only recommended) |
+| `KUCOIN_API_KEY` / `KUCOIN_API_SECRET` / `KUCOIN_API_PASSPHRASE` | For KuCoin | — | Read-only KuCoin key, its secret and its passphrase |
 | `WISE_API_TOKEN` | For Wise | — | Wise personal token (read only) |
 | `WISE_PROFILE_ID` | No | personal profile | Wise profile to read |
 | `IBKR_FLEX_TOKEN` / `IBKR_FLEX_QUERY_ID` | For IBKR | — | Flex Web Service token and Activity Flex Query id |
@@ -462,7 +475,7 @@ finance_dash/
 │   ├── database.py      # SQLite repository
 │   ├── csv_source/      # Neon CSV parser (hidden source)
 │   ├── fx/              # FX rate service
-│   ├── sources/         # Binance, Bitget, Bybit, Wise, IBKR adapters and the Bitcoin wallets reader
+│   ├── sources/         # Binance, Bitget, Bybit, KuCoin, Wise, IBKR adapters and the Bitcoin wallets reader
 │   ├── sync/            # Sync engine (automatic sources)
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
