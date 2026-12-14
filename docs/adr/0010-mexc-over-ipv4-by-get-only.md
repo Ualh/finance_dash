@@ -32,8 +32,8 @@ counted. Nothing in the past is invented.
 
 A refused key is told apart as `KeyRefused` so the dashboard says "refused the API key": spot answers HTTP 400
 with a code (10072 unknown key, 700002 wrong signature, 700006 address not allowed, and the like), the futures
-host answers HTTP 200 with `success: false` and code 602. The key and secret are only in headers (the secret
-never leaves the process); the signature, which expires with `recvWindow`, is in the spot URL.
+host answers HTTP 200 with `success: false` and code 602. The secret never leaves the process and the key is only in a header; the
+signature, which expires with `recvWindow`, is in the spot URL.
 
 ## Considered options
 
