@@ -12,7 +12,8 @@ Built only from what the app has stored. A figure the data cannot back is `None`
   passive income is set against; with none, coverage falls back to the measured spending. Income and expenses make
   the income statement, assets and liabilities the balance sheet;
 - a holding the app does not read is a **not connected** row, so the totals never look complete when they are not;
-  a wallet is listed there until a reading of it is stored, then it is an asset, named with its amount.
+  a wallet or an exchange account is listed there until a reading of it is stored (a wallet by its name, an
+  exchange by the key of the place matching its source), then it is an asset.
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ EXPECTED_HOLDINGS = (
 UNKNOWN_INCOME = {
     "wise": "Wise statements are not available through its API, so no interest is known.",
     "binance": "Binance's income cannot be worked out from what is stored.",
+    "bitget": "Bitget's income cannot be worked out from what is stored.",
     "ibkr": "IBKR's income cannot be worked out from what is stored.",
     WALLETS: "Bitcoin in a wallet pays no income the app reads.",
 }
@@ -80,8 +82,10 @@ def _not_connected(repo: SQLiteRepository, sources: dict[str, dict]) -> list[dic
     rows = [{"key": e["key"], "label": e["label"], "kind": e["kind"], "what_fills_it": e["what_fills_it"], "note": None}
             for e in EXPECTED_HOLDINGS if e["match"] not in shown]
     read_wallets = {line["label"] for line in _wallet_lines(repo)}
+    read_exchanges = {key for key, info in sources.items() if info["total_chf"] is not None}
     for place in repo.list_crypto_places():
-        if place["holding"] == "held_unmeasured" and place["name"] not in read_wallets:
+        read = place["name"] in read_wallets or (place["kind"] == "exchange" and place["key"] in read_exchanges)
+        if place["holding"] == "held_unmeasured" and not read:
             rows.append({"key": f"place-{place['key']}", "label": place["name"], "kind": place["kind"],
                          "what_fills_it": "No reader exists for this " + place["kind"] + " yet.",
                          "note": "Access lost." if place["access"] == "lost" else None})
