@@ -7,7 +7,7 @@ import { formatMoneyExact } from "@/lib/format";
 import type { FixedCost } from "@/lib/types";
 
 const INPUT =
-  "block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder-slate-500";
+  "block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder-slate-500";
 
 /** One cost's name and monthly amount, to add (no `cost`) or to change. */
 const CostForm: React.FC<{
@@ -51,7 +51,7 @@ const CostForm: React.FC<{
           onChange={(e) => setName(e.target.value)}
           aria-label={adding ? "New cost name" : `Name of ${cost.name}`}
           placeholder="e.g. Rent"
-          className={`${INPUT} min-w-0`}
+          className={`${INPUT} min-w-0 flex-1`}
         />
         <input
           type="text"
