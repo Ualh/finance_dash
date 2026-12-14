@@ -69,24 +69,28 @@ class TestWindow:
 class TestBinanceRewards:
 
     def test_rewards_are_valued_at_their_month_end_price_and_averaged_over_the_months_read(self, repo):
+        reward(repo, "0", "2026-08-10", "SOL", "5")  # the month the record starts in: only partly on record
         reward(repo, "1", "2026-09-10", "SOL", "2")
         reward(repo, "2", "2026-10-10", "SOL", "1")
+        month_end_of(repo, "SOL", "2026-08", 10, 900.0)
         month_end_of(repo, "SOL", "2026-09", 10, 1000.0)  # 100 CHF a coin
         month_end_of(repo, "SOL", "2026-10", 10, 1500.0)  # 150 CHF a coin
 
         income = binance_rewards(repo, TODAY)
 
-        # The first flow is in September: Sep, Oct and Nov are the months read. 2 x 100 + 1 x 150 over 3.
+        # The first flow is in August: Sep, Oct and Nov are the months read. 2 x 100 + 1 x 150 over 3.
         assert (income.months, income.per_month_chf) == (3, pytest.approx(116.67))
         assert income.note is None
 
     def test_a_coin_no_month_end_prices_is_valued_at_today_s_price(self, repo):
+        reward(repo, "0", "2026-10-02", "ADA", "1")
         reward(repo, "1", "2026-11-10", "ADA", "30")
         repo.replace_coin_balances([{"asset": "ADA", "quantity": 100.0, "value_chf": 50.0}])
 
-        assert binance_rewards(repo, TODAY).per_month_chf == 15.0
+        assert binance_rewards(repo, TODAY).per_month_chf == 15.0  # October is only partly on record: Nov alone
 
     def test_a_reward_no_price_reaches_is_left_out_and_said_so(self, repo):
+        reward(repo, "0", "2026-10-02", "GONE", "1")
         reward(repo, "1", "2026-11-10", "GONE", "30")
 
         income = binance_rewards(repo, TODAY)
@@ -141,13 +145,13 @@ class TestIbkrPayouts:
 
         income = ibkr_payouts(repo, TODAY)
 
-        assert (income.months, income.per_month_chf) == (3, pytest.approx(7.17))
+        assert (income.months, income.per_month_chf) == (2, pytest.approx(10.75))  # Oct and Nov: Sep is the opening month
 
     def test_an_account_in_another_currency_counts_at_the_latest_stored_rate(self, repo):
         ibkr(repo, nav("2026-09-15", 1000.0, currency="USD"), cash("2026-10-05", 30.0, kind="Dividends", currency="USD"))
         repo.put_fx_rate("USD", "CHF", "2026-12-01", 0.8)
 
-        assert ibkr_payouts(repo, TODAY).per_month_chf == 8.0
+        assert ibkr_payouts(repo, TODAY).per_month_chf == 12.0
 
     def test_an_account_in_another_currency_with_no_stored_rate_is_unknown(self, repo):
         ibkr(repo, nav("2026-09-15", 1000.0, currency="USD"), cash("2026-10-05", 30.0, kind="Dividends", currency="USD"))
@@ -189,9 +193,10 @@ class TestOverview:
         overview = build_overview(repo, {"ibkr": source("IBKR", 9000.0, "stock", kind="automatic")}, 9000.0, TODAY)
 
         assert "Interactive Brokers" not in [n["label"] for n in overview["not_connected"]]
-        assert overview["assets"][0]["income_note"] == "No IBKR history is stored yet."
+        assert overview["assets"][0]["income_note"] == "IBKR's income cannot be worked out from what is stored."
 
     def test_known_incomes_add_up_to_a_floor_while_anything_is_unread(self, repo):
+        reward(repo, "0", "2026-10-02", "SOL", "0")  # the record opens in October: November is its one full month
         reward(repo, "1", "2026-11-10", "SOL", "2")
         month_end_of(repo, "SOL", "2026-11", 10, 1000.0)
         sources = {"binance": source("Binance", 4000.0, "crypto", kind="automatic"),
@@ -212,11 +217,12 @@ class TestOverview:
 
         overview = build_overview(repo, sources, 1020.0, TODAY)
 
-        assert overview["passive_income"]["per_month_chf"] == 10.0
+        assert overview["passive_income"]["per_month_chf"] == 15.0
         assert overview["passive_income"]["complete"] is False
         assert overview["passive_income"]["left_out"] == ["Frankly", "UBS fund"]
 
     def test_last_month_s_spending_against_the_income_gives_the_coverage(self, repo):
+        reward(repo, "0", "2026-10-02", "SOL", "0")
         reward(repo, "1", "2026-11-10", "SOL", "2")
         month_end_of(repo, "SOL", "2026-11", 10, 1000.0)
         wise_line(repo, "a", "2026-11-12", -800.0)
@@ -233,6 +239,7 @@ class TestOverview:
         assert build_overview(repo, {}, 0.0, TODAY)["spending"]["per_month_chf"] is None
 
     def test_zero_spending_leaves_the_coverage_unknown(self, repo):
+        reward(repo, "0", "2026-10-02", "SOL", "0")
         reward(repo, "1", "2026-11-10", "SOL", "2")
         month_end_of(repo, "SOL", "2026-11", 10, 1000.0)
         wise_line(repo, "a", "2026-11-12", 10.0)
@@ -243,6 +250,7 @@ class TestOverview:
         assert overview["coverage"] == {"pct": None, "gap_chf": 0.0}
 
     def test_income_above_spending_leaves_no_gap(self, repo):
+        reward(repo, "0", "2026-10-02", "SOL", "0")
         reward(repo, "1", "2026-11-10", "SOL", "2")
         month_end_of(repo, "SOL", "2026-11", 10, 1000.0)
         wise_line(repo, "a", "2026-11-12", -50.0)
@@ -259,7 +267,7 @@ class TestOverview:
         assert [a["label"] for a in overview["assets"]] == ["Wise"]
         assert overview["liabilities"]["debts"] == [{"source": "loan", "label": "Car loan", "owed_chf": 7000.0}]
         assert (overview["assets_chf"], overview["debts_chf"], overview["total_chf"]) == (500.0, 7000.0, -6500.0)
-        assert "Not known yet" in overview["liabilities"]["recurring_costs"]
+        assert "list of fixed monthly costs" in overview["liabilities"]["recurring_costs"]
 
     def test_wallets_and_exchanges_known_to_hold_something_are_listed_as_not_read(self, repo):
         repo.replace_crypto_places([

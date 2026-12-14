@@ -113,7 +113,7 @@ _Avoid_: invested, contributions.
 
 **Passive income**:
 What assets paid in a month, as the monthly average over the last twelve full months a source was
-read: Binance rewards (Earn interest, staking, airdrops, at their month's close), Wise interest,
+read in full (the month its record starts in is left out): Binance rewards (Earn interest, staking, airdrops, at their month's close), Wise interest,
 IBKR dividends and interest less withholding tax. Rewards of a coin no price reaches are left out
 and said so. It is a floor ("at least") while any asset's income is unknown or a holding is not
 read, and unknown, never zero, while no income is read at all.
@@ -121,12 +121,17 @@ _Avoid_: yield, earnings.
 
 **Not connected**:
 A holding the owner has that no reader covers yet (Interactive Brokers before its key, Frankly
-pillar 3a, the UBS fund, a *Place* held unmeasured). Listed by name so totals never look complete;
+pillar 3a, the UBS fund, a *Place* held unmeasured). Listed by name so totals never look complete
+(the badge, the section and the footer all say "not connected");
 a hand-typed holding whose name carries the word ends it.
 _Avoid_: missing, empty.
 
+**Asset** (on the Overview):
+A shown source whose total is not negative, listed with its value and the income it paid. Not the
+same as an *Asset class*.
+
 **Debt**:
-A shown holding whose value is negative. What it costs each month is not known.
+A shown source whose total is negative. What it costs each month is not known.
 _Avoid_: loan (that is an asset class).
 
 ### Freshness & spending
@@ -138,7 +143,7 @@ in orange and listed by `GET /freshness`.
 **Spending**:
 Money that left a shown bank source for the outside world in a calendar month, plus Cash
 withdrawals with no matching bank line. A month no bank feeds has no Spending figure.
-_Avoid_: outflows. The Overview calls last month's Spending its "money out"; it is not split into recurring costs.
+_Avoid_: expenses, outflows.
 
 **Cash withdrawal**:
 Cash taken out (amount, date, optional note). It is Spending in its month and is

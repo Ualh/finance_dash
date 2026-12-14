@@ -85,9 +85,9 @@ test("the basis of an income says what it is and how many months it averages", (
   assert.equal(incomeBasis({ per_month_chf: 5, months: 3, what: "interest", note: null }), "interest, average of 3 months");
 });
 
-test("holdings not read are said once, in the right number", () => {
+test("holdings not connected are said once, in the right number", () => {
   assert.equal(unreadNotice(overview()), null);
   const one = { key: "a", label: "A", kind: "fund", what_fills_it: "", note: null };
-  assert.match(unreadNotice(overview({ not_connected: [one] })) ?? "", /^1 holding is not read/);
-  assert.match(unreadNotice(overview({ not_connected: [one, one] })) ?? "", /^2 holdings are not read/);
+  assert.match(unreadNotice(overview({ not_connected: [one] })) ?? "", /^1 holding is not connected/);
+  assert.match(unreadNotice(overview({ not_connected: [one, one] })) ?? "", /^2 holdings are not connected/);
 });

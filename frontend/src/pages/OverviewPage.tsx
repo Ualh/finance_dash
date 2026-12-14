@@ -13,6 +13,9 @@ import type { NotConnected, OverviewAsset, OverviewResponse } from "@/lib/types"
 
 const MUTED = "text-slate-500 dark:text-slate-400";
 
+/** "2026-11" → "November". */
+const monthName = (month: string): string => formatMonthLong(month).split(" ")[0];
+
 /** "CHF 12", "At least CHF 12" or "Unknown". */
 function figureText(figure: Figure, show: (amount: number) => string): string {
   if (figure.kind === "unknown") return "Unknown";
@@ -40,7 +43,7 @@ const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data
   const income = incomeFigure(data);
   const spending = spendingFigure(data);
   const cover = coverage(data);
-  const month = data.spending.month ? formatMonthLong(data.spending.month).split(" ")[0] : null;
+  const month = data.spending.month ? monthName(data.spending.month) : null;
   const known = cover.figure.kind !== "unknown";
   const floor = cover.figure.kind === "at_least";
   return (
@@ -50,13 +53,13 @@ const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data
           label="Passive income / month"
           value={figureText(income, money)}
           unknown={income.kind === "unknown"}
-          detail={income.kind === "unknown" ? income.why : data.passive_income.complete ? undefined : "From what is read; see Assets."}
+          detail={income.kind === "unknown" ? income.why : "Average of the last 12 months, from what is read."}
         />
         <Stat
           label={month ? `Spending in ${month}` : "Spending last month"}
           value={figureText(spending, money)}
           unknown={spending.kind === "unknown"}
-          detail={spending.kind === "unknown" ? spending.why : "Bank lines and cash recorded."}
+          detail={spending.kind === "unknown" ? spending.why : "Stored bank lines and cash only: it can fall short."}
         />
       </div>
       <div className="mt-5">
@@ -167,7 +170,7 @@ const Assets: React.FC<{ data: OverviewResponse; currency: string; year: number 
     </ul>
     {data.not_connected.length > 0 && (
       <>
-        <h4 className={clsx("mt-4 text-xs font-medium uppercase tracking-wide", MUTED)}>Not read yet</h4>
+        <h4 className={clsx("mt-4 text-xs font-medium uppercase tracking-wide", MUTED)}>Not connected</h4>
         <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
           {data.not_connected.map((row) => (
             <NotConnectedRow key={row.key} row={row} />
@@ -180,7 +183,7 @@ const Assets: React.FC<{ data: OverviewResponse; currency: string; year: number 
 
 const Liabilities: React.FC<{ data: OverviewResponse; currency: string }> = ({ data, currency }) => {
   const spending = spendingFigure(data);
-  const label = data.spending.month ? `Money out in ${formatMonthLong(data.spending.month).split(" ")[0]}` : "Money out last month";
+  const label = data.spending.month ? `Spending in ${monthName(data.spending.month)}` : "Spending last month";
   return (
     <section aria-label="Liabilities">
       <ColumnTitle title="Liabilities" total={data.debts_chf > 0 ? formatMoney(data.debts_chf, currency) : undefined} />

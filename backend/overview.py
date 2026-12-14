@@ -13,6 +13,7 @@ Built only from what the app has stored. A figure the data cannot back is `None`
 from __future__ import annotations
 
 import re
+from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Optional
 
@@ -32,12 +33,12 @@ EXPECTED_HOLDINGS = (
 
 UNKNOWN_INCOME = {
     "wise": "Wise statements are not available through its API, so no interest is known.",
-    "binance": "No Binance history is stored yet.",
-    "ibkr": "No IBKR history is stored yet.",
+    "binance": "Binance's income cannot be worked out from what is stored.",
+    "ibkr": "IBKR's income cannot be worked out from what is stored.",
 }
 MANUAL_INCOME = "It is not tracked for a holding typed in by hand."
-RECURRING_COSTS = ("Not known yet. Rent, insurance, subscriptions and loan payments need a list of fixed monthly "
-                   "costs, or bank lines sorted into categories; the app has neither.")
+RECURRING_COSTS = ("Rent, insurance, subscriptions and loan payments need a list of fixed monthly costs, or bank "
+                   "lines sorted into categories; the app has neither.")
 
 
 def _income(source: str, repo: SQLiteRepository, today: date) -> tuple[Optional[Income], Optional[str]]:
@@ -53,8 +54,7 @@ def _asset(source: str, info: dict, repo: SQLiteRepository, today: date) -> dict
     return {
         "source": source, "label": info["label"], "asset_class": info["asset_class"],
         "value_chf": info["total_chf"], "as_of": info["as_of"], "stale": info["stale"],
-        "income": None if income is None else {"per_month_chf": income.per_month_chf, "months": income.months,
-                                               "what": income.what, "note": income.note},
+        "income": None if income is None else asdict(income),
         "income_note": income_note,
     }
 
@@ -91,7 +91,7 @@ def build_overview(repo: SQLiteRepository, sources: dict[str, dict], total_chf: 
     not_connected = _not_connected(repo, sources)
 
     known = [a["income"]["per_month_chf"] for a in assets if a["income"]]
-    unknown = [a["label"] for a in assets if not a["income"]] + [n["label"] for n in not_connected]
+    left_out = [a["label"] for a in assets if not a["income"]] + [n["label"] for n in not_connected]
     income_chf = round(sum(known), 2) if known else None
     month = _last_month_spending(repo, today)
     spending_chf = month["total_chf"] if month else None
@@ -104,7 +104,7 @@ def build_overview(repo: SQLiteRepository, sources: dict[str, dict], total_chf: 
         "assets": assets,
         "not_connected": not_connected,
         "liabilities": {"debts": debts, "recurring_costs": RECURRING_COSTS},
-        "passive_income": {"per_month_chf": income_chf, "complete": not unknown, "left_out": unknown},
+        "passive_income": {"per_month_chf": income_chf, "complete": not left_out, "left_out": left_out},
         "spending": {"per_month_chf": spending_chf, "month": month["month"] if month else None},
         "coverage": _coverage(income_chf, spending_chf),
     }

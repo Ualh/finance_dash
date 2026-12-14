@@ -6,6 +6,7 @@ The main view the app opens on: the money laid out the Rich Dad Poor Dad way. A 
 
 - `ov-unknown` shows `Unknown` for passive income and spending, and no coverage share, while nothing is read.
 - `ov-not-connected` lists `Interactive Brokers`, `Frankly pillar 3a` and `UBS fund` as `Not connected`, with what would fill each.
+- `ov-income` shows passive income and the share of spending it covers once income and spending are read.
 - `ov-assets` lists every shown holding with its value and, for a hand-typed one, `Income unknown`.
 - `ov-debt` lists a negative holding under Liabilities as owed, not under Assets.
 - `ov-recurring` shows `Recurring costs` as `Not known yet`, always.
@@ -24,8 +25,8 @@ Preconditions:
 
 - Baseline instance and 390 px wide (or 1280 px for the desktop header).
 
-- **Fresh state.** Run `$S browser $RUN open "$($S url $RUN)/"`. The snapshot has `heading "Overview"`, two `"Unknown"` figures, `"How far passive income covers spending is not known."`, three `"Not connected"` rows (`"Interactive Brokers"`, `"Frankly pillar 3a"`, `"UBS fund"`), `"Not known yet"` under Recurring costs and `"3 holdings are not read"`.
-- **A hand-typed holding.** After the [Other holdings](./other-holdings.md) recipe saves `Frankly pillar 3a` (category Pension) at `18400`, reopen `/`. The Assets column lists `"Frankly pillar 3a"` with `CHF 18'400` and `"Income unknown."`; `"Frankly pillar 3a"` is no longer `Not connected`; the footer says `"2 holdings are not read"`. Read back with `$S api $RUN GET /overview`: `assets_chf` is `18400.0` and `not_connected` holds two entries.
+- **Fresh state.** Run `$S browser $RUN open "$($S url $RUN)/"`. The snapshot has `heading "Overview"`, two `"Unknown"` figures, `"How far passive income covers spending is not known."`, three `"Not connected"` rows (`"Interactive Brokers"`, `"Frankly pillar 3a"`, `"UBS fund"`), `"Not known yet"` under Recurring costs and `"3 holdings are not connected"`.
+- **A hand-typed holding.** After the [Other holdings](./other-holdings.md) recipe saves `Frankly pillar 3a` (category Pension) at `18400`, reopen `/`. The Assets column lists `"Frankly pillar 3a"` with `CHF 18'400` and `"Income unknown."`; `"Frankly pillar 3a"` is no longer `Not connected`; the footer says `"2 holdings are not connected"`. Read back with `$S api $RUN GET /overview`: `assets_chf` is `18400.0` and `not_connected` holds two entries.
 - **A debt.** The Update page takes no negative amount, so this precondition goes through the API: `$S api $RUN POST /holdings '{"label":"Car loan","asset_class":"other","amount":-6500}'`. Reopen `/`: `"Car loan"` is under Liabilities in red with `CHF 6'500`, not under Assets, and `debts_chf` in `GET /overview` is `6500.0`.
 - **Currency.** Choose USD: the amounts show `$` and, with outbound HTTP blocked, the rate falls back to 1.0 (`"Old exchange rate"` appears). Choose CHF again once `$` shows.
 - **Navigation.** Choose `link "📊 Net worth"`: the net worth page opens at `/net-worth`. Choose `link "🏠 Overview"` to return.

@@ -656,6 +656,7 @@ class SQLiteRepository:
         return [{**dict(r), "flows": json.loads(r["flows"])} for r in rows]
 
     def list_all_coin_months(self) -> list[dict]:
+        """Every coin's month ends, by coin then month."""
         return [dict(r) for r in self._connection.execute("SELECT * FROM coin_months ORDER BY asset, month")]
 
     def list_coin_months(self, asset: str) -> list[dict]:

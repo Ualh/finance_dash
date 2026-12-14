@@ -224,7 +224,7 @@ month** and shows how much of the spending the income covers. Below, two columns
   app has no list of fixed costs.
 
 A figure the data cannot back is shown as *Unknown*, never zero. While any asset's income is unknown
-or a holding is not read, passive income reads "At least …" and the coverage "At least …%".
+or a holding is not connected, passive income reads "At least …" and the coverage "At least …%".
 Holdings no reader covers are named "Not connected" rows (Interactive Brokers until its key is set,
 Frankly pillar 3a and UBS fund until a hand-typed holding carries their name, and any wallet or
 exchange account the owner confirmed under *Crypto places*), so the totals never look complete when

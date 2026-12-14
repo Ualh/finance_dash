@@ -5,12 +5,13 @@ Three sources pay something the app has stored:
 - **Binance**: every coin credited without a trade (Earn interest, staking rewards, airdrops), valued in CHF at its
   month's close (the coin's month-end figures, `coin_months`) or, for a coin no month end prices, at today's price.
   A reward neither prices is left out and counted, so the figure says it is a floor.
-- **Wise**: the interest lines of the stored statements. Wise no longer serves statements, so only the months with
+- **Wise**: the interest lines of the stored statements. Wise serves no statements, so only the months with
   a stored statement line count.
 - **IBKR**: dividends, payments in lieu of dividends and broker interest received, less the tax withheld, from the
   stored cash transactions, in the account's base currency.
 
-An average covers the months the source was read, out of the twelve full calendar months before the current one;
+An average covers the months the source was read in full, out of the twelve full calendar months before the current
+one (the month its record starts in is only partly on record, so it is left out);
 a source with no such month has no figure (`None`), which is not zero.
 """
 from __future__ import annotations
@@ -56,8 +57,8 @@ def _average(total_chf: float, months: int, what: str, note: Optional[str] = Non
 
 
 def _read_since(months: list[str], first_day: Optional[str]) -> list[str]:
-    """The window's months from the one the source's record starts in."""
-    return [m for m in months if first_day is not None and m >= first_day[:7]]
+    """The window's months after the one the source's record starts in: that one is only partly on record."""
+    return [m for m in months if first_day is not None and m > first_day[:7]]
 
 
 def binance_rewards(repo: SQLiteRepository, today: date) -> Optional[Income]:

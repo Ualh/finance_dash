@@ -50,5 +50,5 @@ export function incomeBasis(income: AssetIncome): string {
 export function unreadNotice(overview: OverviewResponse): string | null {
   const count = overview.not_connected.length;
   if (count === 0) return null;
-  return `${count} ${count === 1 ? "holding is" : "holdings are"} not read, so these totals are not the whole picture.`;
+  return `${count} ${count === 1 ? "holding is" : "holdings are"} not connected, so these totals are not the whole picture.`;
 }
