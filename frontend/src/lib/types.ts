@@ -285,11 +285,12 @@ export interface OverviewResponse {
   debts_chf: number;
   assets: OverviewAsset[];
   not_connected: NotConnected[];
+  /** What is owed: real debts only. The monthly costs are `expenses`. */
   liabilities: {
     debts: Array<{ source: string; label: string; owed_chf: number }>;
-    /** The monthly fixed costs the owner typed in: entered, not measured. The total is null while none is stored. */
-    recurring_costs: { items: FixedCost[]; per_month_chf: number | null };
   };
+  /** The monthly fixed costs the owner typed in: entered, not measured. The total is null while none is stored. */
+  expenses: { items: FixedCost[]; per_month_chf: number | null };
   passive_income: {
     /** Null when no income is read at all. */
     per_month_chf: number | null;

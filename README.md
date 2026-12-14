@@ -151,6 +151,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | Binance | Walked backward from the earliest stored daily balance snapshot, undoing every stored flow; before that, replayed forward from the empty account at its first activity. Valued at each asset's monthly close on Binance (USDT pair), fiat at the ECB rate, and USD at the ECB USD/CHF rate (Frankfurter), cached in `fx_rates` | Where neither walk holds up: an asset would be short by more than a dollar, so some activity is missing (the oldest rewards, trades on delisted pairs) |
 | Wise | Activity feed replayed forward from zero, per currency, a day at a time, valued at the ECB rate | From the first day a balance would go below zero, or a payment the feed does not split by balance, until the first sync: the feed does not say which transfers were paid from the balance |
 | IBKR | The account's value as IBKR reported it on the last business day of each month, in CHF. Every IBKR sync rebuilds it | Never: IBKR reports every day since the account opened |
+| Bitcoin wallets | The coins the chain confirmed in each open wallet up to each month-end, from the month the first ones arrived, valued at Binance's monthly BTCUSDT close and the ECB USD/CHF rate like the Binance coins. Every wallet sync rebuilds it | Never: the explorer lists every confirmed transaction |
 
 A stretch that cannot be rebuilt is stored in `history_gaps`, listed under the curve
 ("Not counted: …") and left out of the months it covers; a month no account is known for is a
@@ -203,6 +204,10 @@ sync): for each open `wallet` it asks mempool.space for the confirmed balance of
 The wallet then shows among the assets, with its BTC amount, and leaves "not connected". If the
 explorer cannot be reached, the last reading stays with its date, the sync is reported as failed and
 tried again; a wallet never read stays "not connected". Unconfirmed transactions are not counted.
+The same sync reads each address's confirmed transactions and keeps, per transaction, what it added
+to the wallet and the day its block was mined (never an address), so the net-worth curve, the crypto
+class and "change since last month" carry the wallet from when its coins arrived rather than from the
+first reading.
 
 ### Monthly fixed costs
 
@@ -237,16 +242,25 @@ is unknown and the account has no line.
 `/` opens on the money laid out the Rich Dad Poor Dad way: an asset puts money in your pocket, a
 liability takes it out. The headline sets **passive income per month** against the **monthly costs
 you entered** and shows how much of them the income covers, and the monthly gap (while no cost is
-entered, it falls back to **spending last month**, as measured). Below, two columns:
+entered, it falls back to **spending last month**, as measured). Below it the book's two statements:
+
+An **income statement** (what comes in and what goes out each month):
+
+- **Income**: each source whose income is known, with what it paid, as a monthly average over the
+  last twelve full months it was read, and the total (a floor, said so, while any source's income
+  is unknown).
+- **Expenses**: the monthly costs you entered (each line and their total: *Edit costs* adds,
+  changes and deletes a line, always in CHF), and last month's measured spending (bank lines and
+  cash, not split into recurring and one-off, and not added to the total). Entered costs are what
+  you typed, not spending the app measured, and the page says so.
+
+A **balance sheet** (what you own and what you owe today):
 
 - **Assets**: every shown source with its value and what it paid, as a monthly average over the
   last twelve full months it was read: Binance Earn and staking rewards (valued at their month's
   close), Wise interest (only months with a stored statement line), IBKR dividends and interest
   less withholding tax. A holding typed in by hand has no known income.
-- **Liabilities**: the monthly costs you entered (each line and their total: *Edit costs* adds,
-  changes and deletes a line, always in CHF), last month's measured spending (bank lines and
-  cash, not split into recurring and one-off), and each debt (a negative holding). Entered costs
-  are what you typed, not spending the app measured, and the page says so.
+- **Liabilities**: real debts only, each a negative holding. The monthly costs are expenses.
 
 A figure the data cannot back is shown as *Unknown*, never zero. While any asset's income is unknown
 or a holding is not connected, passive income reads "At least …" and the coverage "At least …%".
@@ -319,7 +333,8 @@ curl http://127.0.0.1:8000/health
 ## Production deployment
 
 The live app runs on **stella** as one process on **port 8001**: FastAPI serves
-the API and the built frontend. It runs from the checkout at
+the API and the built frontend (`index.html` is served with `Cache-Control: no-cache`, so an
+ordinary reload shows a new build). It runs from the checkout at
 `~/Projects/finance_dash` on `main`, with its virtualenv in `.venv`, under the
 systemd user unit `finance-dash.service` (uvicorn on `0.0.0.0:8001`, `.env`
 loaded as an optional `EnvironmentFile`, restarted on failure).
@@ -431,7 +446,7 @@ finance_dash/
 │   ├── snapshots.py     # Daily snapshots + monthly curve
 │   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
 │   ├── income.py        # Passive income per source: Binance rewards, Wise interest, IBKR dividends
-│   ├── overview.py      # Overview page: assets, liabilities, passive income against spending
+│   ├── overview.py      # Overview page: income statement and balance sheet, passive income against costs
 │   ├── freshness.py     # Per-source age and stale list
 │   ├── spending.py      # Monthly spending, cash matched once
 │   ├── backup.py        # Daily SQLite backup

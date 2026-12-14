@@ -513,6 +513,9 @@ def update_holding_value(
 
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+# The app's page names its hashed script files, so a browser must ask again before reusing it: an
+# ordinary reload then shows a new version. The hashed files themselves never change under one name.
+REVALIDATE = {"Cache-Control": "no-cache"}
 
 
 @app.exception_handler(404)
@@ -530,7 +533,8 @@ async def serve_spa(request: Request, exc):
     file_path = (dist / request.url.path.lstrip("/")).resolve()
     if file_path.is_file() and file_path.is_relative_to(dist):
         content_type, _ = mimetypes.guess_type(str(file_path))
-        return FileResponse(str(file_path), media_type=content_type)
+        return FileResponse(str(file_path), media_type=content_type,
+                            headers=REVALIDATE if file_path.name == "index.html" else None)
     if request.url.path == "/" or "text/html" in request.headers.get("accept", ""):
-        return FileResponse(str(dist / "index.html"))
+        return FileResponse(str(dist / "index.html"), headers=REVALIDATE)
     return not_found

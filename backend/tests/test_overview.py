@@ -267,14 +267,16 @@ class TestOverview:
         assert [a["label"] for a in overview["assets"]] == ["Wise"]
         assert overview["liabilities"]["debts"] == [{"source": "loan", "label": "Car loan", "owed_chf": 7000.0}]
         assert (overview["assets_chf"], overview["debts_chf"], overview["total_chf"]) == (500.0, 7000.0, -6500.0)
-        assert overview["liabilities"]["recurring_costs"] == {"items": [], "per_month_chf": None}
+        assert overview["expenses"] == {"items": [], "per_month_chf": None}
 
-    def test_entered_costs_are_listed_and_totalled_as_recurring_costs(self, repo):
+    def test_entered_costs_are_listed_and_totalled_as_expenses(self, repo):
         repo.add_fixed_cost("Phone", 50.0)
         repo.add_fixed_cost("Groceries", 600.0)
 
-        costs = build_overview(repo, {}, 0.0, TODAY)["liabilities"]["recurring_costs"]
+        overview = build_overview(repo, {}, 0.0, TODAY)
+        costs = overview["expenses"]
 
+        assert overview["liabilities"] == {"debts": []}
         assert costs["items"] == [{"id": 1, "name": "Phone", "per_month_chf": 50.0},
                                   {"id": 2, "name": "Groceries", "per_month_chf": 600.0}]
         assert costs["per_month_chf"] == 650.0
@@ -348,7 +350,7 @@ class TestOverviewEndpoint:
         app.state.repository.put_fx_rate("CHF", "USD", "2026-12-14", 2.0)
 
         with freeze_time("2026-12-14 09:00:00"):
-            costs = client.get("/overview", params={"currency": "usd"}).json()["liabilities"]["recurring_costs"]
+            costs = client.get("/overview", params={"currency": "usd"}).json()["expenses"]
 
         assert (costs["items"][0]["per_month_chf"], costs["per_month_chf"]) == (100.0, 100.0)
 

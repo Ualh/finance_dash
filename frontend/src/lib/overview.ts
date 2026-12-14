@@ -17,7 +17,7 @@ export function spendingFigure(overview: OverviewResponse): Figure {
 
 /** What passive income is set against: the costs the owner entered, else last month's measured spending. */
 export function costsFigure(overview: OverviewResponse): Figure {
-  const entered = overview.liabilities.recurring_costs.per_month_chf;
+  const entered = overview.expenses.per_month_chf;
   return entered === null ? spendingFigure(overview) : { kind: "exact", amount: entered };
 }
 
@@ -40,6 +40,19 @@ export function coverage(overview: OverviewResponse): Coverage {
   if (spending.kind === "unknown") return { figure: spending, bar: 0, covered: false, gap_chf: null };
   if (pct === null) return { figure: { kind: "unknown", why: "No spending was recorded last month." }, bar: 0, covered: false, gap_chf };
   return { figure: { kind: income.kind, amount: pct }, bar: Math.min(pct, 100), covered: pct >= 100, gap_chf };
+}
+
+export interface IncomeLine {
+  source: string;
+  label: string;
+  income: AssetIncome;
+}
+
+/** The sources whose income is known, the biggest first: the income side of the income statement. */
+export function incomeLines(overview: OverviewResponse): IncomeLine[] {
+  return overview.assets
+    .flatMap((asset) => (asset.income ? [{ source: asset.source, label: asset.label, income: asset.income }] : []))
+    .sort((a, b) => b.income.per_month_chf - a.income.per_month_chf);
 }
 
 /** "0.4%", "12%": a decimal only while the share is under 10. */
