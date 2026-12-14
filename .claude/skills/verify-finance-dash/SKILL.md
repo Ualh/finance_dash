@@ -92,7 +92,7 @@ $S browser $RUN wait "cash recorded"
 - Wait for text (`wait "<text>"`), never a fixed sleep.
 - Date fields: `fill` does not reach React. Click the field's month spinbutton (`spinbutton "Month Month"` on the Update page), then `type MMDDYYYY`.
 - Amounts render with a no-break space after the currency (`CHF\u00a01'350`). Never pass an amount inside a name to `ref`; match on the words, and read amounts back with `sql` or `api`.
-- At desktop width the bottom tab bar is hidden and there is no other menu: navigate with `open "$URL/update"` instead, and say so in the proof. At phone width the `Note` pill sits inside the tab bar, right of the tabs, so the tabs are clickable.
+- At desktop width the bottom tab bar is hidden and the header carries the same links: click them (`link "Update"`). At phone width the `Note` pill sits inside the tab bar, right of the tabs, so the tabs are clickable.
 
 The feature map in [`features/README.md`](features/README.md) has one recipe per user-facing feature. Read it before driving.
 

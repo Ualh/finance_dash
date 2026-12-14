@@ -109,6 +109,31 @@ the account's profit-and-loss line, what was put in stands where a coin's **Cost
 transferred in from elsewhere make it unknown.
 _Avoid_: invested, contributions.
 
+### Overview
+
+**Passive income**:
+What assets paid in a month, as the monthly average over the last twelve full months a source was
+read in full (the month its record starts in is left out): Binance rewards (Earn interest, staking, airdrops, at their month's close), Wise interest,
+IBKR dividends and interest less withholding tax. Rewards of a coin no price reaches are left out
+and said so. It is a floor ("at least") while any asset's income is unknown or a holding is not
+read, and unknown, never zero, while no income is read at all.
+_Avoid_: yield, earnings.
+
+**Not connected**:
+A holding the owner has that no reader covers yet (Interactive Brokers before its key, Frankly
+pillar 3a, the UBS fund, a *Place* held unmeasured). Listed by name so totals never look complete
+(the badge, the section and the footer all say "not connected");
+a hand-typed holding whose name carries the word ends it.
+_Avoid_: missing, empty.
+
+**Asset** (on the Overview):
+A shown source whose total is not negative, listed with its value and the income it paid. Not the
+same as an *Asset class*.
+
+**Debt**:
+A shown source whose total is negative. What it costs each month is not known.
+_Avoid_: loan (that is an asset class).
+
 ### Freshness & spending
 
 **Stale**:

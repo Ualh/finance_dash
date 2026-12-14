@@ -1,0 +1,110 @@
+"""The money laid out the Rich Dad Poor Dad way: assets and what they pay, what goes out, and how far one covers the other.
+
+Built only from what the app has stored. A figure the data cannot back is `None`, never zero and never a guess:
+
+- an **asset** is a shown source worth money; its **income** is the monthly average `backend.income` finds for
+  it, or `None` with the reason in `income_note`;
+- **passive income** is the sum of the incomes that are known. While any asset's income is unknown or a holding
+  is not read, it is a floor (`complete` is false);
+- **spending** is last month's, as `backend.spending` counts it, and only when a bank feeds that month;
+- a **debt** is a source whose value is negative; **recurring costs** have no data behind them yet;
+- a holding the app does not read is a **not connected** row, so the totals never look complete when they are not.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict
+from datetime import date, timedelta
+from typing import Optional
+
+from backend.database import SQLiteRepository
+from backend.income import READERS, Income
+from backend.spending import recent_spending
+
+# Holdings the owner has that no reader covers yet; each stays listed until a shown holding carries its name.
+EXPECTED_HOLDINGS = (
+    {"key": "ibkr", "label": "Interactive Brokers", "match": "ibkr", "kind": "broker",
+     "what_fills_it": "Its read-only Flex token and query id in .env: the app then reads the account, its dividends and interest."},
+    {"key": "frankly", "label": "Frankly pillar 3a", "match": "frankly", "kind": "pension",
+     "what_fills_it": "No reader exists. Type its value on the Update page, under a name containing Frankly."},
+    {"key": "ubs", "label": "UBS fund", "match": "ubs", "kind": "fund",
+     "what_fills_it": "No reader exists. Type its value on the Update page, under a name containing UBS."},
+)
+
+UNKNOWN_INCOME = {
+    "wise": "Wise statements are not available through its API, so no interest is known.",
+    "binance": "Binance's income cannot be worked out from what is stored.",
+    "ibkr": "IBKR's income cannot be worked out from what is stored.",
+}
+MANUAL_INCOME = "It is not tracked for a holding typed in by hand."
+RECURRING_COSTS = ("Rent, insurance, subscriptions and loan payments need a list of fixed monthly costs, or bank "
+                   "lines sorted into categories; the app has neither.")
+
+
+def _income(source: str, repo: SQLiteRepository, today: date) -> tuple[Optional[Income], Optional[str]]:
+    reader = READERS.get(source)
+    if reader is None:
+        return None, MANUAL_INCOME
+    income = reader(repo, today)
+    return income, None if income else UNKNOWN_INCOME[source]
+
+
+def _asset(source: str, info: dict, repo: SQLiteRepository, today: date) -> dict:
+    income, income_note = _income(source, repo, today)
+    return {
+        "source": source, "label": info["label"], "asset_class": info["asset_class"],
+        "value_chf": info["total_chf"], "as_of": info["as_of"], "stale": info["stale"],
+        "income": None if income is None else asdict(income),
+        "income_note": income_note,
+    }
+
+
+def _last_month_spending(repo: SQLiteRepository, today: date) -> Optional[dict]:
+    last_month = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    return next((m for m in recent_spending(repo, today) if m["month"] == last_month), None)
+
+
+def _not_connected(repo: SQLiteRepository, sources: dict[str, dict]) -> list[dict]:
+    shown = {word for key, info in sources.items() for word in re.findall(r"[a-z0-9]+", f"{key} {info['label']}".lower())}
+    rows = [{"key": e["key"], "label": e["label"], "kind": e["kind"], "what_fills_it": e["what_fills_it"], "note": None}
+            for e in EXPECTED_HOLDINGS if e["match"] not in shown]
+    for place in repo.list_crypto_places():
+        if place["holding"] == "held_unmeasured":
+            rows.append({"key": f"place-{place['key']}", "label": place["name"], "kind": place["kind"],
+                         "what_fills_it": "No reader exists for this " + place["kind"] + " yet.",
+                         "note": "Access lost." if place["access"] == "lost" else None})
+    return rows
+
+
+def _coverage(income: Optional[float], spending: Optional[float]) -> dict:
+    if income is None or spending is None:
+        return {"pct": None, "gap_chf": None}
+    pct = round(income / spending * 100, 1) if spending > 0 else None
+    return {"pct": pct, "gap_chf": round(max(spending - income, 0.0), 2)}
+
+
+def build_overview(repo: SQLiteRepository, sources: dict[str, dict], total_chf: float, today: date) -> dict:
+    holdings = [(key, info) for key, info in sources.items() if (info["total_chf"] or 0.0) >= 0]
+    assets = [_asset(key, info, repo, today) for key, info in holdings]
+    debts = [{"source": key, "label": info["label"], "owed_chf": round(-info["total_chf"], 2)}
+             for key, info in sources.items() if (info["total_chf"] or 0.0) < 0]
+    not_connected = _not_connected(repo, sources)
+
+    known = [a["income"]["per_month_chf"] for a in assets if a["income"]]
+    left_out = [a["label"] for a in assets if not a["income"]] + [n["label"] for n in not_connected]
+    income_chf = round(sum(known), 2) if known else None
+    month = _last_month_spending(repo, today)
+    spending_chf = month["total_chf"] if month else None
+
+    return {
+        "as_of": today.isoformat(),
+        "total_chf": total_chf,
+        "assets_chf": round(sum(a["value_chf"] or 0.0 for a in assets), 2),
+        "debts_chf": round(sum(d["owed_chf"] for d in debts), 2),
+        "assets": assets,
+        "not_connected": not_connected,
+        "liabilities": {"debts": debts, "recurring_costs": RECURRING_COSTS},
+        "passive_income": {"per_month_chf": income_chf, "complete": not left_out, "left_out": left_out},
+        "spending": {"per_month_chf": spending_chf, "month": month["month"] if month else None},
+        "coverage": _coverage(income_chf, spending_chf),
+    }

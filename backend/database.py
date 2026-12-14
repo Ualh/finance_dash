@@ -655,6 +655,10 @@ class SQLiteRepository:
         rows = self._connection.execute("SELECT * FROM coin_history ORDER BY asset").fetchall()
         return [{**dict(r), "flows": json.loads(r["flows"])} for r in rows]
 
+    def list_all_coin_months(self) -> list[dict]:
+        """Every coin's month ends, by coin then month."""
+        return [dict(r) for r in self._connection.execute("SELECT * FROM coin_months ORDER BY asset, month")]
+
     def list_coin_months(self, asset: str) -> list[dict]:
         """One coin's month ends, oldest first."""
         rows = self._connection.execute(
@@ -719,6 +723,15 @@ class SQLiteRepository:
             (*sorted(wise_internal_types), start_date, end_date),
         ).fetchall()
         return [dict(r) for r in [*neon, *wise]]
+
+    def list_wise_lines(self, detail_type: str, start_date: str, end_date: str) -> list[dict]:
+        """The stored Wise statement lines of one detail type, between two dates inclusive."""
+        rows = self._connection.execute(
+            "SELECT date, amount_chf FROM wise_transactions WHERE detail_type = ? AND date BETWEEN ? AND ? "
+            "ORDER BY date",
+            (detail_type, start_date, end_date),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def bank_sources_with_lines(self, start_date: str, end_date: str) -> set[str]:
         """The banks with any stored statement line, in or out, between two dates inclusive."""

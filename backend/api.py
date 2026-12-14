@@ -22,6 +22,7 @@ from .freshness import LABELS, NOTES, STALE_AFTER_DAYS, source_freshness
 from .fx import convert as fx_convert
 from .fx import convert_to_chf
 from .history.reconstruct import MarketPrices
+from .overview import build_overview
 from .snapshots import account_classes, monthly_history, record_snapshot
 from .stocks import Account, account_pnl, load_account, put_in, stock_pnl, stock_positions
 from .spending import recent_spending
@@ -116,16 +117,11 @@ def _class_views(repo: SQLiteRepository, sources: dict[str, dict], today: date_t
     return views
 
 
-@app.get("/dashboard")
-def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], currency: str = "CHF") -> dict:
-    agg = repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES)
-    today = _today()
-    history = monthly_history(repo, agg["total_chf"], today)
-
-    freshness = source_freshness(repo, today)
+def _source_infos(repo: SQLiteRepository, agg: dict, today: date_type) -> dict[str, dict]:
+    """Each shown source: its freshness, its total, its latest sync and its asset class."""
     class_of = account_classes(repo)
     sources: dict[str, dict] = {}
-    for entry in freshness:
+    for entry in source_freshness(repo, today):
         info = agg["sources"].get(entry["source"])
         last_log = repo.get_last_sync_log(entry["source"])
         failed = bool(last_log and last_log["status"] == "error")
@@ -139,6 +135,15 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
             "note": NOTES.get(entry["source"]),
             "asset_class": class_of(entry["source"]),
         }
+    return sources
+
+
+@app.get("/dashboard")
+def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], currency: str = "CHF") -> dict:
+    agg = repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES)
+    today = _today()
+    history = monthly_history(repo, agg["total_chf"], today)
+    sources = _source_infos(repo, agg, today)
 
     payload = {
         "total_chf": agg["total_chf"],
@@ -174,6 +179,30 @@ def dashboard(repo: Annotated[SQLiteRepository, Depends(get_repository)], curren
         for src in sources.values():
             src["total_chf"] = conv(src["total_chf"])
 
+    return payload
+
+
+def _convert_chf_amounts(value, rate: float):
+    """`value` with every number under a key ending in `_chf` multiplied by `rate`."""
+    if isinstance(value, dict):
+        return {k: round(v * rate, 2) if k.endswith("_chf") and isinstance(v, (int, float)) and not isinstance(v, bool)
+                else _convert_chf_amounts(v, rate) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_convert_chf_amounts(v, rate) for v in value]
+    return value
+
+
+@app.get("/overview")
+def overview(repo: Annotated[SQLiteRepository, Depends(get_repository)], currency: str = "CHF") -> dict:
+    """The money the Rich Dad Poor Dad way: assets and what they pay, what goes out, how far one covers the other."""
+    agg = repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES)
+    today = _today()
+    payload = build_overview(repo, _source_infos(repo, agg, today), agg["total_chf"], today)
+    target = currency.upper()
+    if target != "CHF":
+        rate = fx_convert(repo, 1.0, target)
+        payload = {**_convert_chf_amounts(payload, rate["rate"]),
+                   "_fx": {"rate": rate["rate"], "stale": rate["stale"], "currency": target}}
     return payload
 
 

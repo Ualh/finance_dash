@@ -3,16 +3,25 @@ import { BrowserRouter, Routes, Route, NavLink } from "react-router";
 
 import CryptoPage from "@/pages/CryptoPage";
 import DashboardPage from "@/pages/DashboardPage";
+import OverviewPage from "@/pages/OverviewPage";
 import UpdatePage from "@/pages/UpdatePage";
 import SettingsPage from "@/pages/SettingsPage";
 import StocksPage from "@/pages/StocksPage";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 const tabs = [
-  { name: "Dashboard", to: "/", icon: "📊" },
+  { name: "Overview", to: "/", icon: "🏠" },
+  { name: "Net worth", to: "/net-worth", icon: "📊" },
   { name: "Update", to: "/update", icon: "✏️" },
   { name: "Settings", to: "/settings", icon: "⚙️" },
 ];
+
+const desktopLinkClass = ({ isActive }: { isActive: boolean }) =>
+  `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+    isActive
+      ? "bg-slate-100 text-brand-600 dark:bg-slate-800 dark:text-brand-400"
+      : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+  }`;
 
 const App: React.FC = () => {
   return (
@@ -21,12 +30,20 @@ const App: React.FC = () => {
         <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/70 backdrop-blur dark:border-slate-800 dark:bg-slate-900/70">
           <div className="flex h-14 items-center justify-between px-4">
             <h1 className="text-base font-semibold text-slate-800 dark:text-slate-100">Finance Dash</h1>
+            <nav aria-label="Pages" className="hidden gap-1 md:flex">
+              {tabs.map((tab) => (
+                <NavLink key={tab.to} to={tab.to} end={tab.to === "/"} className={desktopLinkClass}>
+                  {tab.name}
+                </NavLink>
+              ))}
+            </nav>
             <ThemeToggle size="md" />
           </div>
         </header>
         <main className="flex-1 p-4 pb-20 md:p-8 md:pb-8">
           <Routes>
-            <Route path="/" element={<DashboardPage />} />
+            <Route path="/" element={<OverviewPage />} />
+            <Route path="/net-worth" element={<DashboardPage />} />
             <Route path="/crypto" element={<CryptoPage />} />
             <Route path="/stocks" element={<StocksPage />} />
             <Route path="/update" element={<UpdatePage />} />

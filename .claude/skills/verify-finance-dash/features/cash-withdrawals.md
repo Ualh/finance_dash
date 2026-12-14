@@ -25,7 +25,7 @@ Preconditions:
 - **Invalid amount.** Choose record with the amount empty. Run `$S browser $RUN click "$($S ref $RUN 'button "Record cash"')"`. The status reads `Enter the amount in CHF.` and `$S sql $RUN "select count(*) from cash_withdrawals"` prints `0`.
 - **Record.** Run `$S browser $RUN fill "$($S ref $RUN 'textbox "Amount (CHF)"')" 200`, `$S browser $RUN fill "$($S ref $RUN 'textbox "Note"')" "ATM verify"`, `$S browser $RUN click "$($S ref $RUN 'button "Record cash"')"`, then `$S browser $RUN wait "cash recorded"`. The status reads `CHF 200 cash recorded.` and the list shows `"<today>"`, `" · ATM verify"`, `"CHF 200"` and `button "Delete <today> withdrawal"`.
 - **Stored.** `$S sql $RUN "select date, amount_chf, note from cash_withdrawals"` prints `<today>|200.0|ATM verify`.
-- **Not net worth.** Open `/`. The net worth total is unchanged from before the record, and no `Spent in` line appears (no bank feeds this instance).
+- **Not net worth.** Open `/net-worth`. The net worth total is unchanged from before the record, and no `Spent in` line appears (no bank feeds this instance).
 - **Delete.** Back on `/update`, run `$S browser $RUN click "$($S ref $RUN 'button "Delete <today> withdrawal"')"` with today's date. The row disappears and the `sql` query prints no rows.
 - **Proof.** The snapshot after `Record cash`, a screenshot of the list, the Dashboard screenshot, and the `sql` outputs before and after delete.
 
