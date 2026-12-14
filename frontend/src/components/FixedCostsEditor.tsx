@@ -51,7 +51,7 @@ const CostForm: React.FC<{
           onChange={(e) => setName(e.target.value)}
           aria-label={adding ? "New cost name" : `Name of ${cost.name}`}
           placeholder="e.g. Rent"
-          className={INPUT}
+          className={`${INPUT} min-w-0`}
         />
         <input
           type="text"
@@ -60,7 +60,7 @@ const CostForm: React.FC<{
           onChange={(e) => setAmount(e.target.value)}
           aria-label={adding ? "New cost CHF per month" : `CHF per month for ${cost.name}`}
           placeholder="CHF / month"
-          className={`${INPUT} w-32 shrink-0`}
+          className={`${INPUT} w-28 shrink-0`}
         />
       </div>
       <div className="flex items-center gap-2">
@@ -132,17 +132,19 @@ export const FixedCostsEditor: React.FC<{ onChanged: () => void }> = ({ onChange
               />
             </li>
           ) : (
-            <li key={cost.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-              <span className="min-w-0 truncate text-slate-700 dark:text-slate-200">{cost.name}</span>
-              <span className="flex shrink-0 items-center gap-1">
-                <span className="mr-2 tabular-nums text-slate-800 dark:text-slate-100">{formatMoneyExact(cost.per_month_chf, "CHF")}</span>
+            <li key={cost.id} className="py-2 text-sm">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate text-slate-700 dark:text-slate-200">{cost.name}</span>
+                <span className="shrink-0 tabular-nums text-slate-800 dark:text-slate-100">{formatMoneyExact(cost.per_month_chf, "CHF")}</span>
+              </div>
+              <div className="mt-1 flex justify-end gap-1">
                 <Button size="sm" variant="ghost" onClick={() => setEditing(cost.id)} aria-label={`Change ${cost.name}`}>
                   Change
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => remove(cost)} aria-label={`Delete ${cost.name}`}>
                   Delete
                 </Button>
-              </span>
+              </div>
             </li>
           )
         )}

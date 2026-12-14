@@ -174,7 +174,7 @@ const NotConnectedRow: React.FC<{ row: NotConnected }> = ({ row }) => (
 );
 
 const Assets: React.FC<{ data: OverviewResponse; currency: string; year: number }> = ({ data, currency, year }) => (
-  <section aria-label="Assets">
+  <section aria-label="Assets" className="min-w-0">
     <ColumnTitle title="Assets" total={formatMoney(data.assets_chf, currency)} />
     {data.assets.length === 0 && <p className={clsx("py-3 text-sm", MUTED)}>No holding is read yet.</p>}
     <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -201,7 +201,7 @@ const Liabilities: React.FC<{ data: OverviewResponse; currency: string; onCostsC
   const { items, per_month_chf: costsTotal } = data.liabilities.recurring_costs;
   const [editing, setEditing] = useState(false);
   return (
-    <section aria-label="Liabilities">
+    <section aria-label="Liabilities" className="min-w-0">
       <ColumnTitle title="Liabilities" total={data.debts_chf > 0 ? formatMoney(data.debts_chf, currency) : undefined} />
       <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
         <li className="py-3">
