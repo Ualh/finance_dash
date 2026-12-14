@@ -91,7 +91,9 @@ _Avoid_: missing, unknown balance.
 A self-custody wallet or an exchange account other than Binance that the owner confirmed as
 theirs. Its holding is *held, unmeasured* (known to hold something, no reader yet: never zero)
 or *empty*. A wallet the owner can no longer open has access *lost*. Not counted in net worth
-until a reader measures it.
+until a reader measures it: an open wallet's Bitcoin addresses are read from a public block explorer
+(confirmed received less spent), valued in CHF and kept with the time of the reading, which stands
+until the next one succeeds.
 _Avoid_: account (it is also a source's holdings), address (a wallet has several).
 
 ### Stocks
@@ -123,7 +125,7 @@ _Avoid_: yield, earnings.
 A holding the owner has that no reader covers yet (Interactive Brokers before its key, Frankly
 pillar 3a, the UBS fund, a *Place* held unmeasured). Listed by name so totals never look complete
 (the badge, the section and the footer all say "not connected");
-a hand-typed holding whose name carries the word ends it.
+a hand-typed holding whose name carries the word ends it, and so does a reading of a *Place*.
 _Avoid_: missing, empty.
 
 **Asset** (on the Overview):

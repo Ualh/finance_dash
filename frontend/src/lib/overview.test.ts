@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { coverage, formatPct, incomeBasis, incomeFigure, spendingFigure, unreadNotice } from "./overview.ts";
+import { coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice } from "./overview.ts";
 import type { OverviewResponse } from "./types.ts";
 
 function overview(patch: Partial<OverviewResponse> = {}): OverviewResponse {
@@ -90,4 +90,9 @@ test("holdings not connected are said once, in the right number", () => {
   const one = { key: "a", label: "A", kind: "fund", what_fills_it: "", note: null };
   assert.match(unreadNotice(overview({ not_connected: [one] })) ?? "", /^1 holding is not connected/);
   assert.match(unreadNotice(overview({ not_connected: [one, one] })) ?? "", /^2 holdings are not connected/);
+});
+
+test("a wallet's line names it and gives its amount to the satoshi", () => {
+  assert.equal(holdingLine({ label: "Hardware wallet", amount: 0.01234567, currency: "BTC" }), "Hardware wallet · 0.01234567 BTC");
+  assert.equal(holdingLine({ label: "Hardware wallet", amount: 2, currency: "BTC" }), "Hardware wallet · 2 BTC");
 });

@@ -8,7 +8,8 @@ Built only from what the app has stored. A figure the data cannot back is `None`
   is not read, it is a floor (`complete` is false);
 - **spending** is last month's, as `backend.spending` counts it, and only when a bank feeds that month;
 - a **debt** is a source whose value is negative; **recurring costs** have no data behind them yet;
-- a holding the app does not read is a **not connected** row, so the totals never look complete when they are not.
+- a holding the app does not read is a **not connected** row, so the totals never look complete when they are not;
+  a wallet is listed there until a reading of it is stored, then it is an asset, named with its amount.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from typing import Optional
 
 from backend.database import SQLiteRepository
 from backend.income import READERS, Income
+from backend.sources.bitcoin_wallets import SOURCE as WALLETS
 from backend.spending import recent_spending
 
 # Holdings the owner has that no reader covers yet; each stays listed until a shown holding carries its name.
@@ -35,6 +37,7 @@ UNKNOWN_INCOME = {
     "wise": "Wise statements are not available through its API, so no interest is known.",
     "binance": "Binance's income cannot be worked out from what is stored.",
     "ibkr": "IBKR's income cannot be worked out from what is stored.",
+    WALLETS: "Bitcoin in a wallet pays no income the app reads.",
 }
 MANUAL_INCOME = "It is not tracked for a holding typed in by hand."
 RECURRING_COSTS = ("Rent, insurance, subscriptions and loan payments need a list of fixed monthly costs, or bank "
@@ -44,9 +47,15 @@ RECURRING_COSTS = ("Rent, insurance, subscriptions and loan payments need a list
 def _income(source: str, repo: SQLiteRepository, today: date) -> tuple[Optional[Income], Optional[str]]:
     reader = READERS.get(source)
     if reader is None:
-        return None, MANUAL_INCOME
+        return None, UNKNOWN_INCOME.get(source, MANUAL_INCOME)
     income = reader(repo, today)
     return income, None if income else UNKNOWN_INCOME[source]
+
+
+def _wallet_lines(repo: SQLiteRepository) -> list[dict]:
+    """Each wallet read, with the amount the chain holds for it."""
+    return [{"label": h["label"], "amount": h["native_amount"], "currency": h["native_currency"]}
+            for h in repo.list_holdings() if h["source"] == WALLETS]
 
 
 def _asset(source: str, info: dict, repo: SQLiteRepository, today: date) -> dict:
@@ -56,6 +65,7 @@ def _asset(source: str, info: dict, repo: SQLiteRepository, today: date) -> dict
         "value_chf": info["total_chf"], "as_of": info["as_of"], "stale": info["stale"],
         "income": None if income is None else asdict(income),
         "income_note": income_note,
+        "holdings": _wallet_lines(repo) if source == WALLETS else [],
     }
 
 
@@ -68,8 +78,9 @@ def _not_connected(repo: SQLiteRepository, sources: dict[str, dict]) -> list[dic
     shown = {word for key, info in sources.items() for word in re.findall(r"[a-z0-9]+", f"{key} {info['label']}".lower())}
     rows = [{"key": e["key"], "label": e["label"], "kind": e["kind"], "what_fills_it": e["what_fills_it"], "note": None}
             for e in EXPECTED_HOLDINGS if e["match"] not in shown]
+    read_wallets = {line["label"] for line in _wallet_lines(repo)}
     for place in repo.list_crypto_places():
-        if place["holding"] == "held_unmeasured":
+        if place["holding"] == "held_unmeasured" and place["name"] not in read_wallets:
             rows.append({"key": f"place-{place['key']}", "label": place["name"], "kind": place["kind"],
                          "what_fills_it": "No reader exists for this " + place["kind"] + " yet.",
                          "note": "Access lost." if place["access"] == "lost" else None})
@@ -84,7 +95,8 @@ def _coverage(income: Optional[float], spending: Optional[float]) -> dict:
 
 
 def build_overview(repo: SQLiteRepository, sources: dict[str, dict], total_chf: float, today: date) -> dict:
-    holdings = [(key, info) for key, info in sources.items() if (info["total_chf"] or 0.0) >= 0]
+    holdings = [(key, info) for key, info in sources.items()
+                if (info["total_chf"] or 0.0) >= 0 and (key != WALLETS or _wallet_lines(repo))]
     assets = [_asset(key, info, repo, today) for key, info in holdings]
     debts = [{"source": key, "label": info["label"], "owed_chf": round(-info["total_chf"], 2)}
              for key, info in sources.items() if (info["total_chf"] or 0.0) < 0]

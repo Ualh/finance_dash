@@ -29,6 +29,7 @@ SOURCE_CLASS: dict[str, str] = {
     "wise": "cash",
     "neon": "cash",
     "ibkr": "stock",
+    "bitcoin_wallets": "crypto",
     "finpension": "pension",
 }
 
@@ -330,6 +331,15 @@ class SQLiteRepository:
             "SELECT * FROM holdings WHERE source = ? AND source_type = ? ORDER BY label", (source, source_type)
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def remove_holdings_except(self, source: str, source_type: str, labels: list[str]) -> None:
+        """Delete the lines of `source` whose label is not in `labels`; the lines kept are left as they are."""
+        with self._connection:
+            self._connection.execute(
+                "DELETE FROM holdings WHERE source = ? AND source_type = ? "
+                "AND label NOT IN (SELECT value FROM json_each(?))",
+                (source, source_type, json.dumps(labels)),
+            )
 
     def get_aggregate_holdings(self, exclude: frozenset[str] = frozenset()) -> dict:
         """Total, buckets and per-source sums of every holding whose source is not in `exclude`."""

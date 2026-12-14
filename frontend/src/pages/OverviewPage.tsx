@@ -8,7 +8,7 @@ import { CurrencyToggle } from "@/components/CurrencyToggle";
 import { DataState } from "@/components/DataState";
 import { ACCOUNT_PAGE, classLabel } from "@/lib/assetClasses";
 import { formatDay, formatMoney, formatMonthLong } from "@/lib/format";
-import { coverage, formatPct, incomeBasis, incomeFigure, spendingFigure, unreadNotice, type Figure } from "@/lib/overview";
+import { coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice, type Figure } from "@/lib/overview";
 import type { NotConnected, OverviewAsset, OverviewResponse } from "@/lib/types";
 
 const MUTED = "text-slate-500 dark:text-slate-400";
@@ -126,6 +126,11 @@ const AssetRow: React.FC<{ asset: OverviewAsset; currency: string; year: number 
           <p className={clsx("text-xs", asset.stale ? "font-medium text-amber-600 dark:text-amber-400" : MUTED)}>
             {classLabel(asset.asset_class)} · {asset.as_of ? formatDay(asset.as_of, year) : "never read"}
           </p>
+          {asset.holdings.map((holding) => (
+            <p key={holding.label} className="text-xs tabular-nums text-slate-700 dark:text-slate-300">
+              {holdingLine(holding)}
+            </p>
+          ))}
         </div>
         <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
           {asset.value_chf === null ? "—" : formatMoney(asset.value_chf, currency)}

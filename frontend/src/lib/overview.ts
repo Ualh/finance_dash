@@ -1,4 +1,4 @@
-import type { AssetIncome, OverviewResponse } from "./types";
+import type { AssetHolding, AssetIncome, OverviewResponse } from "./types";
 
 /** A figure the data backs exactly, backs as a floor ("at least"), or does not back at all. */
 export type Figure = { kind: "exact" | "at_least"; amount: number } | { kind: "unknown"; why: string };
@@ -51,4 +51,11 @@ export function unreadNotice(overview: OverviewResponse): string | null {
   const count = overview.not_connected.length;
   if (count === 0) return null;
   return `${count} ${count === 1 ? "holding is" : "holdings are"} not connected, so these totals are not the whole picture.`;
+}
+
+const AMOUNT = new Intl.NumberFormat("de-CH", { maximumFractionDigits: 8 });
+
+/** "Hardware wallet · 0.01234567 BTC": the wallet and what the chain holds for it, to the satoshi. */
+export function holdingLine(holding: AssetHolding): string {
+  return `${holding.label} · ${AMOUNT.format(holding.amount)} ${holding.currency}`;
 }

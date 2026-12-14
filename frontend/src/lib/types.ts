@@ -235,6 +235,13 @@ export interface AssetIncome {
   note: string | null;
 }
 
+/** One wallet a source reads, with the amount the chain holds for it. */
+export interface AssetHolding {
+  label: string;
+  amount: number;
+  currency: string;
+}
+
 export interface OverviewAsset {
   source: string;
   label: string;
@@ -246,6 +253,8 @@ export interface OverviewAsset {
   /** Null when unknown: `income_note` says why. */
   income: AssetIncome | null;
   income_note: string | null;
+  /** The wallets behind the source, each with its amount; empty for a source that is not itemised. */
+  holdings: AssetHolding[];
 }
 
 /** A holding the app knows of and does not read: never counted, always listed. */

@@ -10,7 +10,7 @@ import requests
 from backend.coins import rebuild_coins
 from backend.database import SQLiteRepository
 from backend.snapshots import record_snapshot
-from backend.sources import binance, ibkr, wise
+from backend.sources import binance, bitcoin_wallets, ibkr, wise
 
 logger = logging.getLogger(__name__)
 
@@ -20,14 +20,17 @@ class AutomaticSource:
     """A source the daily sync can refresh on its own, given credentials in the environment."""
 
     name: str
-    is_configured: Callable[[], bool]
+    is_configured: Callable[[SQLiteRepository], bool]
     sync: Callable[[SQLiteRepository], object]
+    where_to_look: str = "keys in .env, sync log"
 
 
 AUTOMATIC_SOURCES: list[AutomaticSource] = [
-    AutomaticSource("binance", binance.is_configured, lambda repo: binance.sync_binance(repo)),
-    AutomaticSource("wise", wise.is_configured, lambda repo: wise.sync_wise(repo)),
-    AutomaticSource("ibkr", ibkr.is_configured, lambda repo: ibkr.sync_ibkr(repo)),
+    AutomaticSource("binance", lambda repo: binance.is_configured(), lambda repo: binance.sync_binance(repo)),
+    AutomaticSource("wise", lambda repo: wise.is_configured(), lambda repo: wise.sync_wise(repo)),
+    AutomaticSource("ibkr", lambda repo: ibkr.is_configured(), lambda repo: ibkr.sync_ibkr(repo)),
+    AutomaticSource(bitcoin_wallets.SOURCE, bitcoin_wallets.is_configured, bitcoin_wallets.sync_bitcoin_wallets,
+                    where_to_look="sync log"),
 ]
 
 
@@ -64,20 +67,20 @@ def shown_failure_reason(message: str | None) -> str:
     return message if message in SYNC_FAILURE_REASONS else UNEXPECTED_FAILURE
 
 
-def get_syncable_sources() -> list[AutomaticSource]:
+def get_syncable_sources(repo: SQLiteRepository) -> list[AutomaticSource]:
     """Every automatic source whose credentials are set, whether or not it has holdings yet.
 
     Selecting by existing holdings meant a fresh source (no row yet) was never synced,
     so it could never get its first row.
     """
-    return [s for s in AUTOMATIC_SOURCES if s.is_configured()]
+    return [s for s in AUTOMATIC_SOURCES if s.is_configured(repo)]
 
 
 def run_sync_all(repo: SQLiteRepository) -> dict[str, list[str]]:
     ok_sources: list[str] = []
     error_sources: list[str] = []
 
-    for source in get_syncable_sources():
+    for source in get_syncable_sources(repo):
         started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         repo.log_sync_start(source.name, started_at)
         try:
