@@ -11,6 +11,16 @@ export function formatMoney(amount: number, currency = "CHF"): string {
   }).format(amount);
 }
 
+/** Like `formatMoney`, with the centimes when the amount has them: "CHF 461.45", "CHF 600". */
+export function formatMoneyExact(amount: number, currency = "CHF"): string {
+  return new Intl.NumberFormat(LOCALE, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
 /** "+1’500 CHF", "−200 CHF", "±0 CHF": the sign is always shown. */
 export function formatChange(amount: number, currency = "CHF"): string {
   const rounded = Math.round(amount);

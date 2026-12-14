@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { useApiClient } from "@/hooks/useApiClient";
 import { parsePositiveAmount } from "@/lib/amount";
-import { formatMoney } from "@/lib/format";
+import { formatMoneyExact } from "@/lib/format";
 import type { FixedCost } from "@/lib/types";
 
 const INPUT =
@@ -135,7 +135,7 @@ export const FixedCostsEditor: React.FC<{ onChanged: () => void }> = ({ onChange
             <li key={cost.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className="min-w-0 truncate text-slate-700 dark:text-slate-200">{cost.name}</span>
               <span className="flex shrink-0 items-center gap-1">
-                <span className="mr-2 tabular-nums text-slate-800 dark:text-slate-100">{formatMoney(cost.per_month_chf, "CHF")}</span>
+                <span className="mr-2 tabular-nums text-slate-800 dark:text-slate-100">{formatMoneyExact(cost.per_month_chf, "CHF")}</span>
                 <Button size="sm" variant="ghost" onClick={() => setEditing(cost.id)} aria-label={`Change ${cost.name}`}>
                   Change
                 </Button>

@@ -9,7 +9,7 @@ import { DataState } from "@/components/DataState";
 import { FixedCostsEditor } from "@/components/FixedCostsEditor";
 import { Button } from "@/components/ui/Button";
 import { ACCOUNT_PAGE, classLabel } from "@/lib/assetClasses";
-import { formatDay, formatMoney, formatMonthLong } from "@/lib/format";
+import { formatDay, formatMoney, formatMoneyExact, formatMonthLong } from "@/lib/format";
 import { costsFigure, coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice, type Figure } from "@/lib/overview";
 import type { NotConnected, OverviewAsset, OverviewResponse } from "@/lib/types";
 
@@ -60,7 +60,7 @@ const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data
         />
         <Stat
           label={entered ? "Costs / month" : month ? `Spending in ${month}` : "Spending last month"}
-          value={figureText(costs, money)}
+          value={figureText(costs, entered ? (amount) => formatMoneyExact(amount, currency) : money)}
           unknown={costs.kind === "unknown"}
           detail={
             costs.kind === "unknown"
@@ -208,7 +208,7 @@ const Liabilities: React.FC<{ data: OverviewResponse; currency: string; onCostsC
           <div className="flex items-baseline justify-between gap-3">
             <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Monthly costs you entered</p>
             <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-              {costsTotal === null ? "None entered" : formatMoney(costsTotal, currency)}
+              {costsTotal === null ? "None entered" : formatMoneyExact(costsTotal, currency)}
             </p>
           </div>
           <p className={clsx("mt-1 text-xs", MUTED)}>
@@ -223,7 +223,7 @@ const Liabilities: React.FC<{ data: OverviewResponse; currency: string; onCostsC
               {items.map((cost) => (
                 <li key={cost.id} className="flex items-baseline justify-between gap-3 text-sm">
                   <span className="min-w-0 truncate text-slate-600 dark:text-slate-300">{cost.name}</span>
-                  <span className="shrink-0 tabular-nums text-slate-700 dark:text-slate-200">{formatMoney(cost.per_month_chf, currency)}</span>
+                  <span className="shrink-0 tabular-nums text-slate-700 dark:text-slate-200">{formatMoneyExact(cost.per_month_chf, currency)}</span>
                 </li>
               ))}
             </ul>
