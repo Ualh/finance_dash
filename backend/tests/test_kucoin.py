@@ -31,6 +31,7 @@ from backend.history import reconstruct
 from backend.overview import build_overview
 from backend.snapshots import monthly_history
 from backend.sources import kucoin
+from backend.sources.ipv4 import IPv4Adapter
 from backend.sync import engine
 
 FAKE_KEY, FAKE_SECRET, FAKE_PASSPHRASE = "kc_fake_key", "fake-secret", "fake-passphrase"
@@ -284,7 +285,7 @@ class TestIPv4:
 
     def test_the_session_never_connects_over_ipv6_even_when_the_resolver_lists_it_first(self):
         session = requests.Session()
-        session.mount("http://", kucoin.IPv4Adapter())
+        session.mount("http://", IPv4Adapter())
 
         families = self.served_over(session, [(socket.AF_INET6, lambda port: ("::1", port, 0, 0)),
                                               (socket.AF_INET, lambda port: ("127.0.0.1", port))])
@@ -292,10 +293,10 @@ class TestIPv4:
         assert families == [socket.AF_INET]
 
     def test_the_kucoin_session_uses_that_adapter_for_https(self):
-        assert isinstance(kucoin._SESSION.get_adapter("https://api.kucoin.com/api/v1/accounts"), kucoin.IPv4Adapter)
+        assert isinstance(kucoin._SESSION.get_adapter("https://api.kucoin.com/api/v1/accounts"), IPv4Adapter)
 
     def test_other_sessions_are_left_as_they_were(self):
-        assert not isinstance(requests.Session().get_adapter("https://api.bitget.com/"), kucoin.IPv4Adapter)
+        assert not isinstance(requests.Session().get_adapter("https://api.bitget.com/"), IPv4Adapter)
 
 
 class TestSync:

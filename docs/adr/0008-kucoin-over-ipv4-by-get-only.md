@@ -19,7 +19,7 @@ does not name is still counted: an account type it does not know shows under the
 
 The key is bound to the machine's IPv4 address, but the machine reaches KuCoin over IPv6 by default, with an
 address that changes daily, and KuCoin refuses the key from it. KuCoin's requests go through their own
-session (`IPv4Adapter`), whose sockets are bound to `0.0.0.0` so that urllib3 skips every IPv6 address of the
+session (`IPv4Adapter`, in `backend.sources.ipv4`), whose sockets are bound to `0.0.0.0` so that urllib3 skips every IPv6 address of the
 host. No other source's requests are touched, and a process-wide switch of the resolver is avoided for that
 reason.
 

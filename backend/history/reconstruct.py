@@ -33,6 +33,8 @@ How each account is rebuilt:
   balances to rebuild one from.
 - KuCoin: not rebuilt. KuCoin serves its ledger one day per request and gives no balance history, so before
   the app first recorded it the balance is a gap, said as such.
+- OKX: not rebuilt. OKX's ledger lists movements, not balances, and only for a limited time, so before the app
+  first recorded it the balance is a gap, said as such.
 - Bitcoin wallets: the sum of the confirmed movements the chain recorded for them up to each month-end
   (`backend.history.bitcoin`), from the month their first coins arrived, valued at Binance's monthly
   BTCUSDT close and the ECB's USD rate like the Binance coins.
@@ -64,7 +66,7 @@ from backend.sources import binance as binance_api
 logger = logging.getLogger(__name__)
 
 ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto", "bitget": "crypto", "bybit": "crypto",
-               "kucoin": "crypto", "ibkr": "stock", bitcoin_history.SOURCE: "crypto"}
+               "kucoin": "crypto", "okx": "crypto", "ibkr": "stock", bitcoin_history.SOURCE: "crypto"}
 # Quantities this small are rounding left over by the provider, not something held.
 DUST = 1e-9
 # A balance this far below zero cannot have happened: the activity is incomplete.
@@ -96,6 +98,8 @@ BYBIT_GAP = ("Bybit offers no past balances, so its balance before the app first
              "it is unknown.")
 KUCOIN_GAP = ("KuCoin's API gives no balance history, only a ledger served one day per request, so its balance "
               "before the app first read it is unknown.")
+OKX_GAP = ("OKX's API gives no past balances, only a ledger of movements kept for a limited time, so its balance "
+           "before the app first read it is unknown.")
 BINANCE_GAP = ("The stored Binance activity cannot account for the balance here: some activity is missing "
                "(Binance no longer serves its oldest rewards, nor trades on delisted pairs).")
 
@@ -626,6 +630,10 @@ def kucoin_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
     return unrebuildable_reconstruction("kucoin", KUCOIN_GAP, read, horizon)
 
 
+def okx_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
+    return unrebuildable_reconstruction("okx", OKX_GAP, read, horizon)
+
+
 # --- Bitcoin wallets ------------------------------------------------------------------------
 
 def bitcoin_wallets_reconstruction(movements: list[bitcoin_history.Movement], prices: PriceBook,
@@ -751,6 +759,7 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
         bitget_reconstruction("bitget" in repo.list_sources(), horizons["bitget"]),
         bybit_reconstruction("bybit" in repo.list_sources(), horizons["bybit"]),
         kucoin_reconstruction("kucoin" in repo.list_sources(), horizons["kucoin"]),
+        okx_reconstruction("okx" in repo.list_sources(), horizons["okx"]),
         wise_reconstruction(repo.list_history_records("wise", "activities"), prices, horizons["wise"]),
         ibkr_reconstruction(ibkr_history.nav_days(ibkr_history.stored(repo, "nav")), prices, horizons["ibkr"]),
         bitcoin_wallets_reconstruction(bitcoin_history.stored_movements(repo), prices, horizons[bitcoin_history.SOURCE]),
@@ -792,6 +801,11 @@ def rebuild_bybit(repo: SQLiteRepository, today: Optional[date] = None) -> str:
 def rebuild_kucoin(repo: SQLiteRepository, today: Optional[date] = None) -> str:
     """Replace only KuCoin's note that its past is unknown. The sync runs it."""
     return _rebuild_unrebuildable(repo, "kucoin", KUCOIN_GAP, today)
+
+
+def rebuild_okx(repo: SQLiteRepository, today: Optional[date] = None) -> str:
+    """Replace only OKX's note that its past is unknown. The sync runs it."""
+    return _rebuild_unrebuildable(repo, "okx", OKX_GAP, today)
 
 
 def rebuild_bitcoin_wallets(repo: SQLiteRepository, prices: Optional[PriceBook] = None,

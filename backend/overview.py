@@ -43,6 +43,7 @@ UNKNOWN_INCOME = {
     "bitget": "Bitget's income cannot be worked out from what is stored.",
     "bybit": "Bybit's income cannot be worked out from what is stored.",
     "kucoin": "KuCoin's income cannot be worked out from what is stored.",
+    "okx": "OKX's income cannot be worked out from what is stored.",
     "ibkr": "IBKR's income cannot be worked out from what is stored.",
     WALLETS: "Bitcoin in a wallet pays no income the app reads.",
 }
