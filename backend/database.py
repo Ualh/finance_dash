@@ -230,6 +230,13 @@ class SQLiteRepository:
                 note TEXT,
                 created_at TEXT NOT NULL
             );
+
+            -- What the owner types in as a monthly fixed cost (backend.fixed_costs).
+            CREATE TABLE IF NOT EXISTS fixed_costs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                per_month_chf REAL NOT NULL
+            );
         """)
         self._migrate_holdings_native_columns(cursor)
         self._migrate_neon_transaction_columns(cursor)
@@ -774,6 +781,34 @@ class SQLiteRepository:
         cursor = self._connection.execute("DELETE FROM cash_withdrawals WHERE id = ?", (withdrawal_id,))
         self._connection.commit()
         return cursor.rowcount > 0
+
+    def list_fixed_costs(self) -> list[dict]:
+        return [dict(r) for r in self._connection.execute("SELECT * FROM fixed_costs ORDER BY id")]
+
+    def add_fixed_cost(self, name: str, per_month_chf: float) -> dict:
+        cursor = self._connection.execute(
+            "INSERT INTO fixed_costs (name, per_month_chf) VALUES (?, ?)", (name, per_month_chf))
+        self._connection.commit()
+        return {"id": cursor.lastrowid, "name": name, "per_month_chf": per_month_chf}
+
+    def update_fixed_cost(self, cost_id: int, name: str, per_month_chf: float) -> Optional[dict]:
+        cursor = self._connection.execute(
+            "UPDATE fixed_costs SET name = ?, per_month_chf = ? WHERE id = ?", (name, per_month_chf, cost_id))
+        self._connection.commit()
+        return {"id": cost_id, "name": name, "per_month_chf": per_month_chf} if cursor.rowcount else None
+
+    def delete_fixed_cost(self, cost_id: int) -> bool:
+        cursor = self._connection.execute("DELETE FROM fixed_costs WHERE id = ?", (cost_id,))
+        self._connection.commit()
+        return cursor.rowcount > 0
+
+    def seed_fixed_costs(self, costs: list[tuple[str, float]]) -> bool:
+        """Store `costs` when no fixed cost is stored; false (nothing changed) when there already is one."""
+        if self.list_fixed_costs():
+            return False
+        self._connection.executemany("INSERT INTO fixed_costs (name, per_month_chf) VALUES (?, ?)", costs)
+        self._connection.commit()
+        return True
 
     def get_cached_fx_rate(self, base: str, quote: str, valuation_date: str) -> Optional[float]:
         row = self._connection.execute(

@@ -6,9 +6,11 @@ import { useApiClient } from "@/hooks/useApiClient";
 import { useDisplayCurrency } from "@/context/DisplayCurrencyContext";
 import { CurrencyToggle } from "@/components/CurrencyToggle";
 import { DataState } from "@/components/DataState";
+import { FixedCostsEditor } from "@/components/FixedCostsEditor";
+import { Button } from "@/components/ui/Button";
 import { ACCOUNT_PAGE, classLabel } from "@/lib/assetClasses";
-import { formatDay, formatMoney, formatMonthLong } from "@/lib/format";
-import { coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice, type Figure } from "@/lib/overview";
+import { formatDay, formatMoney, formatMoneyExact, formatMonthLong } from "@/lib/format";
+import { costsFigure, coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice, type Figure } from "@/lib/overview";
 import type { NotConnected, OverviewAsset, OverviewResponse } from "@/lib/types";
 
 const MUTED = "text-slate-500 dark:text-slate-400";
@@ -37,17 +39,18 @@ const Stat: React.FC<{ label: string; value: string; unknown: boolean; detail?: 
   </div>
 );
 
-/** Passive income a month against spending a month, and how far the first is from covering the second. */
+/** Passive income a month against the monthly costs, and how far the first is from covering the second. */
 const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data, currency }) => {
   const money = (amount: number) => formatMoney(amount, currency);
   const income = incomeFigure(data);
-  const spending = spendingFigure(data);
+  const costs = costsFigure(data);
   const cover = coverage(data);
+  const entered = data.liabilities.recurring_costs.per_month_chf !== null;
   const month = data.spending.month ? monthName(data.spending.month) : null;
   const known = cover.figure.kind !== "unknown";
   const floor = cover.figure.kind === "at_least";
   return (
-    <section aria-label="Passive income against spending" className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+    <section aria-label="Passive income against costs" className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
       <div className="grid grid-cols-2 gap-4">
         <Stat
           label="Passive income / month"
@@ -56,16 +59,22 @@ const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data
           detail={income.kind === "unknown" ? income.why : "Average of the last 12 months, from what is read."}
         />
         <Stat
-          label={month ? `Spending in ${month}` : "Spending last month"}
-          value={figureText(spending, money)}
-          unknown={spending.kind === "unknown"}
-          detail={spending.kind === "unknown" ? spending.why : "Stored bank lines and cash only: it can fall short."}
+          label={entered ? "Costs / month" : month ? `Spending in ${month}` : "Spending last month"}
+          value={figureText(costs, entered ? (amount) => formatMoneyExact(amount, currency) : money)}
+          unknown={costs.kind === "unknown"}
+          detail={
+            costs.kind === "unknown"
+              ? costs.why
+              : entered
+                ? "Costs you entered, not measured spending."
+                : "Stored bank lines and cash only: it can fall short."
+          }
         />
       </div>
       <div className="mt-5">
         <div
           role="progressbar"
-          aria-label="Share of spending covered by passive income"
+          aria-label="Share of costs covered by passive income"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={known ? Math.round(cover.bar) : undefined}
@@ -75,14 +84,14 @@ const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data
           <div className="h-full rounded-full bg-emerald-500" style={{ width: `${cover.bar}%` }} />
         </div>
         {cover.figure.kind === "unknown" ? (
-          <p className={clsx("mt-2 text-sm", MUTED)}>How far passive income covers spending is not known. {cover.figure.why}</p>
+          <p className={clsx("mt-2 text-sm", MUTED)}>How far passive income covers your costs is not known. {cover.figure.why}</p>
         ) : (
           <p className="mt-2 text-sm text-slate-700 dark:text-slate-200">
             <span className="font-semibold">
               {floor && "At least "}
               {formatPct(cover.figure.amount)}
             </span>{" "}
-            of spending is covered by passive income.{" "}
+            of {entered ? "your costs are" : "spending is"} covered by passive income.{" "}
             {cover.covered ? (
               <span className="font-medium text-emerald-600 dark:text-emerald-400">Passive income pays for it.</span>
             ) : (
@@ -165,7 +174,7 @@ const NotConnectedRow: React.FC<{ row: NotConnected }> = ({ row }) => (
 );
 
 const Assets: React.FC<{ data: OverviewResponse; currency: string; year: number }> = ({ data, currency, year }) => (
-  <section aria-label="Assets">
+  <section aria-label="Assets" className="min-w-0">
     <ColumnTitle title="Assets" total={formatMoney(data.assets_chf, currency)} />
     {data.assets.length === 0 && <p className={clsx("py-3 text-sm", MUTED)}>No holding is read yet.</p>}
     <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -186,13 +195,41 @@ const Assets: React.FC<{ data: OverviewResponse; currency: string; year: number 
   </section>
 );
 
-const Liabilities: React.FC<{ data: OverviewResponse; currency: string }> = ({ data, currency }) => {
+const Liabilities: React.FC<{ data: OverviewResponse; currency: string; onCostsChanged: () => void }> = ({ data, currency, onCostsChanged }) => {
   const spending = spendingFigure(data);
-  const label = data.spending.month ? `Spending in ${monthName(data.spending.month)}` : "Spending last month";
+  const label = data.spending.month ? `Measured spending in ${monthName(data.spending.month)}` : "Measured spending last month";
+  const { items, per_month_chf: costsTotal } = data.liabilities.recurring_costs;
+  const [editing, setEditing] = useState(false);
   return (
-    <section aria-label="Liabilities">
+    <section aria-label="Liabilities" className="min-w-0">
       <ColumnTitle title="Liabilities" total={data.debts_chf > 0 ? formatMoney(data.debts_chf, currency) : undefined} />
       <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
+        <li className="py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Monthly costs you entered</p>
+            <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+              {costsTotal === null ? "None entered" : formatMoneyExact(costsTotal, currency)}
+            </p>
+          </div>
+          <p className={clsx("mt-1 text-xs", MUTED)}>
+            Typed in by you, not measured from the bank.
+            {" "}
+            <Button size="sm" variant="ghost" className="ml-1" onClick={() => setEditing((on) => !on)} aria-expanded={editing}>
+              {editing ? "Close" : "Edit costs"}
+            </Button>
+          </p>
+          {items.length > 0 && (
+            <ul aria-label="Costs you entered" className="mt-2 space-y-1">
+              {items.map((cost) => (
+                <li key={cost.id} className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate text-slate-600 dark:text-slate-300">{cost.name}</span>
+                  <span className="shrink-0 tabular-nums text-slate-700 dark:text-slate-200">{formatMoneyExact(cost.per_month_chf, currency)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {editing && <FixedCostsEditor onChanged={onCostsChanged} />}
+        </li>
         <li className="py-3">
           <div className="flex items-baseline justify-between gap-3">
             <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{label}</p>
@@ -217,13 +254,6 @@ const Liabilities: React.FC<{ data: OverviewResponse; currency: string }> = ({ d
             <p className={clsx("mt-1 text-xs", MUTED)}>Owed. What it costs each month is not known.</p>
           </li>
         ))}
-        <li className="py-3">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Recurring costs</p>
-            <p className="shrink-0 text-sm font-semibold text-slate-400 dark:text-slate-500">Not known yet</p>
-          </div>
-          <p className={clsx("mt-1 text-xs", MUTED)}>{data.liabilities.recurring_costs}</p>
-        </li>
       </ul>
     </section>
   );
@@ -268,7 +298,7 @@ const OverviewPage: React.FC = () => {
             <Headline data={data} currency={cur} />
             <div className="grid gap-8 md:grid-cols-2 md:gap-10">
               <Assets data={data} currency={cur} year={new Date().getFullYear()} />
-              <Liabilities data={data} currency={cur} />
+              <Liabilities data={data} currency={cur} onCostsChanged={load} />
             </div>
             <footer className={clsx("space-y-1 border-t border-slate-200 pt-4 text-sm dark:border-slate-800", MUTED)}>
               <p>

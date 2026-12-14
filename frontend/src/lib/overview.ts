@@ -15,6 +15,12 @@ export function spendingFigure(overview: OverviewResponse): Figure {
   return { kind: "exact", amount: per_month_chf };
 }
 
+/** What passive income is set against: the costs the owner entered, else last month's measured spending. */
+export function costsFigure(overview: OverviewResponse): Figure {
+  const entered = overview.liabilities.recurring_costs.per_month_chf;
+  return entered === null ? spendingFigure(overview) : { kind: "exact", amount: entered };
+}
+
 export interface Coverage {
   figure: Figure;
   /** The bar's fill, 0 to 100. */
@@ -28,7 +34,7 @@ export interface Coverage {
 /** How far passive income is from covering spending; unknown when either side is. */
 export function coverage(overview: OverviewResponse): Coverage {
   const income = incomeFigure(overview);
-  const spending = spendingFigure(overview);
+  const spending = costsFigure(overview);
   const { pct, gap_chf } = overview.coverage;
   if (income.kind === "unknown") return { figure: income, bar: 0, covered: false, gap_chf: null };
   if (spending.kind === "unknown") return { figure: spending, bar: 0, covered: false, gap_chf: null };
