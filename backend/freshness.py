@@ -14,7 +14,7 @@ from backend.sync.engine import AUTOMATIC_SOURCES
 
 STALE_AFTER_DAYS = 35
 
-LABELS = {"binance": "Binance", "wise": "Wise", "ibkr": "IBKR"}
+LABELS = {"binance": "Binance", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets"}
 # Quiet, permanent facts about a source, shown under its name on the dashboard.
 NOTES = {
     "wise": "Balances only: Wise statements need SCA signing, so they are not available through the API.",
@@ -54,10 +54,10 @@ def source_freshness(repo: SQLiteRepository, today: Optional[date] = None) -> li
     entries = []
     automatic = {s.name: s for s in AUTOMATIC_SOURCES}
     for name, src in automatic.items():
-        if not src.is_configured() and name not in by_source:
+        if not src.is_configured(repo) and name not in by_source:
             continue
         as_of = repo.get_last_successful_sync(name) or last_updated(name)
-        action = (f"Check the {LABELS[name]} sync (keys in .env, sync log)" if src.is_configured()
+        action = (f"Check the {LABELS[name]} sync ({src.where_to_look})" if src.is_configured(repo)
                   else f"Add the {LABELS[name]} API keys to .env")
         entries.append(_entry(name, LABELS[name], "automatic", as_of, today, action))
 

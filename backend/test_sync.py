@@ -83,9 +83,9 @@ class TestSyncAll:
             raise RuntimeError("API unreachable")
 
         monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [
-            engine.AutomaticSource("alpha", lambda: True, broken),
-            engine.AutomaticSource("beta", lambda: True, lambda repo: None),
-            engine.AutomaticSource("gamma", lambda: False, broken),
+            engine.AutomaticSource("alpha", lambda repo: True, broken),
+            engine.AutomaticSource("beta", lambda repo: True, lambda repo: None),
+            engine.AutomaticSource("gamma", lambda repo: False, broken),
         ])
         repo = app.state.repository
 
@@ -109,8 +109,8 @@ class TestSyncAll:
             raise requests.ConnectionError("Failed to resolve 'api.example.com'")
 
         monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [
-            engine.AutomaticSource("alpha", lambda: True, offline),
-            engine.AutomaticSource("beta", lambda: True, offline),
+            engine.AutomaticSource("alpha", lambda repo: True, offline),
+            engine.AutomaticSource("beta", lambda repo: True, offline),
         ])
 
         resp = client.post("/sync/all")
@@ -133,7 +133,7 @@ class TestSyncAll:
         def broken(repo):
             raise failure
 
-        monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [engine.AutomaticSource("alpha", lambda: True, broken)])
+        monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [engine.AutomaticSource("alpha", lambda repo: True, broken)])
         repo = app.state.repository
 
         client.post("/sync/all")

@@ -55,11 +55,13 @@ a bank feeds.
 | **Binance** | Automatic | Read-only API key. Every wallet (Spot, Funding, Earn, …) is valued through `GET /sapi/v1/asset/wallet/balance`, one line per wallet. |
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
 | **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value, each stock, and its whole history since the account opened (see the Stocks page). |
+| **Bitcoin wallets** | Automatic | No key. The Bitcoin addresses of each open wallet place (below), read from the public mempool.space API: what the chain confirmed they received less what they spent, valued in CHF at Binance's public BTC price. One line per wallet, with the BTC amount. |
 | **Cash withdrawals** | Manual | Amount, date and an optional note on the Update page. |
 | **Other holdings** | Manual | Any account in any currency (converted to CHF) from the Update page. |
 
 Automatic sources are synced only when their credentials are in `.env`,
-including the very first time (no existing row is needed).
+including the very first time (no existing row is needed). The Bitcoin wallets need no credentials:
+they are synced when an open wallet place has a Bitcoin address.
 
 ### Hidden sources (Neon, Finpension)
 
@@ -192,8 +194,13 @@ Each place has a `key`, a `kind` (`wallet` or `exchange`), a `name`, an `access`
 for a wallet that can no longer be opened), a `holding` and optional `note`, `addresses`
 (`chain`, `address`) and `credits` (a `transfer` sent to the place, its `coin`, `amount`, and whether
 the place `credited` it). `holding` is `held_unmeasured` for money known to be there with no
-reader to measure it (never counted as zero) and `empty` for a confirmed zero. Places are not
-part of net worth until a reader measures them.
+reader to measure it (never counted as zero) and `empty` for a confirmed zero. A place is part of net
+worth only once a reader measures it. The one reader so far is the Bitcoin wallets' (every daily
+sync): for each open `wallet` it asks mempool.space for the confirmed balance of each address whose
+`chain` is `bitcoin`, so that service sees those addresses; they are never written to the app log.
+The wallet then shows among the assets, with its BTC amount, and leaves "not connected". If the
+explorer cannot be reached, the last reading stays with its date, the sync is reported as failed and
+tried again; a wallet never read stays "not connected". Unconfirmed transactions are not counted.
 
 ### Stocks page
 
