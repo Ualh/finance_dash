@@ -136,6 +136,12 @@ same as an *Asset class*.
 A shown source whose total is negative. What it costs each month is not known.
 _Avoid_: loan (that is an asset class).
 
+**Fixed cost**:
+A monthly cost the owner typed in (a name and CHF per month), edited on the Overview. Their total is
+what passive income is set against, and it is entered, not measured: the page says so. While none is
+stored, the Overview falls back to last month's *Spending*.
+_Avoid_: recurring cost (the Overview column that lists them), expense, budget.
+
 ### Freshness & spending
 
 **Stale**:

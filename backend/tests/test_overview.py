@@ -267,7 +267,40 @@ class TestOverview:
         assert [a["label"] for a in overview["assets"]] == ["Wise"]
         assert overview["liabilities"]["debts"] == [{"source": "loan", "label": "Car loan", "owed_chf": 7000.0}]
         assert (overview["assets_chf"], overview["debts_chf"], overview["total_chf"]) == (500.0, 7000.0, -6500.0)
-        assert "list of fixed monthly costs" in overview["liabilities"]["recurring_costs"]
+        assert overview["liabilities"]["recurring_costs"] == {"items": [], "per_month_chf": None}
+
+    def test_entered_costs_are_listed_and_totalled_as_recurring_costs(self, repo):
+        repo.add_fixed_cost("Phone", 50.0)
+        repo.add_fixed_cost("Groceries", 600.0)
+
+        costs = build_overview(repo, {}, 0.0, TODAY)["liabilities"]["recurring_costs"]
+
+        assert costs["items"] == [{"id": 1, "name": "Phone", "per_month_chf": 50.0},
+                                  {"id": 2, "name": "Groceries", "per_month_chf": 600.0}]
+        assert costs["per_month_chf"] == 650.0
+
+    def test_passive_income_is_set_against_the_entered_costs_not_the_measured_spending(self, repo):
+        reward(repo, "0", "2026-10-02", "SOL", "0")
+        reward(repo, "1", "2026-11-10", "SOL", "2")
+        month_end_of(repo, "SOL", "2026-11", 10, 1000.0)
+        wise_line(repo, "a", "2026-11-12", -800.0)
+        repo.add_fixed_cost("Rent", 1000.0)
+
+        overview = build_overview(repo, {"binance": source("Binance", 4000.0, "crypto", kind="automatic")}, 4000.0, TODAY)
+
+        assert overview["spending"] == {"per_month_chf": 800.0, "month": "2026-11"}
+        assert overview["coverage"] == {"pct": 20.0, "gap_chf": 800.0}
+
+    def test_entered_costs_give_a_coverage_even_when_no_bank_feeds_last_month(self, repo):
+        reward(repo, "0", "2026-10-02", "SOL", "0")
+        reward(repo, "1", "2026-11-10", "SOL", "2")
+        month_end_of(repo, "SOL", "2026-11", 10, 1000.0)
+        repo.add_fixed_cost("Rent", 1000.0)
+
+        overview = build_overview(repo, {"binance": source("Binance", 4000.0, "crypto", kind="automatic")}, 4000.0, TODAY)
+
+        assert overview["spending"]["per_month_chf"] is None
+        assert overview["coverage"] == {"pct": 20.0, "gap_chf": 800.0}
 
     def test_wallets_and_exchanges_known_to_hold_something_are_listed_as_not_read(self, repo):
         repo.replace_crypto_places([
@@ -309,3 +342,54 @@ class TestOverviewEndpoint:
         assert (data["assets_chf"], data["debts_chf"]) == (2000.0, 800.0)
         assert data["assets"][0]["value_chf"] == 2000.0
         assert data["passive_income"]["complete"] is False
+
+    def test_entered_costs_follow_the_chosen_currency(self, client):
+        client.post("/fixed-costs", json={"name": "Phone", "per_month_chf": 50})
+        app.state.repository.put_fx_rate("CHF", "USD", "2026-12-14", 2.0)
+
+        with freeze_time("2026-12-14 09:00:00"):
+            costs = client.get("/overview", params={"currency": "usd"}).json()["liabilities"]["recurring_costs"]
+
+        assert (costs["items"][0]["per_month_chf"], costs["per_month_chf"]) == (100.0, 100.0)
+
+
+class TestFixedCostsEndpoint:
+
+    @pytest.fixture
+    def client(self, monkeypatch):
+        with TemporaryDirectory() as tmp:
+            monkeypatch.setattr("backend.api.load_config",
+                                lambda: AppConfig(project_root=Path(tmp), database_file=Path(tmp) / "test.db"))
+            with TestClient(app) as c:
+                yield c
+
+    def test_a_cost_can_be_added_changed_and_deleted(self, client):
+        added = client.post("/fixed-costs", json={"name": "  Phone ", "per_month_chf": 49.999}).json()["fixed_cost"]
+        assert added == {"id": added["id"], "name": "Phone", "per_month_chf": 50.0}
+
+        changed = client.put(f"/fixed-costs/{added['id']}", json={"name": "Mobile plan", "per_month_chf": 45}).json()
+        assert changed["fixed_cost"] == {"id": added["id"], "name": "Mobile plan", "per_month_chf": 45.0}
+        assert client.get("/fixed-costs").json()["fixed_costs"] == [changed["fixed_cost"]]
+
+        assert client.delete(f"/fixed-costs/{added['id']}").json() == {"deleted": added["id"]}
+        assert client.get("/fixed-costs").json()["fixed_costs"] == []
+
+    @pytest.mark.parametrize("body", [
+        {"name": "", "per_month_chf": 50},
+        {"name": "   ", "per_month_chf": 50},
+        {"name": "Phone", "per_month_chf": 0},
+        {"name": "Phone", "per_month_chf": -5},
+    ])
+    def test_a_cost_without_a_name_or_a_positive_amount_is_refused(self, client, body):
+        assert client.post("/fixed-costs", json=body).status_code == 400
+        assert client.get("/fixed-costs").json()["fixed_costs"] == []
+
+    def test_a_refused_change_leaves_the_cost_as_it_was(self, client):
+        cost = client.post("/fixed-costs", json={"name": "Phone", "per_month_chf": 50}).json()["fixed_cost"]
+
+        assert client.put(f"/fixed-costs/{cost['id']}", json={"name": "Phone", "per_month_chf": 0}).status_code == 400
+        assert client.get("/fixed-costs").json()["fixed_costs"] == [cost]
+
+    def test_changing_or_deleting_a_cost_that_is_not_there_is_a_404(self, client):
+        assert client.put("/fixed-costs/9", json={"name": "Phone", "per_month_chf": 50}).status_code == 404
+        assert client.delete("/fixed-costs/9").status_code == 404

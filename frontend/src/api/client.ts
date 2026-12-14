@@ -1,4 +1,4 @@
-import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, HoldingUpdateResponse, HoldingsListResponse, OverviewResponse, PnlResponse, SettingResponse, StocksResponse, SyncAllResponse } from "@/lib/types";
+import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, FixedCost, FixedCostInput, HoldingUpdateResponse, HoldingsListResponse, OverviewResponse, PnlResponse, SettingResponse, StocksResponse, SyncAllResponse } from "@/lib/types";
 
 function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -128,6 +128,34 @@ export class ApiClient {
 
   async deleteCashWithdrawal(id: number): Promise<{ deleted: number }> {
     const response = await fetch(this.url(`cash-withdrawals/${id}`), { method: "DELETE" });
+    return handleResponse<{ deleted: number }>(response);
+  }
+
+  async listFixedCosts(): Promise<{ fixed_costs: FixedCost[] }> {
+    const response = await fetch(this.url("fixed-costs"));
+    return handleResponse<{ fixed_costs: FixedCost[] }>(response);
+  }
+
+  async addFixedCost(input: FixedCostInput): Promise<{ fixed_cost: FixedCost }> {
+    const response = await fetch(this.url("fixed-costs"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    return handleResponse<{ fixed_cost: FixedCost }>(response);
+  }
+
+  async updateFixedCost(id: number, input: FixedCostInput): Promise<{ fixed_cost: FixedCost }> {
+    const response = await fetch(this.url(`fixed-costs/${id}`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    return handleResponse<{ fixed_cost: FixedCost }>(response);
+  }
+
+  async deleteFixedCost(id: number): Promise<{ deleted: number }> {
+    const response = await fetch(this.url(`fixed-costs/${id}`), { method: "DELETE" });
     return handleResponse<{ deleted: number }>(response);
   }
 }

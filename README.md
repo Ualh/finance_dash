@@ -22,6 +22,8 @@ through a clean React dashboard.
 │                    │     │  POST /cash-withdrawals      │
 │                    │     │  GET  /cash-withdrawals      │
 │                    │     │  DEL  /cash-withdrawals/:id  │
+│                    │     │  GET/POST /fixed-costs       │
+│                    │     │  PUT/DEL  /fixed-costs/:id   │
 │                    │     │  GET  /settings/:key         │
 │                    │     │  PUT  /settings/:key         │
 └────────────────────┘     │  GET  /health                │
@@ -202,6 +204,20 @@ The wallet then shows among the assets, with its BTC amount, and leaves "not con
 explorer cannot be reached, the last reading stays with its date, the sync is reported as failed and
 tried again; a wallet never read stays "not connected". Unconfirmed transactions are not counted.
 
+### Monthly fixed costs
+
+The costs on the Overview page are stored in the database and edited on the page, so a new cost
+needs no code change. The first list comes from a JSON file the owner keeps outside the repository
+(what a person pays each month is theirs, and the repository is public). Load it once on the
+machine that holds the database:
+
+```bash
+.venv/bin/python -m backend.fixed_costs costs.json   # [{"name": "Phone", "per_month_chf": 50}, ...]
+```
+
+It stores the file only while no cost is stored, so running it again never undoes an edit, and
+nothing is stored if any cost is invalid (a name is needed, and an amount above zero).
+
 ### Stocks page
 
 `/stocks` (tap IBKR on the dashboard, or *Stocks* in the stock view) shows the IBKR account the
@@ -219,16 +235,18 @@ is unknown and the account has no line.
 ### Overview page (the main view)
 
 `/` opens on the money laid out the Rich Dad Poor Dad way: an asset puts money in your pocket, a
-liability takes it out. The headline sets **passive income per month** against **spending last
-month** and shows how much of the spending the income covers. Below, two columns:
+liability takes it out. The headline sets **passive income per month** against the **monthly costs
+you entered** and shows how much of them the income covers, and the monthly gap (while no cost is
+entered, it falls back to **spending last month**, as measured). Below, two columns:
 
 - **Assets**: every shown source with its value and what it paid, as a monthly average over the
   last twelve full months it was read: Binance Earn and staking rewards (valued at their month's
   close), Wise interest (only months with a stored statement line), IBKR dividends and interest
   less withholding tax. A holding typed in by hand has no known income.
-- **Liabilities**: last month's spending (bank lines and cash, not split into recurring and
-  one-off), each debt (a negative holding), and recurring costs, which are "not known yet": the
-  app has no list of fixed costs.
+- **Liabilities**: the monthly costs you entered (each line and their total: *Edit costs* adds,
+  changes and deletes a line, always in CHF), last month's measured spending (bank lines and
+  cash, not split into recurring and one-off), and each debt (a negative holding). Entered costs
+  are what you typed, not spending the app measured, and the page says so.
 
 A figure the data cannot back is shown as *Unknown*, never zero. While any asset's income is unknown
 or a holding is not connected, passive income reads "At least …" and the coverage "At least …%".

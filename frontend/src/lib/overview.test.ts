@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice } from "./overview.ts";
+import { costsFigure, coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice } from "./overview.ts";
 import type { OverviewResponse } from "./types.ts";
 
 function overview(patch: Partial<OverviewResponse> = {}): OverviewResponse {
@@ -12,7 +12,7 @@ function overview(patch: Partial<OverviewResponse> = {}): OverviewResponse {
     debts_chf: 0,
     assets: [],
     not_connected: [],
-    liabilities: { debts: [], recurring_costs: "Not known yet." },
+    liabilities: { debts: [], recurring_costs: { items: [], per_month_chf: null } },
     passive_income: { per_month_chf: null, complete: false, left_out: [] },
     spending: { per_month_chf: null, month: null },
     coverage: { pct: null, gap_chf: null },
@@ -95,4 +95,36 @@ test("holdings not connected are said once, in the right number", () => {
 test("a wallet's line names it and gives its amount to the satoshi", () => {
   assert.equal(holdingLine({ label: "Hardware wallet", amount: 0.01234567, currency: "BTC" }), "Hardware wallet · 0.01234567 BTC");
   assert.equal(holdingLine({ label: "Hardware wallet", amount: 2, currency: "BTC" }), "Hardware wallet · 2 BTC");
+});
+
+const enteredCosts = (total: number) => ({
+  debts: [],
+  recurring_costs: { items: [{ id: 1, name: "Rent", per_month_chf: total }], per_month_chf: total },
+});
+
+test("costs the owner entered stand in for spending, even when no bank feeds last month", () => {
+  assert.deepEqual(costsFigure(overview({ liabilities: enteredCosts(1250) })), { kind: "exact", amount: 1250 });
+});
+
+test("without entered costs the costs are last month's measured spending", () => {
+  assert.equal(costsFigure(overview()).kind, "unknown");
+  assert.deepEqual(costsFigure(overview({ spending: { per_month_chf: 800, month: "2026-11" } })), { kind: "exact", amount: 800 });
+});
+
+test("entered costs beat measured spending", () => {
+  const both = overview({ liabilities: enteredCosts(1250), spending: { per_month_chf: 800, month: "2026-11" } });
+  assert.deepEqual(costsFigure(both), { kind: "exact", amount: 1250 });
+});
+
+test("coverage against entered costs shows the share and the monthly gap", () => {
+  const result = coverage(
+    overview({
+      liabilities: enteredCosts(1000),
+      passive_income: { per_month_chf: 200, complete: true, left_out: [] },
+      coverage: { pct: 20, gap_chf: 800 },
+    })
+  );
+  assert.deepEqual(result.figure, { kind: "exact", amount: 20 });
+  assert.equal(result.gap_chf, 800);
+  assert.equal(result.covered, false);
 });

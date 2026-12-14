@@ -19,6 +19,7 @@ from .config import load_config
 from .csv_source.neon import archive_csv, parse_neon_csv
 from .database import HIDDEN_SOURCES, LIQUIDITY_BUCKET, SQLiteRepository
 from .freshness import LABELS, NOTES, STALE_AFTER_DAYS, source_freshness
+from .fixed_costs import validate_cost
 from .fx import convert as fx_convert
 from .fx import convert_to_chf
 from .history.reconstruct import MarketPrices
@@ -87,6 +88,11 @@ class CashWithdrawalInput(BaseModel):
     amount_chf: float
     date: date_type
     note: str | None = None
+
+
+class FixedCostInput(BaseModel):
+    name: str
+    per_month_chf: float
 
 
 def _today() -> date_type:
@@ -310,6 +316,39 @@ def delete_cash_withdrawal(withdrawal_id: int, repo: Annotated[SQLiteRepository,
     if not repo.delete_cash_withdrawal(withdrawal_id):
         raise HTTPException(404, "Cash withdrawal not found")
     return {"deleted": withdrawal_id}
+
+
+def _valid_fixed_cost(body: FixedCostInput) -> tuple[str, float]:
+    try:
+        return validate_cost(body.name, body.per_month_chf)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/fixed-costs")
+def list_fixed_costs(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    """The monthly costs the owner typed in, in CHF."""
+    return {"fixed_costs": repo.list_fixed_costs()}
+
+
+@app.post("/fixed-costs")
+def add_fixed_cost(body: FixedCostInput, repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    return {"fixed_cost": repo.add_fixed_cost(*_valid_fixed_cost(body))}
+
+
+@app.put("/fixed-costs/{cost_id}")
+def update_fixed_cost(cost_id: int, body: FixedCostInput, repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    cost = repo.update_fixed_cost(cost_id, *_valid_fixed_cost(body))
+    if cost is None:
+        raise HTTPException(404, "Fixed cost not found")
+    return {"fixed_cost": cost}
+
+
+@app.delete("/fixed-costs/{cost_id}")
+def delete_fixed_cost(cost_id: int, repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    if not repo.delete_fixed_cost(cost_id):
+        raise HTTPException(404, "Fixed cost not found")
+    return {"deleted": cost_id}
 
 
 @app.get("/sync/all")

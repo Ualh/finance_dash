@@ -98,6 +98,18 @@ export interface CashWithdrawalInput {
   note?: string;
 }
 
+/** A monthly fixed cost the owner typed in, in CHF. */
+export interface FixedCost {
+  id: number;
+  name: string;
+  per_month_chf: number;
+}
+
+export interface FixedCostInput {
+  name: string;
+  per_month_chf: number;
+}
+
 export interface SyncAllResponse {
   ok: string[];
   error: string[];
@@ -275,8 +287,8 @@ export interface OverviewResponse {
   not_connected: NotConnected[];
   liabilities: {
     debts: Array<{ source: string; label: string; owed_chf: number }>;
-    /** Why the recurring costs are not known, and what would fill them. */
-    recurring_costs: string;
+    /** The monthly fixed costs the owner typed in: entered, not measured. The total is null while none is stored. */
+    recurring_costs: { items: FixedCost[]; per_month_chf: number | null };
   };
   passive_income: {
     /** Null when no income is read at all. */
@@ -286,10 +298,11 @@ export interface OverviewResponse {
     left_out: string[];
   };
   spending: {
-    /** Last month's; null when no bank feeds that month. */
+    /** Last month's measured spending; null when no bank feeds that month. */
     per_month_chf: number | null;
     month: string | null;
   };
+  /** Passive income against the entered costs' total, or against the measured spending while no cost is entered. */
   coverage: { pct: number | null; gap_chf: number | null };
   _fx?: FxInfo;
 }
