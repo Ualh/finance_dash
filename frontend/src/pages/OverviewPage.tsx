@@ -235,7 +235,12 @@ const Income: React.FC<{ data: OverviewResponse; currency: string }> = ({ data, 
           );
         })}
       </ul>
-      {leftOut.length > 0 && <p className={clsx("mt-3 text-xs", MUTED)}>Income not known for {leftOut.join(", ")}: the total is a floor.</p>}
+      {leftOut.length > 0 && (
+        <p className={clsx("mt-3 text-xs", MUTED)}>
+          Income not known for {leftOut.join(", ")}
+          {lines.length > 0 && ": the total is a floor"}.
+        </p>
+      )}
     </section>
   );
 };
@@ -252,9 +257,7 @@ const Expenses: React.FC<{ data: OverviewResponse; currency: string; onCostsChan
         <li className="py-3">
           <div className="flex items-baseline justify-between gap-3">
             <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Monthly costs you entered</p>
-            <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-              {costsTotal === null ? "None entered" : formatMoneyExact(costsTotal, currency)}
-            </p>
+            {costsTotal === null && <p className="shrink-0 text-sm font-semibold text-slate-800 dark:text-slate-100">None entered</p>}
           </div>
           <p className={clsx("mt-1 text-xs", MUTED)}>
             Typed in by you, not measured from the bank.
