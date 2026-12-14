@@ -7,7 +7,7 @@ import { useApiClient } from "@/hooks/useApiClient";
 import { useDisplayCurrency } from "@/context/DisplayCurrencyContext";
 import { CurrencyToggle } from "@/components/CurrencyToggle";
 import { DataState } from "@/components/DataState";
-import { classLabel, classShare, dashboardView } from "@/lib/assetClasses";
+import { ACCOUNT_PAGE, classLabel, classShare, dashboardView } from "@/lib/assetClasses";
 import { curveAxis, gapsSince, missingLabels, toCurvePoints, type CurvePoint } from "@/lib/curve";
 import {
   formatChange,
@@ -97,9 +97,6 @@ const Curve: React.FC<{ history: MonthPoint[]; gaps: HistoryGap[]; currency: str
     </div>
   );
 };
-
-/** The page listing what an account holds: coins, stocks. */
-const ACCOUNT_PAGE: Record<string, string> = { binance: "/crypto", ibkr: "/stocks" };
 
 /** The page an asset class opens from its view, and what the link says. */
 const CLASS_PAGE: Record<string, { to: string; label: string }> = {

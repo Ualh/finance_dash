@@ -223,3 +223,64 @@ export interface StocksResponse {
   /** When the stocks held were last read (ISO, UTC). */
   synced_at: string | null;
 }
+
+/** What one asset pays, as a monthly average over the months its history covers. */
+export interface AssetIncome {
+  per_month_chf: number;
+  /** The months the average covers. */
+  months: number;
+  /** "Earn and staking rewards", "interest", … */
+  what: string;
+  /** What the figure leaves out; null when nothing. */
+  note: string | null;
+}
+
+export interface OverviewAsset {
+  source: string;
+  label: string;
+  asset_class: string;
+  /** Null when the source has not read a value yet. */
+  value_chf: number | null;
+  as_of: string | null;
+  stale: boolean;
+  /** Null when unknown: `income_note` says why. */
+  income: AssetIncome | null;
+  income_note: string | null;
+}
+
+/** A holding the app knows of and does not read: never counted, always listed. */
+export interface NotConnected {
+  key: string;
+  label: string;
+  kind: string;
+  what_fills_it: string;
+  note: string | null;
+}
+
+export interface OverviewResponse {
+  as_of: string;
+  total_chf: number;
+  assets_chf: number;
+  debts_chf: number;
+  assets: OverviewAsset[];
+  not_connected: NotConnected[];
+  liabilities: {
+    debts: Array<{ source: string; label: string; owed_chf: number }>;
+    /** Why the recurring costs are not known, and what would fill them. */
+    recurring_costs: string;
+  };
+  passive_income: {
+    /** Null when no income is read at all. */
+    per_month_chf: number | null;
+    /** False while an asset's income is unknown or a holding is not read: the figure is then a floor. */
+    complete: boolean;
+    left_out: string[];
+  };
+  spending: {
+    /** Last month's; null when no bank feeds that month. */
+    per_month_chf: number | null;
+    month: string | null;
+  };
+  coverage: { pct: number | null; gap_chf: number | null };
+  _fx?: FxInfo;
+}

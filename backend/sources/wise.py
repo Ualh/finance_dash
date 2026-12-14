@@ -22,6 +22,8 @@ from backend.fx.service import FrankfurterClient, convert_to_chf
 WISE_API_BASE = "https://api.wise.com"
 SOURCE = "wise"
 
+INTEREST_DETAIL_TYPE = "BALANCE_INTEREST"
+
 # Statement detail types that move money between the user's own balances, or into
 # Wise, rather than spending it.
 INTERNAL_DETAIL_TYPES = frozenset({
@@ -30,7 +32,7 @@ INTERNAL_DETAIL_TYPES = frozenset({
     "OUTGOING_CROSS_BALANCE",
     "MONEY_ADDED",
     "DEPOSIT",
-    "BALANCE_INTEREST",
+    INTEREST_DETAIL_TYPE,
     "INVESTMENT_TRADE_ORDER",
 })
 

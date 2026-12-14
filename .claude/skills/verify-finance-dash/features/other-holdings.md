@@ -26,7 +26,7 @@ Preconditions:
 - **Bad amount.** Run `$S browser $RUN fill "$($S ref $RUN 'textbox "Name"')" "Verify fund"`, `$S browser $RUN fill "$($S ref $RUN 'combobox "Category"')" "ETF / fund — invested"`, `$S browser $RUN fill "$($S ref $RUN 'textbox "Amount"')" abc` and save. The status reads `Please enter a valid amount.`
 - **Add.** Run `$S browser $RUN fill "$($S ref $RUN 'textbox "Amount"')" 12000`, `$S browser $RUN click "$($S ref $RUN 'button "Save holding"')"`, then `$S browser $RUN wait "Saved"`. The status reads `Saved "Verify fund" — CHF 12'000.00.`
 - **Stored.** `$S sql $RUN "select source, asset_class, value_chf, native_currency from holdings where label='Verify fund'"` prints `verify_fund|etf|12000.0|CHF`.
-- **Dashboard.** Open `/`. A `"Verify fund"` row shows today's date and `CHF 12'000`, and the total includes it.
+- **Dashboard.** Open `/net-worth`. A `"Verify fund"` row shows today's date and `CHF 12'000`, and the total includes it.
 - **Edit in Settings.** Open `/settings` by URL: run `$S browser $RUN open "$($S url $RUN)/settings"`. `Manual Holdings` lists `"Verify fund"`, `"etf"`, `"verify_fund"` and the amount, each followed by its own `button "Edit"`. Check in the snapshot that the first `button "Edit"` follows `"Verify fund"`, then run `$S browser $RUN click "$($S ref $RUN 'button "Edit"')"`, `$S browser $RUN fill "$($S ref $RUN 'textbox value="12000"')" 15000` and `$S browser $RUN click "$($S ref $RUN 'button "Save"')"`. The row shows `15'000` and `$S sql $RUN "select value_chf from holdings where label='Verify fund'"` prints `15000.0`.
 - **Proof.** The snapshot after `Save holding`, the `sql` read-back, the Dashboard row screenshot, and the Settings row before and after the edit.
 

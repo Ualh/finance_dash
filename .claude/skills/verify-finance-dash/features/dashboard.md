@@ -1,6 +1,6 @@
 # Dashboard
 
-The Dashboard is the one screen the captain reads: net worth, the change since the end of last month with a month-by-month curve, when the last sync happened, one row per shown source with the date its figure is valid for (orange when older than 35 days; a stale hand-typed holding links to the Update page), and what was spent this month and last month when a bank feeds them. Neon and Finpension are hidden: they never appear. It can show amounts in CHF or USD and has a sync button.
+The Dashboard (the Net worth page, `/net-worth`) is where the captain reads net worth over time: net worth, the change since the end of last month with a month-by-month curve, when the last sync happened, one row per shown source with the date its figure is valid for (orange when older than 35 days; a stale hand-typed holding links to the Update page), and what was spent this month and last month when a bank feeds them. Neon and Finpension are hidden: they never appear. It can show amounts in CHF or USD and has a sync button.
 
 ## Sub-features
 
@@ -14,8 +14,8 @@ The Dashboard is the one screen the captain reads: net worth, the change since t
 
 ## How to get to it (user POV)
 
-- Open the app root `/`.
-- Choose `link "📊 Dashboard"` in the bottom tab bar (phone width).
+- Open `/net-worth`.
+- Choose `link "📊 Net worth"` in the bottom tab bar (phone width) or in the header (desktop width).
 - Choose a USD or CHF button in the Dashboard header, or in Settings under `Display Currency`.
 - Choose `button "Sync now"` in the Dashboard header (on the phone, a pull-down from the top also syncs).
 
@@ -23,14 +23,14 @@ The Dashboard is the one screen the captain reads: net worth, the change since t
 
 Preconditions:
 
-- Baseline instance, page at `/` and 390 px wide.
+- Baseline instance, page at `/net-worth` and 390 px wide.
 - For a non-empty dashboard, first run the [Other holdings](./other-holdings.md) recipe.
 
-- **Fresh state.** Open the root. Run `$S browser $RUN open "$($S url $RUN)/"`. The snapshot has `heading "Net worth"`, `"CHF 0"`, `"Synced"` … `"never"`, no source row, no `Spent in` line, and no mention of Neon or Finpension.
-- **Totals after updates.** After the other-holding recipe saves `Verify fund` at `12000`, reopen `/`. The total reads `CHF 12'000` and a `"Verify fund"` row shows today's date. Read back with `$S api $RUN GET /dashboard`: `total_chf` is `12000.0`.
+- **Fresh state.** Open the page. Run `$S browser $RUN open "$($S url $RUN)/net-worth"`. The snapshot has `heading "Net worth"`, `"CHF 0"`, `"Synced"` … `"never"`, no source row, no `Spent in` line, and no mention of Neon or Finpension.
+- **Totals after updates.** After the other-holding recipe saves `Verify fund` at `12000`, reopen `/net-worth`. The total reads `CHF 12'000` and a `"Verify fund"` row shows today's date. Read back with `$S api $RUN GET /dashboard`: `total_chf` is `12000.0`.
 - **Currency.** Choose USD. Run `$S browser $RUN click "$($S ref $RUN 'button "USD"')"`. The total shows `$` and `"Old exchange rate"` appears: outbound HTTP is blocked, so the rate falls back to 1.0. `$S sql $RUN "select value from settings where key='display_currency'"` prints `USD`. Choose `button "CHF"` on the same page to restore, and check the `sql` query prints `CHF`.
 - **Sync (dry run).** First read `$S sql $RUN "select snapshot_date, created_at from nw_snapshots where source='total'"`. Choose sync. Run `$S browser $RUN click "$($S ref $RUN 'button "Sync now"')"`. The page reloads its data and still says `Synced never`. `$S sql $RUN "select count(*) from sync_log"` prints `0` (no source was called), and the same `nw_snapshots` query shows today's row with a later `created_at` (the sync still rewrites the day's snapshot; every save does too, so the row alone proves nothing).
-- **No spending without bank data.** After the [cash recipe](./cash-withdrawals.md) records `200` today, reopen `/`. There is still no `Spent in` line, and `$S api $RUN GET /dashboard` has `"spending":[]`.
+- **No spending without bank data.** After the [cash recipe](./cash-withdrawals.md) records `200` today, reopen `/net-worth`. There is still no `Spent in` line, and `$S api $RUN GET /dashboard` has `"spending":[]`.
 - **Proof.** Capture the populated state. Run `$S browser $RUN snapshot --full | tee <proof>/dashboard.aria.txt` and `$S browser $RUN screenshot <proof>/dashboard.png --full-page`.
 
 ## Gotchas

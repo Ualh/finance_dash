@@ -1,0 +1,285 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
+import clsx from "clsx";
+
+import { useApiClient } from "@/hooks/useApiClient";
+import { useDisplayCurrency } from "@/context/DisplayCurrencyContext";
+import { CurrencyToggle } from "@/components/CurrencyToggle";
+import { DataState } from "@/components/DataState";
+import { ACCOUNT_PAGE, classLabel } from "@/lib/assetClasses";
+import { formatDay, formatMoney, formatMonthLong } from "@/lib/format";
+import { coverage, formatPct, incomeBasis, incomeFigure, spendingFigure, unreadNotice, type Figure } from "@/lib/overview";
+import type { NotConnected, OverviewAsset, OverviewResponse } from "@/lib/types";
+
+const MUTED = "text-slate-500 dark:text-slate-400";
+
+/** "CHF 12", "At least CHF 12" or "Unknown". */
+function figureText(figure: Figure, show: (amount: number) => string): string {
+  if (figure.kind === "unknown") return "Unknown";
+  return `${figure.kind === "at_least" ? "At least " : ""}${show(figure.amount)}`;
+}
+
+const Stat: React.FC<{ label: string; value: string; unknown: boolean; detail?: string }> = ({ label, value, unknown, detail }) => (
+  <div className="min-w-0">
+    <p className={clsx("text-xs font-medium uppercase tracking-wide", MUTED)}>{label}</p>
+    <p
+      className={clsx(
+        "mt-1 text-2xl font-semibold tracking-tight tabular-nums",
+        unknown ? "text-slate-400 dark:text-slate-500" : "text-slate-900 dark:text-slate-50"
+      )}
+    >
+      {value}
+    </p>
+    {detail && <p className={clsx("mt-0.5 text-xs", MUTED)}>{detail}</p>}
+  </div>
+);
+
+/** Passive income a month against spending a month, and how far the first is from covering the second. */
+const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data, currency }) => {
+  const money = (amount: number) => formatMoney(amount, currency);
+  const income = incomeFigure(data);
+  const spending = spendingFigure(data);
+  const cover = coverage(data);
+  const month = data.spending.month ? formatMonthLong(data.spending.month).split(" ")[0] : null;
+  const known = cover.figure.kind !== "unknown";
+  const floor = cover.figure.kind === "at_least";
+  return (
+    <section aria-label="Passive income against spending" className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+      <div className="grid grid-cols-2 gap-4">
+        <Stat
+          label="Passive income / month"
+          value={figureText(income, money)}
+          unknown={income.kind === "unknown"}
+          detail={income.kind === "unknown" ? income.why : data.passive_income.complete ? undefined : "From what is read; see Assets."}
+        />
+        <Stat
+          label={month ? `Spending in ${month}` : "Spending last month"}
+          value={figureText(spending, money)}
+          unknown={spending.kind === "unknown"}
+          detail={spending.kind === "unknown" ? spending.why : "Bank lines and cash recorded."}
+        />
+      </div>
+      <div className="mt-5">
+        <div
+          role="progressbar"
+          aria-label="Share of spending covered by passive income"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={known ? Math.round(cover.bar) : undefined}
+          aria-valuetext={known && cover.figure.kind !== "unknown" ? `${formatPct(cover.figure.amount)} covered` : "Not known"}
+          className="h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+        >
+          <div className="h-full rounded-full bg-emerald-500" style={{ width: `${cover.bar}%` }} />
+        </div>
+        {cover.figure.kind === "unknown" ? (
+          <p className={clsx("mt-2 text-sm", MUTED)}>How far passive income covers spending is not known. {cover.figure.why}</p>
+        ) : (
+          <p className="mt-2 text-sm text-slate-700 dark:text-slate-200">
+            <span className="font-semibold">
+              {floor && "At least "}
+              {formatPct(cover.figure.amount)}
+            </span>{" "}
+            of spending is covered by passive income.{" "}
+            {cover.covered ? (
+              <span className="font-medium text-emerald-600 dark:text-emerald-400">Passive income pays for it.</span>
+            ) : (
+              cover.gap_chf !== null && (
+                <span className={MUTED}>
+                  {floor ? "At most " : ""}
+                  {money(cover.gap_chf)} a month to go.
+                </span>
+              )
+            )}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+};
+
+const ColumnTitle: React.FC<{ title: string; total?: string }> = ({ title, total }) => (
+  <div className="flex items-baseline justify-between gap-3 border-b border-slate-200 pb-2 dark:border-slate-800">
+    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">{title}</h3>
+    {total && <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-50">{total}</p>}
+  </div>
+);
+
+const AssetRow: React.FC<{ asset: OverviewAsset; currency: string; year: number }> = ({ asset, currency, year }) => {
+  const { income } = asset;
+  const to = ACCOUNT_PAGE[asset.source];
+  return (
+    <li className="py-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+            {to ? (
+              <Link to={to} className="hover:underline">
+                {asset.label} ›
+              </Link>
+            ) : (
+              asset.label
+            )}
+          </p>
+          <p className={clsx("text-xs", asset.stale ? "font-medium text-amber-600 dark:text-amber-400" : MUTED)}>
+            {classLabel(asset.asset_class)} · {asset.as_of ? formatDay(asset.as_of, year) : "never read"}
+          </p>
+        </div>
+        <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+          {asset.value_chf === null ? "—" : formatMoney(asset.value_chf, currency)}
+        </p>
+      </div>
+      {income ? (
+        <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
+          <span className="font-semibold tabular-nums">{formatMoney(income.per_month_chf, currency)} / month</span>
+          <span className={MUTED}> · {incomeBasis(income)}</span>
+          {income.note && <span className="block text-amber-600 dark:text-amber-400">{income.note}</span>}
+        </p>
+      ) : (
+        <p className={clsx("mt-1 text-xs", MUTED)}>Income unknown. {asset.income_note}</p>
+      )}
+    </li>
+  );
+};
+
+const NotConnectedRow: React.FC<{ row: NotConnected }> = ({ row }) => (
+  <li className="py-3">
+    <div className="flex items-center justify-between gap-3">
+      <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{row.label}</p>
+      <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+        Not connected
+      </span>
+    </div>
+    <p className={clsx("mt-1 text-xs", MUTED)}>
+      {row.note && <span className="font-medium">{row.note} </span>}
+      {row.what_fills_it}
+    </p>
+  </li>
+);
+
+const Assets: React.FC<{ data: OverviewResponse; currency: string; year: number }> = ({ data, currency, year }) => (
+  <section aria-label="Assets">
+    <ColumnTitle title="Assets" total={formatMoney(data.assets_chf, currency)} />
+    {data.assets.length === 0 && <p className={clsx("py-3 text-sm", MUTED)}>No holding is read yet.</p>}
+    <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
+      {data.assets.map((asset) => (
+        <AssetRow key={asset.source} asset={asset} currency={currency} year={year} />
+      ))}
+    </ul>
+    {data.not_connected.length > 0 && (
+      <>
+        <h4 className={clsx("mt-4 text-xs font-medium uppercase tracking-wide", MUTED)}>Not read yet</h4>
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
+          {data.not_connected.map((row) => (
+            <NotConnectedRow key={row.key} row={row} />
+          ))}
+        </ul>
+      </>
+    )}
+  </section>
+);
+
+const Liabilities: React.FC<{ data: OverviewResponse; currency: string }> = ({ data, currency }) => {
+  const spending = spendingFigure(data);
+  const label = data.spending.month ? `Money out in ${formatMonthLong(data.spending.month).split(" ")[0]}` : "Money out last month";
+  return (
+    <section aria-label="Liabilities">
+      <ColumnTitle title="Liabilities" total={data.debts_chf > 0 ? formatMoney(data.debts_chf, currency) : undefined} />
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
+        <li className="py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{label}</p>
+            <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+              {spending.kind === "unknown" ? "Not known" : formatMoney(spending.amount, currency)}
+            </p>
+          </div>
+          <p className={clsx("mt-1 text-xs", MUTED)}>
+            {spending.kind === "unknown"
+              ? spending.why
+              : "Bank lines and cash withdrawals, all kinds together: not split into recurring and one-off."}
+          </p>
+        </li>
+        {data.liabilities.debts.map((debt) => (
+          <li key={debt.source} className="py-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{debt.label}</p>
+              <p className="shrink-0 text-sm font-semibold tabular-nums text-red-600 dark:text-red-400">
+                {formatMoney(debt.owed_chf, currency)}
+              </p>
+            </div>
+            <p className={clsx("mt-1 text-xs", MUTED)}>Owed. What it costs each month is not known.</p>
+          </li>
+        ))}
+        <li className="py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">Recurring costs</p>
+            <p className="shrink-0 text-sm font-semibold text-slate-400 dark:text-slate-500">Not known yet</p>
+          </div>
+          <p className={clsx("mt-1 text-xs", MUTED)}>{data.liabilities.recurring_costs}</p>
+        </li>
+      </ul>
+    </section>
+  );
+};
+
+const OverviewPage: React.FC = () => {
+  const api = useApiClient();
+  const { currency } = useDisplayCurrency();
+  const [data, setData] = useState<OverviewResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await api.getOverview(currency));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, currency]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const cur = data?._fx?.currency ?? "CHF";
+  const notice = data ? unreadNotice(data) : null;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-medium text-slate-500 dark:text-slate-400">Overview</h2>
+        <CurrencyToggle size="sm" />
+      </div>
+
+      <DataState loading={loading && !data} error={error} empty={!data}>
+        {data && (
+          <>
+            <Headline data={data} currency={cur} />
+            <div className="grid gap-8 md:grid-cols-2 md:gap-10">
+              <Assets data={data} currency={cur} year={new Date().getFullYear()} />
+              <Liabilities data={data} currency={cur} />
+            </div>
+            <footer className={clsx("space-y-1 border-t border-slate-200 pt-4 text-sm dark:border-slate-800", MUTED)}>
+              <p>
+                Net worth read so far{" "}
+                <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">{formatMoney(data.total_chf, cur)}</span>
+                {data._fx?.stale && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">Old exchange rate</span>}
+              </p>
+              {notice && <p>{notice}</p>}
+              <p>
+                <Link to="/net-worth" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+                  Net worth over time ›
+                </Link>
+              </p>
+            </footer>
+          </>
+        )}
+      </DataState>
+    </div>
+  );
+};
+
+export default OverviewPage;

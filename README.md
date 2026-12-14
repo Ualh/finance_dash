@@ -209,6 +209,28 @@ own. When the trades explain less than is held (shares transferred in, a split),
 difference is "Not in history", as for coins; with any share transfer stored, what was put in
 is unknown and the account has no line.
 
+### Overview page (the main view)
+
+`/` opens on the money laid out the Rich Dad Poor Dad way: an asset puts money in your pocket, a
+liability takes it out. The headline sets **passive income per month** against **spending last
+month** and shows how much of the spending the income covers. Below, two columns:
+
+- **Assets**: every shown source with its value and what it paid, as a monthly average over the
+  last twelve full months it was read: Binance Earn and staking rewards (valued at their month's
+  close), Wise interest (only months with a stored statement line), IBKR dividends and interest
+  less withholding tax. A holding typed in by hand has no known income.
+- **Liabilities**: last month's spending (bank lines and cash, not split into recurring and
+  one-off), each debt (a negative holding), and recurring costs, which are "not known yet": the
+  app has no list of fixed costs.
+
+A figure the data cannot back is shown as *Unknown*, never zero. While any asset's income is unknown
+or a holding is not read, passive income reads "At least …" and the coverage "At least …%".
+Holdings no reader covers are named "Not connected" rows (Interactive Brokers until its key is set,
+Frankly pillar 3a and UBS fund until a hand-typed holding carries their name, and any wallet or
+exchange account the owner confirmed under *Crypto places*), so the totals never look complete when
+they are not. The page reads `GET /overview` (`?currency=USD` converts every amount); the
+net-worth curve and sources moved to `/net-worth`, and the page needs no new data source.
+
 ### Getting the keys
 
 - **Binance**: API Management → Create API → tick only *Enable Reading* (no
@@ -383,6 +405,8 @@ finance_dash/
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
 │   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
+│   ├── income.py        # Passive income per source: Binance rewards, Wise interest, IBKR dividends
+│   ├── overview.py      # Overview page: assets, liabilities, passive income against spending
 │   ├── freshness.py     # Per-source age and stale list
 │   ├── spending.py      # Monthly spending, cash matched once
 │   ├── backup.py        # Daily SQLite backup
@@ -394,7 +418,7 @@ finance_dash/
 │       ├── context/     # Theme + currency providers
 │       ├── hooks/       # Custom React hooks
 │       ├── lib/         # Shared types
-│       └── pages/       # Dashboard, Crypto, Stocks, Update, Settings
+│       └── pages/       # Overview, Net worth, Crypto, Stocks, Update, Settings
 ├── deploy/systemd/      # User units: app, daily sync, daily backup
 ├── docs/
 │   └── v1_plan.md       # PRD v1 scope reference
