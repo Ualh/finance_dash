@@ -93,7 +93,8 @@ theirs. Its holding is *held, unmeasured* (known to hold something, no reader ye
 or *empty*. A wallet the owner can no longer open has access *lost*. Not counted in net worth
 until a reader measures it: an open wallet's Bitcoin addresses are read from a public block explorer
 (confirmed received less spent), valued in CHF and kept with the time of the reading, which stands
-until the next one succeeds.
+until the next one succeeds. Its confirmed transactions give the wallet's past: the net-worth history
+carries it from the month its coins arrived.
 _Avoid_: account (it is also a source's holdings), address (a wallet has several).
 
 ### Stocks
@@ -133,14 +134,21 @@ A shown source whose total is not negative, listed with its value and the income
 same as an *Asset class*.
 
 **Debt**:
-A shown source whose total is negative. What it costs each month is not known.
+A shown source whose total is negative, the only kind of *Liability* the Overview lists. What it costs
+each month is not known.
 _Avoid_: loan (that is an asset class).
+
+**Income statement** and **Balance sheet** (on the Overview):
+The two statements the page is drawn as. The income statement sets passive income per source (Income)
+against the *Fixed costs* (Expenses); the balance sheet lists the *Assets* and the *Debts* (Liabilities)
+as they stand today.
 
 **Fixed cost**:
 A monthly cost the owner typed in (a name and CHF per month), edited on the Overview. Their total is
-what passive income is set against, and it is entered, not measured: the page says so. While none is
-stored, the Overview falls back to last month's *Spending*.
-_Avoid_: recurring cost (the Overview column that lists them), expense, budget.
+what passive income is set against, and it is entered, not measured: the page says so. They are the
+Overview's Expenses, not Liabilities. While none is stored, the Overview falls back to last month's
+*Spending*.
+_Avoid_: recurring cost, budget.
 
 ### Freshness & spending
 

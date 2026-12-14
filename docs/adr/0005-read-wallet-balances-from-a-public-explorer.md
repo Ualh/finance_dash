@@ -19,6 +19,13 @@ The explorer learns every address it is asked about; that is the price of readin
 keeping a node or an extended public key, and the owner's addresses stay in the database, out of
 the repository, the logs and the tests. A failed request is re-raised without its URL for that reason.
 
+The same explorer lists each address's confirmed transactions with the day their block was mined.
+The sync stores, per transaction, what it added to the wallet (outputs paid to its addresses less
+inputs they spent) and that day, never an address, and rebuilds the wallet's month-end values from
+them, valued at Binance's monthly BTCUSDT close and the ECB's USD rate like every other reconstructed
+past (`backend.history.reconstruct`). The rebuild stops where the app first recorded the wallet.
+A rebuild that fails is logged and keeps the last one; it never fails the sync.
+
 A wallet that cannot be read keeps its last holding and so its date; the sync fails visibly and is
 tried again the same day. A wallet never read stays "not connected": it is never shown as zero.
 
@@ -29,5 +36,6 @@ tried again the same day. A wallet never read stays "not connected": it is never
 - **A separate table of readings joined into the totals**: rejected. Every total, curve and class
   view would need to learn about it; a holding is already read by all of them.
 - **Count unconfirmed transactions**: rejected. Money that can still be replaced is not yet held.
-- **Reconstruct the wallet's past from its transactions**: left out. The curve counts the wallet
-  from its first reading.
+- **Count the wallet only from its first reading**: rejected. The coins reached the wallet years
+  before the app read it, so the curve showed them arriving on the day of the reading, as a jump in
+  net worth, in the crypto class and in "change since last month".

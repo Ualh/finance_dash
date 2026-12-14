@@ -7,9 +7,10 @@ Built only from what the app has stored. A figure the data cannot back is `None`
 - **passive income** is the sum of the incomes that are known. While any asset's income is unknown or a holding
   is not read, it is a floor (`complete` is false);
 - **spending** is last month's, as `backend.spending` counts it, and only when a bank feeds that month;
-- a **debt** is a source whose value is negative; **recurring costs** are the monthly fixed costs the owner typed
-  in (`backend.fixed_costs`): entered, not measured. While any is stored, their total is what passive income is
-  set against; with none, coverage falls back to the measured spending;
+- a **debt** is a source whose value is negative, the only **liability**; the **expenses** are the monthly fixed
+  costs the owner typed in (`backend.fixed_costs`): entered, not measured. While any is stored, their total is what
+  passive income is set against; with none, coverage falls back to the measured spending. Income and expenses make
+  the income statement, assets and liabilities the balance sheet;
 - a holding the app does not read is a **not connected** row, so the totals never look complete when they are not;
   a wallet is listed there until a reading of it is stored, then it is an asset, named with its amount.
 """
@@ -87,7 +88,7 @@ def _not_connected(repo: SQLiteRepository, sources: dict[str, dict]) -> list[dic
     return rows
 
 
-def _recurring_costs(repo: SQLiteRepository) -> dict:
+def _expenses(repo: SQLiteRepository) -> dict:
     items = repo.list_fixed_costs()
     return {"items": items, "per_month_chf": round(sum(i["per_month_chf"] for i in items), 2) if items else None}
 
@@ -112,8 +113,8 @@ def build_overview(repo: SQLiteRepository, sources: dict[str, dict], total_chf: 
     income_chf = round(sum(known), 2) if known else None
     month = _last_month_spending(repo, today)
     spending_chf = month["total_chf"] if month else None
-    recurring_costs = _recurring_costs(repo)
-    costs_chf = recurring_costs["per_month_chf"]
+    expenses = _expenses(repo)
+    costs_chf = expenses["per_month_chf"]
 
     return {
         "as_of": today.isoformat(),
@@ -122,7 +123,8 @@ def build_overview(repo: SQLiteRepository, sources: dict[str, dict], total_chf: 
         "debts_chf": round(sum(d["owed_chf"] for d in debts), 2),
         "assets": assets,
         "not_connected": not_connected,
-        "liabilities": {"debts": debts, "recurring_costs": recurring_costs},
+        "liabilities": {"debts": debts},
+        "expenses": expenses,
         "passive_income": {"per_month_chf": income_chf, "complete": not left_out, "left_out": left_out},
         "spending": {"per_month_chf": spending_chf, "month": month["month"] if month else None},
         "coverage": _coverage(income_chf, spending_chf if costs_chf is None else costs_chf),

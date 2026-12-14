@@ -43,6 +43,15 @@ def test_static_asset_is_served(client):
     assert resp.text == "console.log(1)"
 
 
+@pytest.mark.parametrize("path, headers", [("/", BROWSER), ("/settings", BROWSER), ("/index.html", {})])
+def test_the_page_is_revalidated_so_a_reload_shows_a_new_version(client, path, headers):
+    assert client.get(path, headers=headers).headers["cache-control"] == "no-cache"
+
+
+def test_other_files_are_left_to_the_browser_cache(client):
+    assert "cache-control" not in client.get("/assets/app.js").headers
+
+
 def test_api_calls_still_get_json(client):
     assert client.get("/settings/theme").json() == {"key": "theme", "value": None}
     resp = client.get("/no-such-endpoint")

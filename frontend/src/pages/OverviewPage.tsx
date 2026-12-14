@@ -10,7 +10,7 @@ import { FixedCostsEditor } from "@/components/FixedCostsEditor";
 import { Button } from "@/components/ui/Button";
 import { ACCOUNT_PAGE, classLabel } from "@/lib/assetClasses";
 import { formatDay, formatMoney, formatMoneyExact, formatMonthLong } from "@/lib/format";
-import { costsFigure, coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice, type Figure } from "@/lib/overview";
+import { costsFigure, coverage, formatPct, holdingLine, incomeBasis, incomeFigure, incomeLines, spendingFigure, unreadNotice, type Figure } from "@/lib/overview";
 import type { NotConnected, OverviewAsset, OverviewResponse } from "@/lib/types";
 
 const MUTED = "text-slate-500 dark:text-slate-400";
@@ -45,7 +45,7 @@ const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data
   const income = incomeFigure(data);
   const costs = costsFigure(data);
   const cover = coverage(data);
-  const entered = data.liabilities.recurring_costs.per_month_chf !== null;
+  const entered = data.expenses.per_month_chf !== null;
   const month = data.spending.month ? monthName(data.spending.month) : null;
   const known = cover.figure.kind !== "unknown";
   const floor = cover.figure.kind === "at_least";
@@ -109,9 +109,16 @@ const Headline: React.FC<{ data: OverviewResponse; currency: string }> = ({ data
   );
 };
 
+const StatementTitle: React.FC<{ title: string; what: string }> = ({ title, what }) => (
+  <div>
+    <h3 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50">{title}</h3>
+    <p className={clsx("text-xs", MUTED)}>{what}</p>
+  </div>
+);
+
 const ColumnTitle: React.FC<{ title: string; total?: string }> = ({ title, total }) => (
   <div className="flex items-baseline justify-between gap-3 border-b border-slate-200 pb-2 dark:border-slate-800">
-    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">{title}</h3>
+    <h4 className="text-base font-semibold text-slate-900 dark:text-slate-50">{title}</h4>
     {total && <p className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-50">{total}</p>}
   </div>
 );
@@ -184,7 +191,7 @@ const Assets: React.FC<{ data: OverviewResponse; currency: string; year: number 
     </ul>
     {data.not_connected.length > 0 && (
       <>
-        <h4 className={clsx("mt-4 text-xs font-medium uppercase tracking-wide", MUTED)}>Not connected</h4>
+        <h5 className={clsx("mt-4 text-xs font-medium uppercase tracking-wide", MUTED)}>Not connected</h5>
         <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
           {data.not_connected.map((row) => (
             <NotConnectedRow key={row.key} row={row} />
@@ -195,14 +202,52 @@ const Assets: React.FC<{ data: OverviewResponse; currency: string; year: number 
   </section>
 );
 
-const Liabilities: React.FC<{ data: OverviewResponse; currency: string; onCostsChanged: () => void }> = ({ data, currency, onCostsChanged }) => {
+const Income: React.FC<{ data: OverviewResponse; currency: string }> = ({ data, currency }) => {
+  const lines = incomeLines(data);
+  const { left_out: leftOut } = data.passive_income;
+  const total = incomeFigure(data);
+  return (
+    <section aria-label="Income" className="min-w-0">
+      <ColumnTitle title="Income / month" total={total.kind === "unknown" ? undefined : figureText(total, (amount) => formatMoney(amount, currency))} />
+      {lines.length === 0 && <p className={clsx("py-3 text-sm", MUTED)}>No income is read yet.</p>}
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
+        {lines.map(({ source, label, income }) => {
+          const to = ACCOUNT_PAGE[source];
+          return (
+            <li key={source} className="py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="min-w-0 text-sm font-medium text-slate-800 dark:text-slate-100">
+                  {to ? (
+                    <Link to={to} className="hover:underline">
+                      {label} ›
+                    </Link>
+                  ) : (
+                    label
+                  )}
+                </p>
+                <p className="shrink-0 text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">{formatMoney(income.per_month_chf, currency)}</p>
+              </div>
+              <p className={clsx("mt-1 text-xs", MUTED)}>
+                {incomeBasis(income)}
+                {income.note && <span className="block text-amber-600 dark:text-amber-400">{income.note}</span>}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      {leftOut.length > 0 && <p className={clsx("mt-3 text-xs", MUTED)}>Income not known for {leftOut.join(", ")}: the total is a floor.</p>}
+    </section>
+  );
+};
+
+const Expenses: React.FC<{ data: OverviewResponse; currency: string; onCostsChanged: () => void }> = ({ data, currency, onCostsChanged }) => {
   const spending = spendingFigure(data);
   const label = data.spending.month ? `Measured spending in ${monthName(data.spending.month)}` : "Measured spending last month";
-  const { items, per_month_chf: costsTotal } = data.liabilities.recurring_costs;
+  const { items, per_month_chf: costsTotal } = data.expenses;
   const [editing, setEditing] = useState(false);
   return (
-    <section aria-label="Liabilities" className="min-w-0">
-      <ColumnTitle title="Liabilities" total={data.debts_chf > 0 ? formatMoney(data.debts_chf, currency) : undefined} />
+    <section aria-label="Expenses" className="min-w-0">
+      <ColumnTitle title="Expenses / month" total={costsTotal === null ? undefined : formatMoneyExact(costsTotal, currency)} />
       <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
         <li className="py-3">
           <div className="flex items-baseline justify-between gap-3">
@@ -240,16 +285,26 @@ const Liabilities: React.FC<{ data: OverviewResponse; currency: string; onCostsC
           <p className={clsx("mt-1 text-xs", MUTED)}>
             {spending.kind === "unknown"
               ? spending.why
-              : "Bank lines and cash withdrawals, all kinds together: not split into recurring and one-off."}
+              : "Bank lines and cash withdrawals, all kinds together, not split into recurring and one-off. Not added to the total above."}
           </p>
         </li>
-        {data.liabilities.debts.map((debt) => (
+      </ul>
+    </section>
+  );
+};
+
+const Liabilities: React.FC<{ data: OverviewResponse; currency: string }> = ({ data, currency }) => {
+  const { debts } = data.liabilities;
+  return (
+    <section aria-label="Liabilities" className="min-w-0">
+      <ColumnTitle title="Liabilities" total={data.debts_chf > 0 ? formatMoney(data.debts_chf, currency) : undefined} />
+      {debts.length === 0 && <p className={clsx("py-3 text-sm", MUTED)}>No debt is recorded. Monthly costs are under Expenses.</p>}
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800/70">
+        {debts.map((debt) => (
           <li key={debt.source} className="py-3">
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{debt.label}</p>
-              <p className="shrink-0 text-sm font-semibold tabular-nums text-red-600 dark:text-red-400">
-                {formatMoney(debt.owed_chf, currency)}
-              </p>
+              <p className="shrink-0 text-sm font-semibold tabular-nums text-red-600 dark:text-red-400">{formatMoney(debt.owed_chf, currency)}</p>
             </div>
             <p className={clsx("mt-1 text-xs", MUTED)}>Owed. What it costs each month is not known.</p>
           </li>
@@ -296,10 +351,20 @@ const OverviewPage: React.FC = () => {
         {data && (
           <>
             <Headline data={data} currency={cur} />
-            <div className="grid gap-8 md:grid-cols-2 md:gap-10">
-              <Assets data={data} currency={cur} year={new Date().getFullYear()} />
-              <Liabilities data={data} currency={cur} onCostsChanged={load} />
-            </div>
+            <section aria-label="Income statement" className="space-y-4">
+              <StatementTitle title="Income statement" what="What comes in and what goes out each month." />
+              <div className="grid gap-8 md:grid-cols-2 md:gap-10">
+                <Income data={data} currency={cur} />
+                <Expenses data={data} currency={cur} onCostsChanged={load} />
+              </div>
+            </section>
+            <section aria-label="Balance sheet" className="space-y-4">
+              <StatementTitle title="Balance sheet" what="What you own and what you owe today." />
+              <div className="grid gap-8 md:grid-cols-2 md:gap-10">
+                <Assets data={data} currency={cur} year={new Date().getFullYear()} />
+                <Liabilities data={data} currency={cur} />
+              </div>
+            </section>
             <footer className={clsx("space-y-1 border-t border-slate-200 pt-4 text-sm dark:border-slate-800", MUTED)}>
               <p>
                 Net worth read so far{" "}

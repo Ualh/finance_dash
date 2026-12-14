@@ -478,7 +478,7 @@ class TestIbkr:
     def test_the_full_rebuild_rebuilds_ibkr_too(self, repo):
         self.store_nav(repo, ("2026-09-30", 900.0))
         lines = rebuild(repo, FakePrices({}, {}), today=date(2026, 10, 5))
-        assert lines[-1] == "ibkr: 1 months reconstructed, 2026-09-30 to 2026-09-30"
+        assert "ibkr: 1 months reconstructed, 2026-09-30 to 2026-09-30" in lines
 
 
 def point(day: str, source: str, value: float) -> dict:

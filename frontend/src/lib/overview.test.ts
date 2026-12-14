@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { costsFigure, coverage, formatPct, holdingLine, incomeBasis, incomeFigure, spendingFigure, unreadNotice } from "./overview.ts";
-import type { OverviewResponse } from "./types.ts";
+import { costsFigure, coverage, formatPct, holdingLine, incomeBasis, incomeFigure, incomeLines, spendingFigure, unreadNotice } from "./overview.ts";
+import type { OverviewAsset, OverviewResponse } from "./types.ts";
 
 function overview(patch: Partial<OverviewResponse> = {}): OverviewResponse {
   return {
@@ -12,7 +12,8 @@ function overview(patch: Partial<OverviewResponse> = {}): OverviewResponse {
     debts_chf: 0,
     assets: [],
     not_connected: [],
-    liabilities: { debts: [], recurring_costs: { items: [], per_month_chf: null } },
+    liabilities: { debts: [] },
+    expenses: { items: [], per_month_chf: null },
     passive_income: { per_month_chf: null, complete: false, left_out: [] },
     spending: { per_month_chf: null, month: null },
     coverage: { pct: null, gap_chf: null },
@@ -98,12 +99,12 @@ test("a wallet's line names it and gives its amount to the satoshi", () => {
 });
 
 const enteredCosts = (total: number) => ({
-  debts: [],
-  recurring_costs: { items: [{ id: 1, name: "Rent", per_month_chf: total }], per_month_chf: total },
+  items: [{ id: 1, name: "Rent", per_month_chf: total }],
+  per_month_chf: total,
 });
 
 test("costs the owner entered stand in for spending, even when no bank feeds last month", () => {
-  assert.deepEqual(costsFigure(overview({ liabilities: enteredCosts(1250) })), { kind: "exact", amount: 1250 });
+  assert.deepEqual(costsFigure(overview({ expenses: enteredCosts(1250) })), { kind: "exact", amount: 1250 });
 });
 
 test("without entered costs the costs are last month's measured spending", () => {
@@ -112,14 +113,14 @@ test("without entered costs the costs are last month's measured spending", () =>
 });
 
 test("entered costs beat measured spending", () => {
-  const both = overview({ liabilities: enteredCosts(1250), spending: { per_month_chf: 800, month: "2026-11" } });
+  const both = overview({ expenses: enteredCosts(1250), spending: { per_month_chf: 800, month: "2026-11" } });
   assert.deepEqual(costsFigure(both), { kind: "exact", amount: 1250 });
 });
 
 test("coverage against entered costs shows the share and the monthly gap", () => {
   const result = coverage(
     overview({
-      liabilities: enteredCosts(1000),
+      expenses: enteredCosts(1000),
       passive_income: { per_month_chf: 200, complete: true, left_out: [] },
       coverage: { pct: 20, gap_chf: 800 },
     })
@@ -127,4 +128,25 @@ test("coverage against entered costs shows the share and the monthly gap", () =>
   assert.deepEqual(result.figure, { kind: "exact", amount: 20 });
   assert.equal(result.gap_chf, 800);
   assert.equal(result.covered, false);
+});
+
+const asset = (source: string, perMonth: number | null): OverviewAsset => ({
+  source,
+  label: source.toUpperCase(),
+  asset_class: "cash",
+  value_chf: 100,
+  as_of: "2026-12-14",
+  stale: false,
+  income: perMonth === null ? null : { per_month_chf: perMonth, months: 3, what: "interest", note: null },
+  income_note: perMonth === null ? "Not known." : null,
+  holdings: [],
+});
+
+test("the income statement lists the sources whose income is known, the biggest first", () => {
+  const lines = incomeLines(overview({ assets: [asset("wise", null), asset("binance", 4), asset("ibkr", 30)] }));
+  assert.deepEqual(lines.map((line) => [line.source, line.income.per_month_chf]), [["ibkr", 30], ["binance", 4]]);
+});
+
+test("no income is listed when no source's is known", () => {
+  assert.deepEqual(incomeLines(overview({ assets: [asset("wise", null)] })), []);
 });

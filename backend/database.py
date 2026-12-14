@@ -5,6 +5,7 @@ import sqlite3
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from collections.abc import Collection
 from typing import Optional
 
 
@@ -861,6 +862,28 @@ class SQLiteRepository:
             if cursor_key is not None:
                 self._set_history_cursor(cursor_key, cursor_position, "ok", None, now)
         return after - before
+
+    def replace_history_groups(self, source: str, dataset: str, read: dict[str, list[dict]],
+                               kept: Collection[str] = ()) -> None:
+        """Swap whole groups of a dataset's records in one transaction.
+
+        A record belongs to the group named before the last `:` of its id. Each group in `read` is
+        replaced by the records given; every other group not in `kept` is dropped.
+        """
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connection:
+            stored = self._connection.execute(
+                "SELECT record_id FROM history_records WHERE source = ? AND dataset = ?", (source, dataset)).fetchall()
+            stale = [(source, dataset, r["record_id"]) for r in stored
+                     if r["record_id"].rsplit(":", 1)[0] in read or r["record_id"].rsplit(":", 1)[0] not in kept]
+            self._connection.executemany(
+                "DELETE FROM history_records WHERE source = ? AND dataset = ? AND record_id = ?", stale)
+            self._connection.executemany(
+                """INSERT INTO history_records (source, dataset, record_id, occurred_at, payload, fetched_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                [(source, dataset, r["record_id"], r.get("occurred_at"), r["payload"], now)
+                 for records in read.values() for r in records],
+            )
 
     def get_history_cursor(self, key: str) -> Optional[dict]:
         row = self._connection.execute("SELECT * FROM history_cursors WHERE key = ?", (key,)).fetchone()
