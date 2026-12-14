@@ -28,6 +28,7 @@ HIDDEN_SOURCES = frozenset({"neon", "finpension"})
 SOURCE_CLASS: dict[str, str] = {
     "binance": "crypto",
     "bitget": "crypto",
+    "bybit": "crypto",
     "wise": "cash",
     "neon": "cash",
     "ibkr": "stock",
