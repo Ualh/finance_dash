@@ -29,6 +29,8 @@ How each account is rebuilt:
   as they are in any balance; the Stocks page tells them apart from profit.
 - Bitget: not rebuilt. Bitget serves only 90 days of activity, so before the app first recorded it the
   balance is a gap, said as such.
+- Bybit: not rebuilt either, and said as a gap before the app first recorded it: Bybit has no history of
+  balances to rebuild one from.
 - Bitcoin wallets: the sum of the confirmed movements the chain recorded for them up to each month-end
   (`backend.history.bitcoin`), from the month their first coins arrived, valued at Binance's monthly
   BTCUSDT close and the ECB's USD rate like the Binance coins.
@@ -59,8 +61,8 @@ from backend.sources import binance as binance_api
 
 logger = logging.getLogger(__name__)
 
-ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto", "bitget": "crypto", "ibkr": "stock",
-               bitcoin_history.SOURCE: "crypto"}
+ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto", "bitget": "crypto", "bybit": "crypto",
+               "ibkr": "stock", bitcoin_history.SOURCE: "crypto"}
 # Quantities this small are rounding left over by the provider, not something held.
 DUST = 1e-9
 # A balance this far below zero cannot have happened: the activity is incomplete.
@@ -88,6 +90,8 @@ WISE_GAP = ("Wise's activity feed does not say which transfers were paid from th
             "balance cannot be followed from here until the first sync.")
 BITGET_GAP = ("Bitget serves only the last 90 days of its activity, so its balance before the app first read it "
               "is unknown.")
+BYBIT_GAP = ("Bybit offers no past balances, so its balance before the app first read "
+             "it is unknown.")
 BINANCE_GAP = ("The stored Binance activity cannot account for the balance here: some activity is missing "
                "(Binance no longer serves its oldest rewards, nor trades on delisted pairs).")
 
@@ -597,13 +601,21 @@ def ibkr_reconstruction(nav: list[ibkr_history.NavDay], prices: PriceBook, horiz
 
 # --- Bitget ---------------------------------------------------------------------------------
 
-def bitget_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
-    """Nothing before the first recorded snapshot of an account that was read: Bitget keeps too little
-    activity to rebuild a balance from."""
-    result = Reconstruction("bitget")
+def unrebuildable_reconstruction(source: str, gap: str, read: bool, horizon: Horizon) -> Reconstruction:
+    """Nothing before the first recorded snapshot of an account that was read, for an exchange whose API
+    keeps too little to rebuild a balance from."""
+    result = Reconstruction(source)
     if read:
-        result.add_gap(None, horizon.last_unknown_day, BITGET_GAP)
+        result.add_gap(None, horizon.last_unknown_day, gap)
     return result
+
+
+def bitget_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
+    return unrebuildable_reconstruction("bitget", BITGET_GAP, read, horizon)
+
+
+def bybit_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
+    return unrebuildable_reconstruction("bybit", BYBIT_GAP, read, horizon)
 
 
 # --- Bitcoin wallets ------------------------------------------------------------------------
@@ -729,6 +741,7 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
         neon_reconstruction(repo.list_neon_transactions(), anchor_date, anchor_amount, horizons["neon"]),
         binance_reconstruction(binance_records, prices, horizons["binance"]),
         bitget_reconstruction("bitget" in repo.list_sources(), horizons["bitget"]),
+        bybit_reconstruction("bybit" in repo.list_sources(), horizons["bybit"]),
         wise_reconstruction(repo.list_history_records("wise", "activities"), prices, horizons["wise"]),
         ibkr_reconstruction(ibkr_history.nav_days(ibkr_history.stored(repo, "nav")), prices, horizons["ibkr"]),
         bitcoin_wallets_reconstruction(bitcoin_history.stored_movements(repo), prices, horizons[bitcoin_history.SOURCE]),
@@ -749,13 +762,22 @@ def rebuild_ibkr(repo: SQLiteRepository, prices: Optional[PriceBook] = None, tod
     return rebuilt.line()
 
 
-def rebuild_bitget(repo: SQLiteRepository, today: Optional[date] = None) -> str:
-    """Replace only Bitget's note that its past is unknown. The sync runs it."""
+def _rebuild_unrebuildable(repo: SQLiteRepository, source: str, gap: str, today: Optional[date]) -> str:
     today = today or datetime.now(timezone.utc).date()
-    horizon = Horizon(repo.first_recorded_snapshot_dates().get("bitget"), today)
-    rebuilt = bitget_reconstruction("bitget" in repo.list_sources(), horizon)
+    horizon = Horizon(repo.first_recorded_snapshot_dates().get(source), today)
+    rebuilt = unrebuildable_reconstruction(source, gap, source in repo.list_sources(), horizon)
     repo.replace_reconstruction([], [asdict(g) for g in rebuilt.gaps], source=rebuilt.source)
     return rebuilt.line()
+
+
+def rebuild_bitget(repo: SQLiteRepository, today: Optional[date] = None) -> str:
+    """Replace only Bitget's note that its past is unknown. The sync runs it."""
+    return _rebuild_unrebuildable(repo, "bitget", BITGET_GAP, today)
+
+
+def rebuild_bybit(repo: SQLiteRepository, today: Optional[date] = None) -> str:
+    """Replace only Bybit's note that its past is unknown. The sync runs it."""
+    return _rebuild_unrebuildable(repo, "bybit", BYBIT_GAP, today)
 
 
 def rebuild_bitcoin_wallets(repo: SQLiteRepository, prices: Optional[PriceBook] = None,
