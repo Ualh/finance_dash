@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import requests
@@ -25,6 +25,7 @@ from requests.adapters import HTTPAdapter
 from backend.api import app
 from backend.database import SQLiteRepository
 from backend.freshness import source_freshness
+from backend.history import okx as okx_history
 from backend.history import reconstruct
 from backend.overview import build_overview
 from backend.snapshots import monthly_history
@@ -80,6 +81,8 @@ ANSWERS = {
     okx.STAKING_ORDERS: STAKING_ORDERS,
     okx.ASSET_VALUATION: VALUATION,
     okx.TICKERS: TICKERS,
+    okx_history.DEPOSIT_HISTORY: [],
+    okx_history.WITHDRAWAL_HISTORY: [],
 }
 TOTAL_CHF = 2240.99
 
@@ -112,6 +115,11 @@ def okx_keys(monkeypatch):
     monkeypatch.setenv("OKX_API_KEY", FAKE_KEY)
     monkeypatch.setenv("OKX_API_SECRET", FAKE_SECRET)
     monkeypatch.setenv("OKX_API_PASSPHRASE", FAKE_PASSPHRASE)
+
+
+@pytest.fixture(autouse=True)
+def no_pause_between_history_pages(monkeypatch):
+    monkeypatch.setattr(okx_history, "MIN_INTERVAL", 0)
 
 
 @pytest.fixture
@@ -151,6 +159,8 @@ def okx_says(answers: dict | None = None):
         url = urlsplit(request.url)
         assert url.hostname == HOST
         answer = served[url.path]
+        if callable(answer):
+            answer = answer(request)
         return (answer if isinstance(answer, Answer) else ok(answer)).response(request)
 
     return _Serving(patch.object(HTTPAdapter, "send", autospec=True, side_effect=fake_send), sent)
@@ -173,7 +183,7 @@ def lines(repo) -> dict[str, dict]:
 
 
 MONEY_MOVING_SEGMENT = re.compile(r"^(order|orders|batch-orders|order-algo|cancel-.*|amend-.*|close-position|.*transfer.*|"
-                                  r"withdrawal|withdraw.*|purchase|redeem|convert.*)$")
+                                  r"withdrawal|withdraw(?!al-history$).*|purchase|redeem|convert.*)$")
 
 
 def moves_money(path: str) -> bool:
@@ -323,6 +333,8 @@ class TestSync:
             "/api/v5/account/balance",
             "/api/v5/asset/asset-valuation?ccy=USD",
             "/api/v5/asset/balances",
+            "/api/v5/asset/deposit-history?limit=100",
+            "/api/v5/asset/withdrawal-history?limit=100",
             "/api/v5/finance/savings/balance",
             "/api/v5/finance/staking-defi/orders-active",
             "/api/v5/market/tickers?instType=SPOT"]
@@ -464,6 +476,64 @@ class TestPast:
             assert okx.sync_okx(repo, fx_client=MockFXClient()) == 7
 
         assert "noting OKX's missing past failed" in caplog.text
+
+
+DEPOSIT_ROWS = [
+    {"depId": "d2", "ccy": "USDT", "amt": "75.5", "state": "2", "ts": "1711469406000", "chain": "USDT-Optimism"},
+    {"depId": "d1", "ccy": "USDC", "amt": "90", "state": "2", "ts": "1709023907000", "chain": "USDC-Solana"},
+]
+
+
+class TestHistory:
+
+    def stored(self, repo, dataset):
+        return {r["record_id"]: json.loads(r["payload"]) for r in repo.list_history_records("okx", dataset)}
+
+    def test_the_deposits_and_withdrawals_okx_serves_are_stored_by_its_own_ids(self, repo):
+        withdrawal = {"wdId": "w1", "ccy": "USDT", "amt": "20", "fee": "1", "state": "2", "ts": "1711999999000"}
+        with okx_says({okx_history.DEPOSIT_HISTORY: DEPOSIT_ROWS, okx_history.WITHDRAWAL_HISTORY: [withdrawal]}):
+            okx.sync_okx(repo, fx_client=MockFXClient())
+
+        assert set(self.stored(repo, "deposits")) == {"d1", "d2"}
+        assert set(self.stored(repo, "withdrawals")) == {"w1"}
+        assert [r["occurred_at"] for r in repo.list_history_records("okx", "deposits")] == [
+            "2024-02-27T08:51:47+00:00", "2024-03-26T16:10:06+00:00"]
+
+    def test_reading_them_again_stores_nothing_twice(self, repo):
+        with okx_says({okx_history.DEPOSIT_HISTORY: DEPOSIT_ROWS}):
+            okx.sync_okx(repo, fx_client=MockFXClient())
+            okx.sync_okx(repo, fx_client=MockFXClient())
+
+        assert len(repo.list_history_records("okx", "deposits")) == 2
+
+    def test_a_full_page_asks_for_the_records_older_than_its_last(self, repo):
+        newest_first = [{"depId": f"d{n}", "ccy": "USDT", "amt": "1", "state": "2", "ts": str(1_700_000_000_000 - n)}
+                        for n in range(120)]
+
+        def page(request):
+            after = parse_qs(urlsplit(request.url).query).get("after")
+            older = [r for r in newest_first if not after or int(r["ts"]) < int(after[0])]
+            return ok(older[:okx_history.PAGE])
+
+        with okx_says({okx_history.DEPOSIT_HISTORY: page}) as sent:
+            okx.sync_okx(repo, fx_client=MockFXClient())
+
+        assert len(self.stored(repo, "deposits")) == 120
+        assert [parse_qs(urlsplit(r.url).query).get("after") for r in sent if r.url.find("deposit-history") > 0] == [
+            None, [newest_first[99]["ts"]]]
+
+    def test_a_failed_read_of_them_never_fails_the_balances(self, repo, caplog):
+        with okx_says({okx_history.DEPOSIT_HISTORY: Answer(None, status=502)}), caplog.at_level(logging.INFO):
+            assert okx.sync_okx(repo, fx_client=MockFXClient()) == 7
+
+        assert "okx.deposits: error" in caplog.text
+        assert len(lines(repo)) == 7
+
+    def test_a_failure_outside_a_dataset_is_logged_and_never_fails_the_sync(self, repo, caplog):
+        with okx_says(), patch("backend.sources.okx.history.refresh", side_effect=RuntimeError("boom")):
+            assert okx.sync_okx(repo, fx_client=MockFXClient()) == 7
+
+        assert "reading OKX's deposits and withdrawals failed" in caplog.text
 
 
 class TestOverview:

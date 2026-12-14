@@ -91,7 +91,7 @@ _Avoid_: missing, unknown balance.
 A self-custody wallet or an exchange account other than Binance that the owner confirmed as
 theirs. Its holding is *held, unmeasured* (known to hold something, no reader yet: never zero)
 or *empty*. A wallet the owner can no longer open has access *lost*. Not counted in net worth
-until a reader measures it: an exchange account is read through its read-only key (Bitget, Bybit, KuCoin, OKX and MEXC, each its own
+until a reader measures it: an exchange account is read through its read-only key (Bitget, Bybit, KuCoin, OKX, MEXC and BloFin, each its own
 source named by the place's key), and an open wallet's Bitcoin addresses are read from a public block explorer
 (confirmed received less spent), valued in CHF and kept with the time of the reading, which stands
 until the next one succeeds. Its confirmed transactions give the wallet's past: the net-worth history
@@ -111,6 +111,12 @@ The money deposited into the IBKR account less the money taken out, each in CHF 
 rate. The account's profit is its worth less what was put in, so a deposit is never profit; on
 the account's profit-and-loss line, what was put in stands where a coin's **Cost** stands. Shares
 transferred in from elsewhere make it unknown.
+An exchange *Place* with stored deposits and withdrawals (BloFin, OKX) has a put in too, worked the same way:
+a stablecoin at one USD, any other coin at its Binance month close. A flow no rate reaches makes it unknown,
+never zero. A transfer between two of the owner's places (a Binance withdrawal an exchange credited) is money
+in for that exchange but not money from outside: a figure for all the places counts it once.
+What an exchange's trading made (realised profit and loss, trading fees, funding fees) is explanation shown
+beside its profit, never added to it.
 _Avoid_: invested, contributions.
 
 ### Overview

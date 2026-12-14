@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 
 import { useApiClient } from "@/hooks/useApiClient";
 import { DataState } from "@/components/DataState";
+import { PlacesSection } from "@/components/PlacesSection";
 import { Change, Mark, PnlGraph, Row } from "@/components/PnlList";
 import { changeSinceCost, coinLook, coinTotals, formatQuantity, iconsBySymbol, splitSmall, storyLine } from "@/lib/coins";
 import { formatMoment, formatMoney } from "@/lib/format";
@@ -48,7 +49,7 @@ const CoinRow: React.FC<{ coin: CoinPosition }> = ({ coin }) => {
   );
 };
 
-/** Every Binance coin held: what it is worth, what it cost, and how it got there. */
+/** Every Binance coin held: what it is worth, what it cost, and how it got there; then the other exchanges. */
 const CryptoPage: React.FC = () => {
   const api = useApiClient();
   const [data, setData] = useState<CoinsResponse | null>(null);
@@ -103,6 +104,8 @@ const CryptoPage: React.FC = () => {
           </>
         )}
       </DataState>
+
+      <PlacesSection />
     </div>
   );
 };

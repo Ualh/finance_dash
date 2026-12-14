@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { betweenOwnPlaces, explanationFigures, placeChange, tradingSummary, unpricedFlows } from "./places.ts";
+import type { PlaceProfit } from "./types.ts";
+
+const OKX: PlaceProfit = {
+  key: "okx", name: "OKX", since: "2024-02-27", worth_chf: 20, put_in_chf: 150, deposited_chf: 150,
+  withdrawn_chf: 0, profit_chf: -130, profit_at_least_chf: null, from_other_places_chf: 150, unpriced: [],
+  explanation: null,
+};
+const BLOFIN: PlaceProfit = {
+  ...OKX, key: "blofin", name: "BloFin", since: "2024-04-03", worth_chf: 60, put_in_chf: null, deposited_chf: 300,
+  withdrawn_chf: 200, profit_chf: null, profit_at_least_chf: -40, from_other_places_chf: 80,
+  unpriced: [{ coin: "OBSCURE", amount: -500, day: "2024-10-08" }],
+};
+
+test("an exchange's change is its profit, worth less what was put in", () => {
+  assert.deepEqual(placeChange(OKX), { kind: "profit", amount: -130, tone: "down" });
+  assert.deepEqual(placeChange({ ...OKX, profit_chf: 40 }), { kind: "profit", amount: 40, tone: "up" });
+  assert.deepEqual(placeChange({ ...OKX, profit_chf: 0.2 }), { kind: "profit", amount: 0.2, tone: "flat" });
+});
+
+test("an unknown put in is never shown as zero: a floor when only a withdrawal is unpriced, otherwise unknown", () => {
+  assert.deepEqual(placeChange(BLOFIN), { kind: "at_least", amount: -40, tone: "down" });
+  assert.deepEqual(placeChange({ ...BLOFIN, profit_at_least_chf: null }), { kind: "unknown", tone: "flat" });
+});
+
+test("a flow no market prices is named with its direction, whatever its sign", () => {
+  assert.deepEqual(unpricedFlows(BLOFIN), [{ coin: "OBSCURE", quantity: 500, direction: "withdrawn", day: "2024-10-08" }]);
+  assert.deepEqual(unpricedFlows({ ...BLOFIN, unpriced: [{ coin: "ABC", amount: 5, day: "2024-10-09" }] }), [
+    { coin: "ABC", quantity: 5, direction: "deposited", day: "2024-10-09" },
+  ]);
+  assert.deepEqual(unpricedFlows(OKX), []);
+});
+
+test("money that moved between the owner's own places is told apart", () => {
+  assert.deepEqual(betweenOwnPlaces(OKX), { amount: 150, direction: "from" });
+  assert.deepEqual(betweenOwnPlaces({ ...OKX, from_other_places_chf: -50 }), { amount: 50, direction: "to" });
+  assert.equal(betweenOwnPlaces({ ...OKX, from_other_places_chf: 0.2 }), null);
+  assert.equal(betweenOwnPlaces({ ...OKX, from_other_places_chf: null }), null);
+});
+
+test("the explanation lists what the trading made and keeps unknown as unknown", () => {
+  const figures = explanationFigures({
+    realised_pnl_chf: 50, trading_fees_chf: -5, funding_fees_chf: -120, fills: 195,
+    closed_positions: 24, liquidated_positions: 6, unexplained_chf: null,
+  });
+  assert.deepEqual(figures, [
+    { label: "Realised profit and loss", amount: 50 },
+    { label: "Trading fees", amount: -5 },
+    { label: "Funding fees", amount: -120 },
+    { label: "Coins still held and tokens withdrawn", amount: null },
+  ]);
+});
+
+test("the trading summary counts closed positions and the ones liquidated", () => {
+  const base = { realised_pnl_chf: 0, trading_fees_chf: 0, funding_fees_chf: 0, fills: 0, unexplained_chf: 0 };
+  assert.equal(tradingSummary({ ...base, closed_positions: 24, liquidated_positions: 6 }), "24 closed positions, 6 liquidated");
+  assert.equal(tradingSummary({ ...base, closed_positions: 1, liquidated_positions: 0 }), "1 closed position");
+});

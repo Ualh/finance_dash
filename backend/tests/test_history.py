@@ -14,6 +14,7 @@ from backend.history import binance as binance_history
 from backend.history import wise as wise_history
 from backend.history.engine import (
     MS_PER_DAY,
+    CursorDataset,
     IdPagedDataset,
     ListedDataset,
     Pacer,
@@ -209,6 +210,56 @@ class TestListed:
         assert pages == [1, 2, 3, 1, 2, 3]
         assert (first.new, again.new, again.fetched) == (5, 0, 5)
         assert repo.get_history_cursor("test.positions")["status"] == "ok"
+
+
+class TestCursor:
+
+    def newest_first(self, count: int) -> list[dict]:
+        return [{"id": f"r{n}", "t": START + count - n} for n in range(count)]
+
+    def dataset(self, rows: list[dict], asked: list, page_size: int = 2) -> CursorDataset:
+        def fetch(cursor):
+            asked.append(cursor)
+            older = rows if cursor is None else [r for r in rows if r["id"] > cursor]
+            return older[:page_size]
+
+        return CursorDataset("test", "listing", fetch, lambda r: r["id"], lambda r: r["id"], lambda r: r["t"], page_size)
+
+    def test_each_page_asks_for_what_is_older_than_the_last_row_until_a_short_page(self, repo):
+        asked: list = []
+
+        result = run_dataset(repo, self.dataset(self.newest_first(5), asked))
+
+        assert asked == [None, "r1", "r3"]
+        assert (result.status, result.fetched, result.new, result.batches) == ("ok", 5, 5, 3)
+        assert stored_ids(repo, "listing") == ["r0", "r1", "r2", "r3", "r4"]
+
+    def test_a_listing_that_ends_on_a_full_page_ends_on_the_next_empty_one(self, repo):
+        asked: list = []
+
+        result = run_dataset(repo, self.dataset(self.newest_first(4), asked))
+
+        assert (asked, result.fetched) == ([None, "r1", "r3"], 4)
+
+    def test_a_rerun_adds_nothing(self, repo):
+        ds = self.dataset(self.newest_first(5), [])
+        run_dataset(repo, ds)
+
+        again = run_dataset(repo, ds)
+
+        assert (again.new, again.fetched) == (0, 5)
+        assert repo.get_history_cursor("test.listing")["status"] == "ok"
+
+    def test_a_failure_stops_this_listing_and_says_so(self, repo):
+        def fail(cursor):
+            raise requests.ConnectionError("down")
+
+        ds = CursorDataset("test", "listing", fail, lambda r: r["id"], lambda r: r["id"], lambda r: r["t"], 2)
+
+        result = run_dataset(repo, ds)
+
+        assert result.status == "error"
+        assert repo.get_history_cursor("test.listing")["status"] == "error"
 
 
 class TestPacing:

@@ -14,7 +14,7 @@ from backend.sync.engine import AUTOMATIC_SOURCES
 
 STALE_AFTER_DAYS = 35
 
-LABELS = {"binance": "Binance", "bitget": "Bitget", "bybit": "Bybit", "kucoin": "KuCoin", "okx": "OKX", "mexc": "MEXC", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets"}
+LABELS = {"binance": "Binance", "bitget": "Bitget", "bybit": "Bybit", "kucoin": "KuCoin", "okx": "OKX", "mexc": "MEXC", "blofin": "BloFin", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets"}
 # Quiet, permanent facts about a source, shown under its name on the dashboard.
 NOTES = {
     "wise": "Balances only: Wise statements need SCA signing, so they are not available through the API.",
