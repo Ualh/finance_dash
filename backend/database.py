@@ -27,6 +27,7 @@ HIDDEN_SOURCES = frozenset({"neon", "finpension"})
 # The asset class of a source that holds nothing yet, or no longer: what its holdings always are.
 SOURCE_CLASS: dict[str, str] = {
     "binance": "crypto",
+    "bitget": "crypto",
     "wise": "cash",
     "neon": "cash",
     "ibkr": "stock",

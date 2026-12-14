@@ -10,7 +10,7 @@ import requests
 from backend.coins import rebuild_coins
 from backend.database import SQLiteRepository
 from backend.snapshots import record_snapshot
-from backend.sources import binance, bitcoin_wallets, ibkr, wise
+from backend.sources import binance, bitcoin_wallets, bitget, ibkr, wise
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,7 @@ class AutomaticSource:
 
 AUTOMATIC_SOURCES: list[AutomaticSource] = [
     AutomaticSource("binance", lambda repo: binance.is_configured(), lambda repo: binance.sync_binance(repo)),
+    AutomaticSource(bitget.SOURCE, lambda repo: bitget.is_configured(), lambda repo: bitget.sync_bitget(repo)),
     AutomaticSource("wise", lambda repo: wise.is_configured(), lambda repo: wise.sync_wise(repo)),
     AutomaticSource("ibkr", lambda repo: ibkr.is_configured(), lambda repo: ibkr.sync_ibkr(repo)),
     AutomaticSource(bitcoin_wallets.SOURCE, bitcoin_wallets.is_configured, bitcoin_wallets.sync_bitcoin_wallets,
@@ -48,6 +49,8 @@ def sync_failure_reason(exc: Exception) -> str:
 
     The raw error stays in the app log: it can carry a signed request URL.
     """
+    if isinstance(exc, bitget.KeyRefused):
+        return KEY_REFUSED
     if isinstance(exc, requests.Timeout):
         return TIMED_OUT
     if isinstance(exc, requests.ConnectionError):
