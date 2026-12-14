@@ -24,6 +24,7 @@ from .fx import convert as fx_convert
 from .fx import convert_to_chf
 from .history.reconstruct import MarketPrices
 from .overview import build_overview
+from .place_profit import place_profits
 from .snapshots import account_classes, monthly_history, record_snapshot
 from .stocks import Account, account_pnl, load_account, put_in, stock_pnl, stock_positions
 from .spending import recent_spending
@@ -228,6 +229,12 @@ def coins(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
 def crypto_places(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     """The wallets and exchange accounts (other than Binance) the owner confirmed as theirs."""
     return {"places": repo.list_crypto_places()}
+
+
+@app.get("/crypto/places/profit")
+def crypto_places_profit(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    """Put in, worth and profit of each exchange place with stored deposits and withdrawals, in CHF."""
+    return place_profits(repo, MarketPrices(repo))
 
 
 @app.get("/coins/{asset}/pnl")

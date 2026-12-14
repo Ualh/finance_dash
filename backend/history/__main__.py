@@ -1,4 +1,4 @@
-"""Backfill Binance, Wise and IBKR history into the local database, then rebuild the reconstructed past.
+"""Backfill Binance, Wise, IBKR and BloFin history into the local database, then rebuild the reconstructed past.
 
     python -m backend.history                  # every configured source, all reachable history
     python -m backend.history --source binance
@@ -26,12 +26,13 @@ from backend.history.binance import backfill_binance
 from backend.history.engine import date_to_ms
 from backend.history.reconstruct import rebuild
 from backend.history.wise import backfill_wise
-from backend.sources import binance, ibkr, wise
+from backend.sources import binance, blofin, ibkr, wise
 
 SOURCES = {
     "binance": (binance.is_configured, backfill_binance),
     "wise": (wise.is_configured, backfill_wise),
     "ibkr": (ibkr.is_configured, ibkr.backfill_ibkr),
+    "blofin": (blofin.is_configured, blofin.backfill_blofin),
 }
 
 

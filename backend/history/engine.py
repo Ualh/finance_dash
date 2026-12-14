@@ -1,6 +1,6 @@
 """Resumable, idempotent history backfill: walk a provider's past in small batches.
 
-Three shapes cover every history endpoint we read:
+Four shapes cover every history endpoint we read:
 - `WindowedDataset`: the API takes a start and end time and caps how wide the window
   may be (Binance deposits: under 90 days). We walk from the oldest reachable date to
   now one window at a time. When a window comes back as a full page it may have been
@@ -8,6 +8,9 @@ Three shapes cover every history endpoint we read:
 - `IdPagedDataset`: the API pages by increasing record id (Binance trades, `fromId`).
 - `ListedDataset`: the API lists every record by page number, with no time filter
   (Binance Dual Investment). Short enough to read in full on every run.
+- `CursorDataset`: the API lists every record newest first, a page at a time, each page asking for the
+  records older than the last one seen (BloFin and OKX deposits, withdrawals, fills, closed positions).
+  Read in full on every run.
 
 After every batch the rows and the resume position are written in one transaction
 (`SQLiteRepository.save_history_batch`), so an interrupted run resumes where it stopped
@@ -160,7 +163,24 @@ class ListedDataset:
         return f"{self.source}.{self.name}"
 
 
-Dataset = Union[WindowedDataset, IdPagedDataset, ListedDataset]
+@dataclass(frozen=True)
+class CursorDataset:
+    source: str
+    name: str
+    # The records older than `cursor` (the newest ones when it is None), newest first, at most `page_size`.
+    fetch: Callable[[Optional[str]], list[dict]]
+    # The cursor that asks for what comes after `row`.
+    cursor_of: Callable[[dict], str]
+    record_id: Callable[[dict], str]
+    occurred_at: Callable[[dict], object]
+    page_size: int
+
+    @property
+    def key(self) -> str:
+        return f"{self.source}.{self.name}"
+
+
+Dataset = Union[WindowedDataset, IdPagedDataset, ListedDataset, CursorDataset]
 
 
 @dataclass
@@ -249,6 +269,20 @@ def _run_listed(repo: SQLiteRepository, ds: ListedDataset, result: DatasetResult
         page += 1
 
 
+def _run_cursor(repo: SQLiteRepository, ds: CursorDataset, result: DatasetResult) -> None:
+    cursor: Optional[str] = None
+    while True:
+        rows = ds.fetch(cursor)
+        if rows:
+            cursor = ds.cursor_of(rows[-1])
+        result.new += repo.save_history_batch(ds.source, ds.name, _records(ds, rows), ds.key, cursor)
+        result.batches += 1
+        result.fetched += len(rows)
+        logger.info("%s page %d: %d rows", ds.key, result.batches, len(rows))
+        if len(rows) < ds.page_size:
+            break
+
+
 def run_dataset(repo: SQLiteRepository, ds: Dataset, now_ms: Optional[int] = None,
                 since_ms: Optional[int] = None, restart: bool = False) -> DatasetResult:
     """Backfill one dataset. A failure stops this dataset only; its saved position is kept."""
@@ -259,6 +293,8 @@ def run_dataset(repo: SQLiteRepository, ds: Dataset, now_ms: Optional[int] = Non
             _run_windowed(repo, ds, result, now_ms, since_ms, restart)
         elif isinstance(ds, ListedDataset):
             _run_listed(repo, ds, result)
+        elif isinstance(ds, CursorDataset):
+            _run_cursor(repo, ds, result)
         else:
             _run_id_paged(repo, ds, result, restart)
     except ProviderRefused as exc:

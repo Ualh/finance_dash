@@ -32,6 +32,7 @@ SOURCE_CLASS: dict[str, str] = {
     "kucoin": "crypto",
     "okx": "crypto",
     "mexc": "crypto",
+    "blofin": "crypto",
     "wise": "cash",
     "neon": "cash",
     "ibkr": "stock",

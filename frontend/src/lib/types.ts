@@ -211,6 +211,47 @@ export interface PnlResponse {
   points: PnlPoint[];
 }
 
+/** What an exchange's trading made, in CHF; null where a day's rate is missing. Already inside the profit, never added to it. */
+export interface PlaceExplanation {
+  realised_pnl_chf: number | null;
+  /** Negative: what the fills paid. */
+  trading_fees_chf: number | null;
+  /** Negative when paid. */
+  funding_fees_chf: number | null;
+  fills: number;
+  closed_positions: number;
+  liquidated_positions: number;
+  /** The profit those three do not explain: coins still held that moved in price, tokens withdrawn. */
+  unexplained_chf: number | null;
+}
+
+/** An exchange place: what was put in (deposits less withdrawals at each day's value), what it is worth, the difference. */
+export interface PlaceProfit {
+  key: string;
+  name: string;
+  /** The first deposit's day. */
+  since: string;
+  worth_chf: number | null;
+  /** Null while a flow has no price, never zero. */
+  put_in_chf: number | null;
+  deposited_chf: number;
+  withdrawn_chf: number;
+  profit_chf: number | null;
+  /** With put in unknown only for withdrawals, the profit is at least this. */
+  profit_at_least_chf: number | null;
+  /** What came from another of the owner's places (a Binance withdrawal), part of put in. */
+  from_other_places_chf: number | null;
+  /** Flows no market prices, negative when taken out. */
+  unpriced: { coin: string; amount: number; day: string }[];
+  explanation: PlaceExplanation | null;
+}
+
+export interface PlacesProfitResponse {
+  places: PlaceProfit[];
+  /** Money from outside the owner's places; a transfer between two of them counts in neither. */
+  external_put_in_chf: number | null;
+}
+
 /** One IBKR stock held now: a coin's figures, plus what it is. `asset` is its ticker. */
 export interface StockPosition extends CoinPosition {
   /** IBKR's id for the instrument. */

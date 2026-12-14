@@ -13,6 +13,9 @@ OKX's API gives no past balances (its ledger lists movements, not balances, and 
 past can be rebuilt: the app's record of OKX starts the day it is first read (`history.reconstruct.okx_reconstruction`
 says so as a gap).
 
+The deposits and withdrawals OKX serves (`backend.history.okx`) are the money put into the account: its profit is
+what it is worth less that (`backend.flows`). Reading them never fails the balances.
+
 Only GET requests to the paths in `READ_ONLY_PATHS` are ever sent: a key with trade or withdraw permission still
 cannot be used to trade, transfer or withdraw through this module.
 """
@@ -31,6 +34,7 @@ import requests
 
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
+from backend.history import okx as history
 from backend.history.reconstruct import rebuild_okx
 from backend.sources.binance import usd_price
 from backend.sources.ipv4 import ipv4_session
@@ -52,7 +56,7 @@ SAVINGS_BALANCE = "/api/v5/finance/savings/balance"
 STAKING_ORDERS = "/api/v5/finance/staking-defi/orders-active"
 ASSET_VALUATION = "/api/v5/asset/asset-valuation"
 TICKERS = "/api/v5/market/tickers"
-READ_ONLY_PATHS = frozenset({TRADING_BALANCE, FUNDING_BALANCE, SAVINGS_BALANCE, STAKING_ORDERS, ASSET_VALUATION, TICKERS})
+READ_ONLY_PATHS = frozenset({TRADING_BALANCE, FUNDING_BALANCE, SAVINGS_BALANCE, STAKING_ORDERS, ASSET_VALUATION, TICKERS}) | history.HISTORY_PATHS
 
 TRADING, FUNDING, EARN, STAKING = "Trading", "Funding", "Earn", "Staking"
 # The part of OKX's own valuation each account is counted in. Its "classic" part (the legacy account) is never read.
@@ -200,8 +204,18 @@ def sync_okx(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = No
         logger.info("No OKX account holds anything")
         holdings = [_holding(f"{LABEL} {TRADING}", 0.0, 0.0, "USDT")]
     repo.replace_source_holdings(SOURCE, "api", holdings)
+    refresh_history(repo)
     refresh_past(repo)
     return len(holdings)
+
+
+def refresh_history(repo: SQLiteRepository) -> None:
+    """Store the deposits and withdrawals OKX serves that are not stored yet. A failure never fails the sync."""
+    try:
+        for result in history.refresh(repo, _get):
+            logger.info("%s", result.line())
+    except Exception:
+        logger.exception("reading OKX's deposits and withdrawals failed; what is stored is kept")
 
 
 def refresh_past(repo: SQLiteRepository) -> None:

@@ -1,6 +1,6 @@
 # finance_dash
 
-Local-first personal finance dashboard. Sync Binance, Bitget, Bybit, KuCoin, OKX, MEXC, Wise and IBKR (plus any
+Local-first personal finance dashboard. Sync Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise and IBKR (plus any
 holding typed by hand) into a single SQLite database, then view everything
 through a clean React dashboard.
 
@@ -60,6 +60,7 @@ a bank feeds.
 | **KuCoin** | Automatic | Read-only API key (key, secret and passphrase), requested over IPv4 only because the key is bound to the machine's IPv4 address. `GET /api/v1/accounts` lists every coin held in the Spot-side accounts (main, trade, margin, high-frequency) and the futures account is read per settlement coin (USDT, USDC, XBT); each coin is valued at KuCoin's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin no KuCoin pair prices is left out and named in the app log. Only GET requests to three read paths are ever sent. Isolated margin and Earn are not read. |
 | **OKX** | Automatic | API key (key, secret and passphrase), requested over IPv4 only because the key is bound to the machine's IPv4 address. Only GET requests are sent, to a fixed list of read endpoints (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trade or withdraw permission is still only read. The trading account (`/api/v5/account/balance`, each coin at OKX's own USD value), the funding account (`/api/v5/asset/balances`), Simple Earn flexible savings (`/api/v5/finance/savings/balance`) and active staking and DeFi orders (`/api/v5/finance/staking-defi/orders-active`) are read coin by coin; whatever OKX gives no USD value is valued at OKX's public spot prices (stablecoins at 1 USD), then the ECB's USD/CHF rate, one line per account and coin. A coin no OKX pair prices is left out and named in the app log, and so is any part of the account that OKX's own valuation puts above zero while nothing was read there (for instance its legacy Classic account). |
 | **MEXC** | Automatic | API key and secret, requested over IPv4 only because the key is bound to the machine's IPv4 address. Only GET requests to three read paths are sent (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or withdrawal permissions is still only read. `GET /api/v3/account` lists every coin in the spot account, free or in an order, and `GET /api/v1/private/account/assets` the futures account's equity per coin; each coin is valued at MEXC's public spot prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin no MEXC pair prices is left out and named in the app log. MEXC's Earn and staking products have no endpoint and are not read. |
+| **BloFin** | Automatic | API key, secret and passphrase. Only GET requests are sent, to a fixed list of read endpoints (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or withdrawal permissions is still only read. The futures account (`/api/v1/account/balance`, each coin at BloFin's own USD value) and the spot, funding, earn and copy-trading accounts (`/api/v1/asset/balances`, valued at BloFin's public tickers, stablecoins at 1 USD, then the ECB's USD/CHF rate) are read coin by coin, one line per account and coin. A coin no BloFin pair prices is left out and named in the app log. Its whole history (deposits, withdrawals, closed positions, fills, funding fees) is stored too, and the Crypto page shows what was put in, what BloFin is worth and the difference. |
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
 | **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value, each stock, and its whole history since the account opened (see the Stocks page). |
 | **Bitcoin wallets** | Automatic | No key. The Bitcoin addresses of each open wallet place (below), read from the public mempool.space API: what the chain confirmed they received less what they spent, valued in CHF at Binance's public BTC price. One line per wallet, with the BTC amount. |
@@ -156,6 +157,9 @@ What stays out of reach:
 - **MEXC's past**: MEXC gives no balance history, so the app's record of it starts the day it is first
   read, and the net-worth page lists "MEXC until <that month>" under the curve as not counted (see
   `docs/adr/0010-mexc-over-ipv4-by-get-only.md`).
+- **BloFin's past**: BloFin gives no balance history, so the app's record of it starts the day it is first read,
+  and the net-worth page lists "BloFin until <that month>" under the curve as not counted (see
+  `docs/adr/0011-blofin-by-get-only-and-exchange-profit-is-worth-less-money-put-in.md`).
 - **Old Binance rewards**: Binance does not serve its oldest ones. A coin held
   that the stored history does not explain shows as "Not in history" on the Crypto page.
 
@@ -178,6 +182,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | KuCoin | Not rebuilt: KuCoin gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | OKX | Not rebuilt: OKX offers no past balances | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | MEXC | Not rebuilt: MEXC gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
+| BloFin | Not rebuilt: BloFin gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | Bitcoin wallets | The coins the chain confirmed in each open wallet up to each month-end, from the month the first ones arrived, valued at Binance's monthly BTCUSDT close and the ECB USD/CHF rate like the Binance coins. Every wallet sync rebuilds it | Never: the explorer lists every confirmed transaction |
 
 A stretch that cannot be rebuilt is stored in `history_gaps`, listed under the curve
@@ -208,6 +213,19 @@ end of every backfill; to run it alone (for instance after deploying a change to
 It prints one line per account (months rebuilt, gaps, coins without a price) and replaces the
 previous reconstruction in one transaction; if it cannot fetch a price or the USD/CHF rate, it
 keeps the previous one and exits 1.
+
+Under the coins, **Other exchanges** lists each exchange whose deposits and withdrawals are stored (BloFin,
+OKX), as the Stocks page lists the IBKR account: what was **put in** (deposits less withdrawals, each at its
+day's CHF value: a stablecoin at 1 USD through the ECB rate, any other coin at its Binance month close), what the
+exchange is worth now, and the difference, its profit. A flow no rate reaches makes what was put in unknown, never
+zero, and the page names it; a withdrawn token no market prices makes the put in unknown, and the page then shows the least the profit
+can be. A transfer from Binance that an exchange credited (same coin, same
+amount within the fee, within a day) counts in that exchange's put in and is said to have come from your other
+accounts, but the money from outside all of them counts it once (`GET /crypto/places/profit`,
+`external_put_in_chf`). Under BloFin's profit, the page lists what its trading made: realised profit and loss, trading
+fees, funding fees and what none of them explains. They are already inside the profit and never added to it.
+BloFin's history is read at every sync; to read it alone: `.venv/bin/python -m backend.history --source blofin`
+(the first run walks its funding fees a week at a time, so it takes a minute or two).
 
 ### Crypto places (wallets and exchange accounts besides Binance)
 
@@ -310,6 +328,11 @@ net-worth curve and sources moved to `/net-worth`, and the page needs no new dat
   address (KuCoin accepts a key from a bound address only; the app connects to KuCoin over IPv4 for that
   reason). Put `KUCOIN_API_KEY`, `KUCOIN_API_SECRET` and `KUCOIN_API_PASSPHRASE` in `.env`. A key KuCoin
   refuses shows as "refused the API key" on the dashboard.
+
+- **BloFin**: create an API key in BloFin's API management with only the *Read* permission (no trading, no
+  transfers, no withdrawals) and a passphrase of your choice. Put `BLOFIN_API_KEY`, `BLOFIN_API_SECRET` and
+  `BLOFIN_API_PASSPHRASE` in `.env`. A key BloFin refuses shows as "refused the API key" on the dashboard. BloFin
+  keys expire (90 days by default): create a new one then.
 
 - **MEXC**: create an API key in MEXC's API management with only the read permissions (no trading, no
   withdrawals) and bind it to the server's IPv4 address (the app connects to MEXC over IPv4 for that reason).
@@ -425,7 +448,7 @@ while nobody is logged in):
 
 | Unit | What it does |
 |------|--------------|
-| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Bitget, Bybit, KuCoin, OKX, MEXC, Wise, IBKR) and writes the day's snapshot. When every source fails (the endpoint answers 502) or the app is down, the service tries again every hour, up to 5 times |
+| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise, IBKR) and writes the day's snapshot. When every source fails (the endpoint answers 502) or the app is down, the service tries again every hour, up to 5 times |
 | `finance-dash-backup.timer` | 06:30 daily: `python -m backend.backup`, a consistent SQLite copy in `~/backups/finance_dash/`, last 30 kept |
 
 To install them on a new machine: copy `deploy/systemd/finance-dash-*.service`
@@ -480,6 +503,7 @@ Every change (sync, manual value) rewrites today's snapshot, so the curve and
 | `KUCOIN_API_KEY` / `KUCOIN_API_SECRET` / `KUCOIN_API_PASSPHRASE` | For KuCoin | — | Read-only KuCoin key, its secret and its passphrase |
 | `OKX_API_KEY` / `OKX_API_SECRET` / `OKX_API_PASSPHRASE` | For OKX | — | OKX key, its secret and its passphrase (read-only recommended) |
 | `MEXC_API_KEY` / `MEXC_API_SECRET` | For MEXC | — | MEXC key (read-only recommended) and its secret |
+| `BLOFIN_API_KEY` / `BLOFIN_API_SECRET` / `BLOFIN_API_PASSPHRASE` | For BloFin | — | Read-only BloFin key, its secret and its passphrase |
 | `WISE_API_TOKEN` | For Wise | — | Wise personal token (read only) |
 | `WISE_PROFILE_ID` | No | personal profile | Wise profile to read |
 | `IBKR_FLEX_TOKEN` / `IBKR_FLEX_QUERY_ID` | For IBKR | — | Flex Web Service token and Activity Flex Query id |
@@ -498,7 +522,7 @@ finance_dash/
 │   ├── database.py      # SQLite repository
 │   ├── csv_source/      # Neon CSV parser (hidden source)
 │   ├── fx/              # FX rate service
-│   ├── sources/         # Binance, Bitget, Bybit, KuCoin, OKX, MEXC, Wise, IBKR adapters and the Bitcoin wallets reader
+│   ├── sources/         # Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise, IBKR adapters and the Bitcoin wallets reader
 │   ├── sync/            # Sync engine (automatic sources)
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
