@@ -111,13 +111,26 @@ The money deposited into the IBKR account less the money taken out, each in CHF 
 rate. The account's profit is its worth less what was put in, so a deposit is never profit; on
 the account's profit-and-loss line, what was put in stands where a coin's **Cost** stands. Shares
 transferred in from elsewhere make it unknown.
-An exchange *Place* with stored deposits and withdrawals (BloFin, OKX) has a put in too, worked the same way:
+An exchange *Place* with stored deposits and withdrawals (BloFin, OKX, Capital.com) has a put in too, worked the same way:
 a stablecoin at one USD, any other coin at its Binance month close. A flow no rate reaches makes it unknown,
 never zero. A transfer between two of the owner's places (a Binance withdrawal an exchange credited) is money
 in for that exchange but not money from outside: a figure for all the places counts it once.
 What an exchange's trading made (realised profit and loss, trading fees, funding fees) is explanation shown
 beside its profit, never added to it.
 _Avoid_: invested, contributions.
+
+**Trading**:
+A stored record flagged as trading (`history_records.trading`), so a page can pick trading out from the rest. Every
+record of a **Trading account** is.
+
+**Trading account**:
+An account kept for trading rather than holding: Capital.com, whose leveraged deals (CFDs) left it with what its
+statement's ledger shows. Its realised losses and gains are inside its profit (worth less put in), like any exchange's.
+_Avoid_: broker (IBKR is one too), CFD account.
+
+**Statement**:
+The files an account's provider lets the owner download when it has no read-only key (Capital.com): loaded by hand,
+stored by the provider's own ids, refused whole when its ledger does not hold together.
 
 ### Overview
 

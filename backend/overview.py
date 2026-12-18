@@ -48,6 +48,7 @@ UNKNOWN_INCOME = {
     "blofin": "BloFin's income cannot be worked out from what is stored.",
     "ibkr": "IBKR's income cannot be worked out from what is stored.",
     WALLETS: "Bitcoin in a wallet pays no income the app reads.",
+    "capital_com": "A trading account: what its trading made is its profit, not income.",
 }
 MANUAL_INCOME = "It is not tracked for a holding typed in by hand."
 

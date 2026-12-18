@@ -14,8 +14,8 @@ as the IBKR account's is (`backend.stocks`). A deposit is never profit.
   any figure for the portfolio as a whole. The transfer is matched by coin, amount (within the withdrawal fee)
   and day (within one).
 - What the account's trading made (**realised profit and loss**, **trading fees**, **funding fees**) is only
-  ever explanation (`blofin_explanation`): it is already inside worth less put in, so it is shown beside the profit
-  and never added to it.
+  ever explanation (`blofin_explanation`, `capital_com_explanation`): it is already inside worth less put in, so it
+  is shown beside the profit and never added to it.
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from typing import Iterable, Optional
 
 from backend.database import SQLiteRepository
 from backend.history import blofin as blofin_history
+from backend.history import capital_com as capital_com_history
 from backend.history.reconstruct import PriceBook, _crypto_deposit, _crypto_withdrawal
 
 DEPOSITS, WITHDRAWALS = "deposits", "withdrawals"
@@ -39,22 +40,37 @@ TRANSFER_TOLERANCE = 1e-6
 
 @dataclass(frozen=True)
 class Fields:
-    """Where one exchange keeps a flow in its records, and which states of it count as having happened."""
+    """Where one exchange keeps a flow in its records, and which states of it count as having happened.
+
+    A place that keeps every movement in one ledger names it (`dataset`) and the field and value that make a row
+    this flow (`kind`); otherwise the flow has a dataset of its own, named after it.
+    """
 
     coin: str
     amount: str
     done: frozenset[str]
     sign: int
     fee: Optional[str] = None
+    state: str = "state"
+    dataset: Optional[str] = None
+    kind: Optional[tuple[str, str]] = None
 
 
 # state: BloFin credits a deposit in 1 and completes a withdrawal in 3; OKX credits a deposit in 1 or 2
-# and completes a withdrawal in 2. Everything else is pending, failed or cancelled.
+# and completes a withdrawal in 2. Everything else is pending, failed or cancelled. Capital.com's funds
+# history is its ledger: a movement happened when it is processed, and its amount is signed.
+_CAPITAL_COM = {"state": "Status", "dataset": capital_com_history.FUNDS}
 FIELDS: dict[tuple[str, str], Fields] = {
     ("blofin", DEPOSITS): Fields("currency", "amount", frozenset({"1"}), +1),
     ("blofin", WITHDRAWALS): Fields("currency", "amount", frozenset({"3"}), -1, fee="fee"),
     ("okx", DEPOSITS): Fields("ccy", "amt", frozenset({"1", "2"}), +1),
     ("okx", WITHDRAWALS): Fields("ccy", "amt", frozenset({"2"}), -1, fee="fee"),
+    (capital_com_history.SOURCE, DEPOSITS): Fields(
+        "Currency", "Amount", frozenset({capital_com_history.PROCESSED}), +1,
+        kind=("Type", capital_com_history.DEPOSIT), **_CAPITAL_COM),
+    (capital_com_history.SOURCE, WITHDRAWALS): Fields(
+        "Currency", "Amount", frozenset({capital_com_history.PROCESSED}), -1,
+        kind=("Type", capital_com_history.WITHDRAWAL), **_CAPITAL_COM),
 }
 PLACES = tuple(sorted({place for place, _ in FIELDS}))
 
@@ -69,16 +85,20 @@ class Flow:
     counterparty: Optional[str] = None
 
 
+def _is_flow(row: dict, fields: Fields) -> bool:
+    return str(row.get(fields.state)) in fields.done and (fields.kind is None or row.get(fields.kind[0]) == fields.kind[1])
+
+
 def _flows(repo: SQLiteRepository, place: str) -> list[Flow]:
     flows = []
     for dataset in (DEPOSITS, WITHDRAWALS):
         fields = FIELDS[(place, dataset)]
-        for record in repo.list_history_records(place, dataset):
+        for record in repo.list_history_records(place, fields.dataset or dataset):
             row = json.loads(record["payload"])
-            if str(row.get("state")) in fields.done and record["occurred_at"]:
+            if _is_flow(row, fields) and record["occurred_at"]:
                 fee = float(row.get(fields.fee) or 0) if fields.fee else 0.0
                 flows.append(Flow(place, record["occurred_at"][:10], str(row[fields.coin]).upper(),
-                                  fields.sign * float(row[fields.amount]), fee))
+                                  fields.sign * abs(float(row[fields.amount])), fee))
     return sorted(flows, key=lambda f: (f.day, f.coin, f.amount))
 
 
@@ -214,4 +234,35 @@ def blofin_explanation(repo: SQLiteRepository, prices: PriceBook) -> Optional[di
         "fills": len(fills),
         "closed_positions": len(positions),
         "liquidated_positions": sum(1 for p in positions if float(p.get("liquidationPositions") or 0) > 0),
+    }
+
+
+def capital_com_explanation(repo: SQLiteRepository, prices: PriceBook) -> Optional[dict]:
+    """What Capital.com's trading made, in CHF at each day's rate, from its ledger (the funds history).
+
+    Realised is what the closed deals, their corrections and the dividend adjustments added to the balance; funding is
+    the overnight swaps; fees are the rebates (a deal's spread is inside its realised result). The deals and the ones
+    Capital.com closed out itself come from the trades history. None while no movement of its trading is stored.
+    """
+    history = capital_com_history
+    trading = [m for m in history.stored_ledger(repo) if m.type not in (history.DEPOSIT, history.WITHDRAWAL)]
+    if not trading:
+        return None
+
+    def made(types: frozenset[str]) -> Optional[float]:
+        sums: dict[tuple[str, str], float] = defaultdict(float)
+        for movement in trading:
+            if movement.type in types:
+                sums[(movement.day, movement.currency)] += movement.amount
+        return _in_chf(sums, prices)
+
+    deals = history.stored_rows(repo, history.TRADES)
+    closed = [d for d in deals if d["Status"] == history.CLOSED]
+    return {
+        "realised_pnl_chf": made(history.REALISED),
+        "trading_fees_chf": made(history.FEES),
+        "funding_fees_chf": made(history.FUNDING),
+        "fills": sum(1 for d in deals if d["Status"] in (history.OPENED, history.CLOSED)),
+        "closed_positions": sum(1 for m in trading if m.type == history.TRADE),
+        "liquidated_positions": sum(1 for d in closed if d["Source"] == history.CLOSE_OUT),
     }

@@ -7,6 +7,14 @@ function tone(amount: number): Tone {
   return rounded > 0 ? "up" : rounded < 0 ? "down" : "flat";
 }
 
+/** The parts of a place's line: what kind of account it is (a trading account says so), what went in, since when. */
+export function placeDetail(place: PlaceProfit, money: (amount: number) => string, month: (day: string) => string): string {
+  const putIn = place.put_in_chf === null ? "Put in unknown" : `Put in ${money(place.put_in_chf)}`;
+  return [place.trading ? "Trading account" : null, putIn, `since ${month(place.since)}`]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
 /** What an exchange made: its profit (worth less what was put in), a floor of it, or nothing known. */
 export type PlaceChange =
   | { kind: "profit" | "at_least"; amount: number; tone: Tone }
@@ -51,7 +59,7 @@ export function explanationFigures(explanation: PlaceExplanation): { label: stri
     { label: "Realised profit and loss", amount: explanation.realised_pnl_chf },
     { label: "Trading fees", amount: explanation.trading_fees_chf },
     { label: "Funding fees", amount: explanation.funding_fees_chf },
-    { label: "Coins still held and tokens withdrawn", amount: explanation.unexplained_chf },
+    { label: "Coins still held, tokens withdrawn and exchange rates", amount: explanation.unexplained_chf },
   ];
 }
 

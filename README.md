@@ -1,7 +1,7 @@
 # finance_dash
 
-Local-first personal finance dashboard. Sync Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise and IBKR (plus any
-holding typed by hand) into a single SQLite database, then view everything
+Local-first personal finance dashboard. Sync Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise and IBKR (plus
+Capital.com from its statement files and any holding typed by hand) into a single SQLite database, then view everything
 through a clean React dashboard.
 
 ## Architecture
@@ -64,6 +64,7 @@ a bank feeds.
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
 | **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value, each stock, and its whole history since the account opened (see the Stocks page). |
 | **Bitcoin wallets** | Automatic | No key. The Bitcoin addresses of each open wallet place (below), read from the public mempool.space API: what the chain confirmed they received less what they spent, valued in CHF at Binance's public BTC price. One line per wallet, with the BTC amount. |
+| **Capital.com** | Statement file | No key: any key Capital.com makes can trade. The owner downloads a statement (its funds, trades and orders history, as CSV) and it is loaded by hand (below). Its worth is the account's last balance, in its currency at today's rate. |
 | **Cash withdrawals** | Manual | Amount, date and an optional note on the Update page. |
 | **Other holdings** | Manual | Any account in any currency (converted to CHF) from the Update page. |
 
@@ -184,6 +185,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | MEXC | Not rebuilt: MEXC gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | BloFin | Not rebuilt: BloFin gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | Bitcoin wallets | The coins the chain confirmed in each open wallet up to each month-end, from the month the first ones arrived, valued at Binance's monthly BTCUSDT close and the ECB USD/CHF rate like the Binance coins. Every wallet sync rebuilds it | Never: the explorer lists every confirmed transaction |
+| Capital.com | The balance its ledger (the statement's funds history) gives after the last movement by each month-end, from the month of the first, at the ECB rate of the account's currency; a deal still open at a month-end is not in it. Loading a statement rebuilds it | Never: the ledger starts from the empty account |
 
 A stretch that cannot be rebuilt is stored in `history_gaps`, listed under the curve
 ("Not counted: …") and left out of the months it covers; a month no account is known for is a
@@ -215,17 +217,39 @@ previous reconstruction in one transaction; if it cannot fetch a price or the US
 keeps the previous one and exits 1.
 
 Under the coins, **Other exchanges** lists each exchange whose deposits and withdrawals are stored (BloFin,
-OKX), as the Stocks page lists the IBKR account: what was **put in** (deposits less withdrawals, each at its
+OKX, and Capital.com, marked as a trading account), as the Stocks page lists the IBKR account: what was **put in** (deposits less withdrawals, each at its
 day's CHF value: a stablecoin at 1 USD through the ECB rate, any other coin at its Binance month close), what the
 exchange is worth now, and the difference, its profit. A flow no rate reaches makes what was put in unknown, never
 zero, and the page names it; a withdrawn token no market prices makes the put in unknown, and the page then shows the least the profit
 can be. A transfer from Binance that an exchange credited (same coin, same
 amount within the fee, within a day) counts in that exchange's put in and is said to have come from your other
 accounts, but the money from outside all of them counts it once (`GET /crypto/places/profit`,
-`external_put_in_chf`). Under BloFin's profit, the page lists what its trading made: realised profit and loss, trading
-fees, funding fees and what none of them explains. They are already inside the profit and never added to it.
+`external_put_in_chf`). Under BloFin's and Capital.com's profit, the page lists what their trading made: realised profit
+and loss, trading fees, funding fees and what none of them explains (coins still held, tokens withdrawn, exchange
+rates). They are already inside the profit and never added to it.
 BloFin's history is read at every sync; to read it alone: `.venv/bin/python -m backend.history --source blofin`
 (the first run walks its funding fees a week at a time, so it takes a minute or two).
+
+### Capital.com statements
+
+Capital.com has no read-only API key, so its history comes from a statement the owner downloads (on capital.com:
+LIVE, Statements, New statement, from the first deposit until today). The export is three CSV files; load them on the
+machine that holds the database:
+
+```bash
+.venv/bin/python -m backend.capital_com funds_history.csv leveraged_trades_history.csv leveraged_orders_history.csv
+```
+
+Every row is stored in `history_records` under Capital.com's own id (source `capital_com`, datasets `funds`, `trades`,
+`orders`) and flagged as trading (`trading = 1`), so loading a file again, or a later statement that overlaps, never
+counts a row twice. The funds history is the account's ledger: a processed deposit or withdrawal is money put in or
+taken out; every other processed movement is what the trading made (a closed deal, a correction, a dividend
+adjustment, an overnight swap, a rebate). Nothing is stored when a file is not a Capital.com statement, a movement's
+type is not known, or the ledger does not start from an empty account with each movement explaining its balance.
+The command then sets Capital.com's worth (the last balance), records today's snapshot, rebuilds its past and prints
+what was stored, what was put in and taken out, what the trading made by type, and what was not counted (a declined
+deposit). The orders history is kept, not read. The figure goes stale after 35 days like any other: load a newer
+statement then.
 
 ### Crypto places (wallets and exchange accounts besides Binance)
 
@@ -486,7 +510,7 @@ to the public internet; only Tailscale peers should reach it.
 ```
 
 Configured automatic sources are listed even before their first sync, and every
-holding typed by hand is listed. A source is stale when its figure is more than
+holding typed by hand or loaded from a statement (`kind` `statement`, Capital.com) is listed. A source is stale when its figure is more than
 35 days old (automatic sources count from their last good sync). An empty
 `stale` list means nothing needs attention.
 
@@ -526,6 +550,7 @@ finance_dash/
 │   ├── sync/            # Sync engine (automatic sources)
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
+│   ├── capital_com.py   # Load a Capital.com statement (python -m backend.capital_com)
 │   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
 │   ├── income.py        # Passive income per source: Binance rewards, Wise interest, IBKR dividends
 │   ├── overview.py      # Overview page: income statement and balance sheet, passive income against costs
