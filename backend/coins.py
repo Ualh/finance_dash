@@ -11,7 +11,9 @@ Two halves meet here:
     close;
   - a swap (Convert, Auto-Invest, Dual Investment, trade, dust, token swap) hands the cost of
     what left to what came in;
-  - a withdrawal or a sale takes its share of the cost out; rewards come in at no cost;
+  - a withdrawal or a sale takes its share of the cost out; rewards come in at no cost; what each
+    withdrawal took out of the cost, and how much of what left the history held, is kept for the
+    wallet it reached (`backend.wallet_cost`);
   - a coin leaving that the history never saw come in was bought somewhere the API does not
     show: that part is counted at its month close, so the coin it became still has a cost.
 - The **coin balances**, refreshed by every sync (`sources.binance.sync_binance`): what each
@@ -93,6 +95,8 @@ class _Ledger:
     def __init__(self, prices: PriceBook) -> None:
         self.prices = prices
         self.coins: dict[str, CoinHistory] = {}
+        # Binance's withdrawal id -> how much of what left the history held, and the cost that left with it.
+        self.withdrawals: dict[str, tuple[float, float]] = {}
 
     def coin(self, asset: str) -> CoinHistory:
         return self.coins.setdefault(asset, CoinHistory(asset))
@@ -106,8 +110,8 @@ class _Ledger:
         rate = self.prices.chf_rate(binance_asset(currency), day)
         return amount * rate if rate is not None else self.market_chf(binance_asset(currency), amount, day)
 
-    def take(self, asset: str, qty: float, day: date) -> float:
-        """Remove `qty` of `asset`; returns the cost that leaves with it."""
+    def take_held(self, asset: str, qty: float) -> tuple[float, float]:
+        """Remove up to `qty` of `asset` from what the history holds; returns how much it held of it, and its cost."""
         coin = self.coin(asset)
         held = max(coin.quantity, 0.0)
         explained = min(qty, held)
@@ -116,6 +120,11 @@ class _Ledger:
         coin.quantity = held - explained
         if coin.quantity <= DUST:
             coin.quantity, coin.cost_chf = 0.0, 0.0
+        return explained, cost
+
+    def take(self, asset: str, qty: float, day: date) -> float:
+        """Remove `qty` of `asset`; returns the cost that leaves with it."""
+        explained, cost = self.take_held(asset, qty)
         if qty - explained > DUST:
             cost += self.market_chf(asset, qty - explained, day)
         return cost
@@ -140,6 +149,12 @@ class _Ledger:
             return 0.0
         return None
 
+    def withdraw(self, flow: Flow, net: dict[str, float]) -> None:
+        """Coins leave the account with their share of the cost; nothing comes in for them to hand it to."""
+        left = [self.take_held(asset, -qty) for asset, qty in net.items() if qty < -DUST]
+        if flow.row.get("id"):
+            self.withdrawals[str(flow.row["id"])] = (sum(q for q, _ in left), sum(c for _, c in left))
+
     def apply(self, flow: Flow) -> None:
         day = _day(flow)
         net: dict[str, float] = defaultdict(float)
@@ -147,6 +162,9 @@ class _Ledger:
             asset = binance_asset(raw)
             net[asset] += qty
             self.coin(asset).flows[_kind(flow, asset)] += qty
+        if flow.dataset == "withdrawals":
+            self.withdraw(flow, net)
+            return
         moved = sum(self.take(a, -q, day) for a, q in net.items() if q < -DUST)
         incoming = {a: q for a, q in net.items() if q > DUST}
         if incoming:
@@ -175,10 +193,20 @@ def _replay(records: dict[str, list[dict]], prices: PriceBook, stop: Optional[da
     return ledger, noted
 
 
+def _history_rows(ledger: _Ledger) -> list[dict]:
+    return [coin.as_row() for coin in sorted(ledger.coins.values(), key=lambda c: c.asset)]
+
+
+def _withdrawal_rows(ledger: _Ledger) -> list[dict]:
+    """Every crypto withdrawal, by Binance's id: the cost in CHF it took out of Binance, and the quantity that cost
+    was for (fee included). Any more that left was not in history: its cost is unknown."""
+    return [{"withdrawal_id": key, "quantity": qty, "cost_chf": cost} for key, (qty, cost) in ledger.withdrawals.items()]
+
+
 def coin_histories(records: dict[str, list[dict]], prices: PriceBook) -> list[dict]:
     """Per coin, from the stored Binance history: recorded quantities by kind, and the cost of what is left."""
     ledger, _ = _replay(records, prices)
-    return [coin.as_row() for coin in sorted(ledger.coins.values(), key=lambda c: c.asset)]
+    return _history_rows(ledger)
 
 
 def coin_month_ends(records: dict[str, list[dict]], prices: PriceBook, today: date) -> list[dict]:
@@ -199,11 +227,12 @@ def coin_month_ends(records: dict[str, list[dict]], prices: PriceBook, today: da
 
 
 def rebuild_coins(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
-    """Replace every coin's story, and its month ends, with ones rebuilt from the stored Binance history."""
+    """Replace every coin's story, its month ends and its withdrawals' cost with ones rebuilt from the stored history."""
     records, prices = binance_history(repo), prices or MarketPrices(repo)
-    histories = coin_histories(records, prices)
+    ledger, _ = _replay(records, prices)
+    histories = _history_rows(ledger)
     months = coin_month_ends(records, prices, today or datetime.now(timezone.utc).date())
-    repo.replace_coin_history(histories, months)
+    repo.replace_coin_history(histories, months, _withdrawal_rows(ledger))
     return f"coins: {len(histories)} with a Binance history"
 
 

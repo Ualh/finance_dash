@@ -1,4 +1,4 @@
-import type { PlaceExplanation, PlaceProfit } from "./types";
+import type { PlaceExplanation, PlaceProfit, WalletCost } from "./types";
 
 export type Tone = "up" | "down" | "flat";
 
@@ -67,4 +67,21 @@ export function explanationFigures(explanation: PlaceExplanation): { label: stri
 export function tradingSummary(explanation: PlaceExplanation): string {
   const closed = `${explanation.closed_positions} closed ${explanation.closed_positions === 1 ? "position" : "positions"}`;
   return explanation.liquidated_positions > 0 ? `${closed}, ${explanation.liquidated_positions} liquidated` : closed;
+}
+
+/** A wallet's change: what its costed coins are worth over their cost; unknown while none has a cost, never zero. */
+export function walletChange(wallet: WalletCost): PlaceChange {
+  if (wallet.profit_chf === null) return { kind: "unknown", tone: "flat" };
+  return { kind: "profit", amount: wallet.profit_chf, tone: tone(wallet.profit_chf) };
+}
+
+const SATOSHI = 1e-8;
+
+/** The bitcoin a wallet holds with no known cost, by where it came from; each only while a satoshi or more is left. */
+export function uncostedBtc(wallet: WalletCost): { from: "not_in_history" | "elsewhere"; btc: number }[] {
+  const parts = [
+    { from: "not_in_history" as const, btc: wallet.not_in_history_btc },
+    { from: "elsewhere" as const, btc: wallet.elsewhere_btc },
+  ];
+  return parts.filter((part) => part.btc >= SATOSHI);
 }

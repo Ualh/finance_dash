@@ -216,6 +216,16 @@ It prints one line per account (months rebuilt, gaps, coins without a price) and
 previous reconstruction in one transaction; if it cannot fetch a price or the USD/CHF rate, it
 keeps the previous one and exits 1.
 
+Under the coins, **Wallets** lists each Bitcoin wallet that has been read (`GET /crypto/wallets`): what it is
+worth, what its bitcoin cost and the profit. The cost is the one Binance's own cost already takes out with each
+withdrawal (fee included, at average cost): a BTC withdrawal whose address is one of the wallet's and whose
+transaction the wallet's confirmed movements hold brings that cost into the wallet, so it is counted once. A cost
+is never guessed. Bitcoin that reached the wallet any other way, and bitcoin Binance sent that was not in its
+history (its cost there is unknown), are named and left out of the profit, which is what the costed bitcoin is
+worth now less what it cost. Coins the wallet sent on take their share of the cost. Each rebuild of the
+coins stores what every withdrawal took, so after deploying a change to it run `--reconstruct-only` (or wait for
+the next sync) before the wallet shows a cost.
+
 Under the coins, **Other exchanges** lists each exchange whose deposits and withdrawals are stored (BloFin,
 OKX, and Capital.com, marked as a trading account), as the Stocks page lists the IBKR account: what was **put in** (deposits less withdrawals, each at its
 day's CHF value: a stablecoin at 1 USD through the ECB rate, any other coin at its Binance month close), what the

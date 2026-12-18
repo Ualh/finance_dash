@@ -80,6 +80,9 @@ a renamed ticker (`RNDR`) is its new one (`RENDER`).
 **Cost**:
 What the coins held took in CHF, at average cost: money in at its value that day, passed on
 through every swap, taken out in proportion by withdrawals and sales. Rewards are free.
+A Bitcoin wallet's coins cost what the Binance withdrawals that brought them took out of Binance's cost (fee
+included). Bitcoin that reached it any other way, or that Binance sent while it was *Not in history*, has no
+cost and is left out of the wallet's profit.
 _Avoid_: price paid, basis (in the UI).
 
 **Not in history**:

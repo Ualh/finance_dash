@@ -1,4 +1,4 @@
-import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, FixedCost, FixedCostInput, HoldingUpdateResponse, HoldingsListResponse, OverviewResponse, PlacesProfitResponse, PnlResponse, SettingResponse, StocksResponse, SyncAllResponse } from "@/lib/types";
+import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, FixedCost, FixedCostInput, HoldingUpdateResponse, HoldingsListResponse, OverviewResponse, PlacesProfitResponse, PnlResponse, SettingResponse, StocksResponse, SyncAllResponse, WalletsResponse } from "@/lib/types";
 
 function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -45,6 +45,12 @@ export class ApiClient {
   async getPlacesProfit(): Promise<PlacesProfitResponse> {
     const response = await fetch(this.url("crypto/places/profit"));
     return handleResponse<PlacesProfitResponse>(response);
+  }
+
+  /** Each Bitcoin wallet read: worth, and the cost and profit of the coins Binance sent it. */
+  async getWallets(): Promise<WalletsResponse> {
+    const response = await fetch(this.url("crypto/wallets"));
+    return handleResponse<WalletsResponse>(response);
   }
 
   async getCoinPnl(asset: string): Promise<PnlResponse> {
