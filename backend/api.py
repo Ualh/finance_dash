@@ -246,8 +246,8 @@ def crypto_wallets(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -
     return wallet_costs(repo)
 
 
-@app.get("/trading")
-def trading(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+@app.get("/trading/accounts")
+def trading_accounts(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     """Each trading account: what was put in, what its trading made and how, by month and by instrument."""
     return trading_places(repo)
 

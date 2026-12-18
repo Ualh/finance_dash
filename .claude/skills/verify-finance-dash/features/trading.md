@@ -26,11 +26,12 @@ Preconditions:
 - A Capital.com statement loaded through its command, the only user path for it. Write made-up files with a script of your own in the columns `backend/tests/test_capital_com.py` uses (never the owner's statement), then run from the checkout: `FINANCE_DASH_DB_FILE=<db path from launch> .venv/bin/python -m backend.capital_com funds_history.csv leveraged_trades_history.csv leveraged_orders_history.csv`. It prints the ledger, put in, `What the trading made` by type and the worth.
 
 - **Fresh state.** Before loading, open `$S browser $RUN open "$($S url $RUN)/trading"`: `"No trading account yet: it appears once a Capital.com statement is loaded."`.
+- **Direct link.** Open `$S browser $RUN open "$($S url $RUN)/trading"` (a reload does the same): the page loads, not the JSON of `GET /trading/accounts`.
 - **From the Overview.** After loading, open `/` at 412 px and choose `link "Capital.com ›"`. Scroll it into view first (`eval "() => document.querySelector('a[href=\"/trading\"]').scrollIntoView({block: 'center'})"`): at phone width the bottom tab bar covers it and the click lands on `🏠 Overview`. The page shows `heading "Trading"`, `region "Capital.com"`, `"Result of the trading"` and `"By instrument"`.
-- **Figures.** The result, the four parts, the deals and the instruments match what the load printed and `$S api $RUN GET /trading`: `result` equals the sum of the parts' `amount`, `put_in` plus `result` equals `left`, and `deals.result` equals the `trades` part.
+- **Figures.** The result, the four parts, the deals and the instruments match what the load printed and `$S api $RUN GET /trading/accounts`: `result` equals the sum of the parts' `amount`, `put_in` plus `result` equals `left`, and `deals.result` equals the `trades` part.
 - **Phone and desktop.** At 412 px every section stacks and nothing scrolls sideways (`eval "() => document.documentElement.scrollWidth"` equals the width); at 1280 px the result and its parts sit side by side and the deals' four figures share one row.
 - **From the Crypto page.** Open `/crypto`, open the Capital.com row under `Other exchanges` (its `DisclosureTriangle`), choose `link "Trading analytics ›"`: `/trading` opens.
-- **Proof.** Screenshot `/trading` at 412 px (viewport shots scrolled section by section: a full-page shot draws the fixed tab bar in the middle) and at 1280 px, plus the `GET /trading` read-back.
+- **Proof.** Screenshot `/trading` at 412 px (viewport shots scrolled section by section: a full-page shot draws the fixed tab bar in the middle) and at 1280 px, plus the `GET /trading/accounts` read-back.
 
 ## Gotchas
 

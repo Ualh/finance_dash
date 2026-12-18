@@ -266,7 +266,7 @@ statement then.
 ### Trading page
 
 `/trading` (tap Capital.com on the Overview or the dashboard, or *Trading analytics* under it on the Crypto page) shows
-each trading account, a source whose stored records are flagged as trading, from those records alone (`GET /trading`):
+each trading account, a source whose stored records are flagged as trading, from those records alone (`GET /trading/accounts`):
 nothing is fetched and no exchange rate is needed, so its amounts are in the account's own currency, as its statement
 gives them. For Capital.com:
 

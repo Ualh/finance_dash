@@ -196,9 +196,9 @@ def test_the_api_serves_the_trading_places(tmp_path, monkeypatch):
     database = tmp_path / "api.db"
     monkeypatch.setattr("backend.api.load_config", lambda: AppConfig(tmp_path, database))
     with TestClient(app) as client:
-        assert client.get("/trading").json() == {"places": []}
+        assert client.get("/trading/accounts").json() == {"places": []}
         load(app.state.repository)
-        places = client.get("/trading").json()["places"]
+        places = client.get("/trading/accounts").json()["places"]
 
     assert (places[0]["name"], places[0]["analytics"]["result"]) == ("Capital.com", -39.99)
 

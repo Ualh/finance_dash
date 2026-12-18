@@ -55,7 +55,7 @@ export class ApiClient {
 
   /** Each trading account: put in, what its trading made and how, by month and by instrument. */
   async getTrading(): Promise<TradingResponse> {
-    const response = await fetch(this.url("trading"));
+    const response = await fetch(this.url("trading/accounts"));
     return handleResponse<TradingResponse>(response);
   }
 
