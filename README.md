@@ -303,7 +303,7 @@ because Binance has no price for them (today, and in every month of the past). I
 snapshot carries it unchanged until the next import, so money moved out of CoinEx counts there too until CoinEx is
 exported and imported again, and those days keep it (a recorded snapshot is never rewritten). It turns orange 35 days
 after the import, as a reminder to export again. See
-`docs/adr/0012-coinex-from-its-balance-history-export.md`.
+`docs/adr/0014-coinex-from-its-balance-history-export.md`.
 
 ### Monthly fixed costs
 
