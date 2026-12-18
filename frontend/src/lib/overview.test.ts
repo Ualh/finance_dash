@@ -140,6 +140,7 @@ const asset = (source: string, perMonth: number | null): OverviewAsset => ({
   income: perMonth === null ? null : { per_month_chf: perMonth, months: 3, what: "interest", note: null },
   income_note: perMonth === null ? "Not known." : null,
   holdings: [],
+  note: null,
 });
 
 test("the income statement lists the sources whose income is known, the biggest first", () => {

@@ -22,6 +22,7 @@ from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Optional
 
+from backend import coinex
 from backend.database import SQLiteRepository
 from backend.income import READERS, Income
 from backend.sources.bitcoin_wallets import SOURCE as WALLETS
@@ -46,6 +47,7 @@ UNKNOWN_INCOME = {
     "okx": "OKX's income cannot be worked out from what is stored.",
     "mexc": "MEXC's income cannot be worked out from what is stored.",
     "blofin": "BloFin's income cannot be worked out from what is stored.",
+    coinex.SOURCE: "CoinEx's income cannot be worked out from its export.",
     "ibkr": "IBKR's income cannot be worked out from what is stored.",
     WALLETS: "Bitcoin in a wallet pays no income the app reads.",
     "capital_com": "A trading account: what its trading made is its profit, not income.",
@@ -67,6 +69,14 @@ def _wallet_lines(repo: SQLiteRepository) -> list[dict]:
             for h in repo.list_holdings() if h["source"] == WALLETS]
 
 
+def _holding_lines(source: str, repo: SQLiteRepository) -> list[dict]:
+    if source == WALLETS:
+        return _wallet_lines(repo)
+    if source == coinex.SOURCE:
+        return coinex.coin_lines(repo)
+    return []
+
+
 def _asset(source: str, info: dict, repo: SQLiteRepository, today: date) -> dict:
     income, income_note = _income(source, repo, today)
     return {
@@ -74,7 +84,8 @@ def _asset(source: str, info: dict, repo: SQLiteRepository, today: date) -> dict
         "value_chf": info["total_chf"], "as_of": info["as_of"], "stale": info["stale"],
         "income": None if income is None else asdict(income),
         "income_note": income_note,
-        "holdings": _wallet_lines(repo) if source == WALLETS else [],
+        "holdings": _holding_lines(source, repo),
+        "note": info.get("note"),
     }
 
 

@@ -290,7 +290,7 @@ export interface AssetIncome {
   note: string | null;
 }
 
-/** One wallet a source reads, with the amount the chain holds for it. */
+/** One wallet or account and coin a source reads, with the amount held there. */
 export interface AssetHolding {
   label: string;
   amount: number;
@@ -308,8 +308,10 @@ export interface OverviewAsset {
   /** Null when unknown: `income_note` says why. */
   income: AssetIncome | null;
   income_note: string | null;
-  /** The wallets behind the source, each with its amount; empty for a source that is not itemised. */
+  /** The wallets or coins behind the source, each with its amount; empty for a source that is not itemised. */
   holdings: AssetHolding[];
+  /** A permanent remark about the source (e.g. CoinEx: read from its export, coins no price counts). */
+  note: string | null;
 }
 
 /** A holding the app knows of and does not read: never counted, always listed. */

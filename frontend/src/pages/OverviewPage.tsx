@@ -143,10 +143,11 @@ const AssetRow: React.FC<{ asset: OverviewAsset; currency: string; year: number 
             {classLabel(asset.asset_class)} · {asset.as_of ? formatDay(asset.as_of, year) : "never read"}
           </p>
           {asset.holdings.map((holding) => (
-            <p key={holding.label} className="text-xs tabular-nums text-slate-700 dark:text-slate-300">
+            <p key={`${holding.label} ${holding.currency}`} className="text-xs tabular-nums text-slate-700 dark:text-slate-300">
               {holdingLine(holding)}
             </p>
           ))}
+          {asset.note && <p className={clsx("text-xs", MUTED)}>{asset.note}</p>}
         </div>
         <p className="shrink-0 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
           {asset.value_chf === null ? "—" : formatMoney(asset.value_chf, currency)}

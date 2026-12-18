@@ -39,6 +39,9 @@ How each account is rebuilt:
   gap, said as such.
 - BloFin: not rebuilt. BloFin gives no balance history, so before the app first recorded it the balance is a
   gap, said as such.
+- CoinEx: each coin's balance at each month-end as its balance history export gives it (`backend.history.coinex`),
+  from the month of its first row, valued like the Binance coins. A coin no month close prices counts as zero there.
+  When the export starts with coins already held, the balance before its first row is a gap.
 - Bitcoin wallets: the sum of the confirmed movements the chain recorded for them up to each month-end
   (`backend.history.bitcoin`), from the month their first coins arrived, valued at Binance's monthly
   BTCUSDT close and the ECB's USD rate like the Binance coins.
@@ -66,6 +69,7 @@ from backend.database import LIQUIDITY_BUCKET, SQLiteRepository
 from backend.fx.service import FrankfurterClient
 from backend.history import bitcoin as bitcoin_history
 from backend.history import capital_com as capital_com_history
+from backend.history import coinex as coinex_history
 from backend.history import ibkr as ibkr_history
 from backend.history.engine import date_to_ms, ms_to_iso
 from backend.months import last_day_of_month, month_end, month_ends
@@ -75,7 +79,7 @@ logger = logging.getLogger(__name__)
 
 ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto", "bitget": "crypto", "bybit": "crypto",
                "kucoin": "crypto", "okx": "crypto", "mexc": "crypto", "blofin": "crypto", "ibkr": "stock", bitcoin_history.SOURCE: "crypto",
-               capital_com_history.SOURCE: "crypto"}
+               capital_com_history.SOURCE: "crypto", coinex_history.SOURCE: "crypto"}
 # Quantities this small are rounding left over by the provider, not something held.
 DUST = 1e-9
 # A balance this far below zero cannot have happened: the activity is incomplete.
@@ -113,6 +117,8 @@ MEXC_GAP = ("MEXC's API gives no balance history, so its balance before the app 
             "it is unknown.")
 BLOFIN_GAP = ("BloFin's API gives no balance history, so its balance before the app first read "
               "it is unknown.")
+COINEX_GAP = ("The CoinEx export starts with coins already held, so its balance before its first row is "
+              "unknown.")
 BINANCE_GAP = ("The stored Binance activity cannot account for the balance here: some activity is missing "
                "(Binance no longer serves its oldest rewards, nor trades on delisted pairs).")
 
@@ -653,6 +659,27 @@ def blofin_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
     return unrebuildable_reconstruction("blofin", BLOFIN_GAP, read, horizon)
 
 
+# --- CoinEx ---------------------------------------------------------------------------------
+
+def coinex_reconstruction(entries: list[coinex_history.Entry], prices: PriceBook, horizon: Horizon) -> Reconstruction:
+    """Each month-end's coins as the export gives them, from the month of its first row."""
+    result = Reconstruction(coinex_history.SOURCE)
+    if not entries:
+        return result
+    first_day = _day(entries[0].day)
+    if coinex_history.held_before_export(entries):
+        result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()), COINEX_GAP)
+    for day in month_ends(first_day, horizon.stop):
+        usd_chf = prices.chf_rate("USD", day)
+        if usd_chf is None:
+            raise PriceUnavailable(f"no USD/CHF rate for {day}")
+        coins: dict[str, float] = defaultdict(float)
+        for (_, coin), quantity in coinex_history.held_on(entries, day.isoformat()).items():
+            coins[coin] += float(quantity)
+        result.value(day, coins, lambda asset: _in_chf(prices.usd_price(asset, day), usd_chf))
+    return result
+
+
 # --- Bitcoin wallets ------------------------------------------------------------------------
 
 def bitcoin_wallets_reconstruction(movements: list[bitcoin_history.Movement], prices: PriceBook,
@@ -798,6 +825,7 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
         okx_reconstruction("okx" in repo.list_sources(), horizons["okx"]),
         mexc_reconstruction("mexc" in repo.list_sources(), horizons["mexc"]),
         blofin_reconstruction("blofin" in repo.list_sources(), horizons["blofin"]),
+        coinex_reconstruction(coinex_history.stored_entries(repo), prices, horizons[coinex_history.SOURCE]),
         wise_reconstruction(repo.list_history_records("wise", "activities"), prices, horizons["wise"]),
         ibkr_reconstruction(ibkr_history.nav_days(ibkr_history.stored(repo, "nav")), prices, horizons["ibkr"]),
         bitcoin_wallets_reconstruction(bitcoin_history.stored_movements(repo), prices, horizons[bitcoin_history.SOURCE]),
@@ -853,6 +881,15 @@ def rebuild_mexc(repo: SQLiteRepository, today: Optional[date] = None) -> str:
 def rebuild_blofin(repo: SQLiteRepository, today: Optional[date] = None) -> str:
     """Replace only BloFin's note that its past is unknown. The sync runs it."""
     return _rebuild_unrebuildable(repo, "blofin", BLOFIN_GAP, today)
+
+
+def rebuild_coinex(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
+    """Replace only CoinEx's reconstructed past, from its stored export. Importing an export runs it."""
+    today = today or datetime.now(timezone.utc).date()
+    horizon = Horizon(repo.first_recorded_snapshot_dates().get(coinex_history.SOURCE), today)
+    rebuilt = coinex_reconstruction(coinex_history.stored_entries(repo), prices or MarketPrices(repo), horizon)
+    repo.replace_reconstruction(list(_points(rebuilt)), [asdict(g) for g in rebuilt.gaps], source=rebuilt.source)
+    return rebuilt.line()
 
 
 def rebuild_bitcoin_wallets(repo: SQLiteRepository, prices: Optional[PriceBook] = None,
