@@ -39,9 +39,11 @@ DEPOSIT, WITHDRAWAL, TRADE = "DEPOSIT", "WITHDRAWAL", "TRADE"
 REALISED = frozenset({TRADE, "TRADE_CORRECTION", "CORPORATE_ACTION"})
 FUNDING = frozenset({"SWAP"})
 FEES = frozenset({"REBATE"})
-TYPES = frozenset({DEPOSIT, WITHDRAWAL}) | REALISED | FUNDING | FEES
+FLOWS = frozenset({DEPOSIT, WITHDRAWAL})
+MADE_BY_TRADING = REALISED | FUNDING | FEES
+TYPES = FLOWS | MADE_BY_TRADING
 PROCESSED = "PROCESSED"
-# In the trades history: a deal closed, and the source of a close Capital.com made itself (a margin close-out).
+# The trades history's states of a deal, and the source of a close Capital.com made itself (a margin close-out).
 OPENED, CLOSED, CLOSE_OUT = "OPENED", "CLOSED", "CLOSE_OUT"
 # A balance is given to the cent.
 CENT = 0.005

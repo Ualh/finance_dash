@@ -241,11 +241,11 @@ def capital_com_explanation(repo: SQLiteRepository, prices: PriceBook) -> Option
     """What Capital.com's trading made, in CHF at each day's rate, from its ledger (the funds history).
 
     Realised is what the closed deals, their corrections and the dividend adjustments added to the balance; funding is
-    the overnight swaps; fees are the rebates (a deal's spread is inside its realised result). The deals and the ones
-    Capital.com closed out itself come from the trades history. None while no movement of its trading is stored.
+    the overnight swaps; fees are the rebates (a deal's spread is inside its realised result). The deals opened and
+    closed, and the closes Capital.com made itself, come from the trades history. None while no movement of its
+    trading is stored.
     """
-    history = capital_com_history
-    trading = [m for m in history.stored_ledger(repo) if m.type not in (history.DEPOSIT, history.WITHDRAWAL)]
+    trading = [m for m in capital_com_history.stored_ledger(repo) if m.type in capital_com_history.MADE_BY_TRADING]
     if not trading:
         return None
 
@@ -256,13 +256,13 @@ def capital_com_explanation(repo: SQLiteRepository, prices: PriceBook) -> Option
                 sums[(movement.day, movement.currency)] += movement.amount
         return _in_chf(sums, prices)
 
-    deals = history.stored_rows(repo, history.TRADES)
-    closed = [d for d in deals if d["Status"] == history.CLOSED]
+    deals = capital_com_history.stored_rows(repo, capital_com_history.TRADES)
+    closed = [d for d in deals if d["Status"] == capital_com_history.CLOSED]
     return {
-        "realised_pnl_chf": made(history.REALISED),
-        "trading_fees_chf": made(history.FEES),
-        "funding_fees_chf": made(history.FUNDING),
-        "fills": sum(1 for d in deals if d["Status"] in (history.OPENED, history.CLOSED)),
-        "closed_positions": sum(1 for m in trading if m.type == history.TRADE),
-        "liquidated_positions": sum(1 for d in closed if d["Source"] == history.CLOSE_OUT),
+        "realised_pnl_chf": made(capital_com_history.REALISED),
+        "trading_fees_chf": made(capital_com_history.FEES),
+        "funding_fees_chf": made(capital_com_history.FUNDING),
+        "fills": sum(1 for d in deals if d["Status"] == capital_com_history.OPENED) + len(closed),
+        "closed_positions": len(closed),
+        "liquidated_positions": sum(1 for d in closed if d["Source"] == capital_com_history.CLOSE_OUT),
     }

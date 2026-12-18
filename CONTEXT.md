@@ -112,7 +112,7 @@ rate. The account's profit is its worth less what was put in, so a deposit is ne
 the account's profit-and-loss line, what was put in stands where a coin's **Cost** stands. Shares
 transferred in from elsewhere make it unknown.
 An exchange *Place* with stored deposits and withdrawals (BloFin, OKX, Capital.com) has a put in too, worked the same way:
-a stablecoin at one USD, any other coin at its Binance month close. A flow no rate reaches makes it unknown,
+a stablecoin or a US dollar at one USD, any other coin at its Binance month close. A flow no rate reaches makes it unknown,
 never zero. A transfer between two of the owner's places (a Binance withdrawal an exchange credited) is money
 in for that exchange but not money from outside: a figure for all the places counts it once.
 What an exchange's trading made (realised profit and loss, trading fees, funding fees) is explanation shown

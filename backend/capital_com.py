@@ -52,9 +52,9 @@ def _summary(ledger: list[history.Movement], not_processed: list[dict]) -> list[
     by_type: dict[str, float] = defaultdict(float)
     for movement in ledger:
         by_type[movement.type] += movement.amount
-    made = sum(amount for kind, amount in by_type.items() if kind not in (history.DEPOSIT, history.WITHDRAWAL))
+    made = sum(amount for kind, amount in by_type.items() if kind in history.MADE_BY_TRADING)
     parts = ", ".join(f"{kind} {amount:+,.2f}" for kind, amount in sorted(by_type.items())
-                      if kind not in (history.DEPOSIT, history.WITHDRAWAL))
+                      if kind in history.MADE_BY_TRADING)
     lines = [
         f"Ledger: {len(ledger)} movements from an empty account to {_money(ledger[-1].balance, currency)}, "
         "each explaining its balance",

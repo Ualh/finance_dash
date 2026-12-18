@@ -859,7 +859,7 @@ class SQLiteRepository:
         A record already stored (same source, dataset and record_id) is refreshed in place
         (a pending deposit becomes credited), never duplicated. The cursor only moves when
         the records before it are safely written, so an interrupted backfill resumes without
-        gaps. `trading` flags the records as trading. Returns how many records were new.
+        gaps. `trading` flags the records as trading; a record once flagged stays flagged. Returns how many records were new.
         """
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         count_sql = "SELECT COUNT(*) AS n FROM history_records WHERE source = ? AND dataset = ?"
@@ -872,7 +872,7 @@ class SQLiteRepository:
                        occurred_at = excluded.occurred_at,
                        payload = excluded.payload,
                        fetched_at = excluded.fetched_at,
-                       trading = excluded.trading""",
+                       trading = MAX(history_records.trading, excluded.trading)""",
                 [(source, dataset, r["record_id"], r.get("occurred_at"), r["payload"], now, int(trading))
                  for r in records],
             )

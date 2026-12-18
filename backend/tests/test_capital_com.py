@@ -356,3 +356,11 @@ def test_a_database_from_before_the_trading_flag_gains_it(tmp_path):
     assert repo.list_history_records("okx", "deposits")[0]["trading"] == 0
     assert repo.trading_sources() == set()
     repo.close()
+
+
+def test_a_record_once_flagged_as_trading_stays_flagged(repo):
+    record = {"record_id": "1", "occurred_at": "2023-01-01T10:00:00+00:00", "payload": "{}"}
+    repo.save_history_batch("capital_com", "funds", [record], trading=True)
+    repo.save_history_batch("capital_com", "funds", [record])
+
+    assert repo.list_history_records("capital_com", "funds")[0]["trading"] == 1
