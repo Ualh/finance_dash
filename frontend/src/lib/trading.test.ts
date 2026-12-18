@@ -139,10 +139,10 @@ test("a deal at zero is neither won nor lost", () => {
 test("the page says when deals were left out or the trades history does not match the ledger", () => {
   assert.deepEqual(dealNotes(CAPITAL_COM, change), []);
   assert.deepEqual(dealNotes({ ...CAPITAL_COM, deals: { ...CAPITAL_COM.deals, left_out: 1 } }, change), [
-    "1 row of the trades history has no amount and is left out of the deals.",
+    "1 row of the trades history has no amount and is left out of the deals and instruments.",
   ]);
   assert.deepEqual(dealNotes({ ...CAPITAL_COM, deals: { ...CAPITAL_COM.deals, left_out: 2, result: -200 } }, change), [
-    "2 rows of the trades history have no amount and are left out of the deals.",
+    "2 rows of the trades history have no amount and are left out of the deals and instruments.",
     "The deals of the trades history add up to -200.00, the ledger's deal closes to -226.31: the two files do not cover the same deals.",
   ]);
   assert.deepEqual(dealNotes({ ...CAPITAL_COM, parts: [], deals: { ...CAPITAL_COM.deals, result: 0 } }, change), []);

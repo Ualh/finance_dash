@@ -277,7 +277,7 @@ gives them. For Capital.com:
   movements in each.
 - **Result over time.** The result added up month by month, from the first movement's month to the last's.
 - **Deals and instruments.** From the trades history: the closes of one deal (its `Trade Id`) are one deal, won when its
-  result is above zero and lost when below. The page gives the win rate, the biggest win and loss, the deals Capital.com
+  result is above zero and lost when below, before the overnight swaps charged on it. The page gives the win rate, the biggest win and loss, the deals Capital.com
   closed itself, and for each instrument its deals, win rate, best and worst deal, swaps and dividends. A row whose
   amount is not a number is left out and counted, and the page says when the trades history does not add up to the
   ledger's deal closes.

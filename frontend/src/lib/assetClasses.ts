@@ -11,8 +11,11 @@ const LABELS: Record<string, string> = {
   other: "Other",
 };
 
-/** The page listing what an account holds or made: coins, stocks, a trading account's profit. */
-export const ACCOUNT_PAGE: Record<string, string> = { binance: "/crypto", ibkr: "/stocks", capital_com: "/trading" };
+/** The page of every trading account: what was put in, what its trading made and how. */
+export const TRADING_PAGE = "/trading";
+
+/** The page listing what an account holds or made: coins, stocks, a trading account's trading. */
+export const ACCOUNT_PAGE: Record<string, string> = { binance: "/crypto", ibkr: "/stocks", capital_com: TRADING_PAGE };
 
 /** "crypto" → "Crypto"; a class the app does not know keeps its own name. */
 export function classLabel(assetClass: string): string {

@@ -7,8 +7,8 @@ The Trading page (`/trading`) shows each trading account from the records its st
 - `tr-empty` says `No trading account yet` while no statement is loaded.
 - `tr-headline` shows `Result of the trading` with the result, `… of what was put in`, and `Put in` and `Left` with their amounts.
 - `tr-parts` lists `Trades`, `Fees`, `Swaps and funding` and `Other`, each with its amount and what is in it (`… deal closes`, `… rebates`, `… overnight swaps`, a dividend adjustment and a correction).
-- `tr-curve` draws `Result over time`; hovering a month shows `End of <month>` with the result so far and `That month …`.
-- `tr-deals` shows `Deals` (`… deals · … won · … lost`), `Win rate`, `Deals' result`, `Biggest win`, `Biggest loss` and `… closed by Capital.com itself`.
+- `tr-curve` draws `Result over time`; hovering a month shows `End of <month>` with the result so far, `That month …` and `Put in …`.
+- `tr-deals` shows `Deals` (`… deals · … won · … lost`), `Win rate`, `Deals' result`, `Biggest win`, `Biggest loss`, `A deal is won or lost on what its closing made, before the overnight swaps charged on it.` and `… closed by Capital.com itself`.
 - `tr-instruments` lists each instrument under `By instrument` with its net result, `… deals · …% won · best … · worst …` and `Deals … · Swaps … · Dividends …`.
 - `tr-nav` opens the page from Capital.com on the Overview and the Net worth page, and from `Trading analytics ›` under Capital.com on the Crypto page.
 

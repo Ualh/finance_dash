@@ -1,12 +1,10 @@
-import React, { useEffect, useId, useState } from "react";
+import React, { useEffect, useState } from "react";
 import clsx from "clsx";
-import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { useApiClient } from "@/hooks/useApiClient";
 import { DataState } from "@/components/DataState";
-import { zeroOffset } from "@/lib/coins";
-import { curveAxis } from "@/lib/curve";
-import { formatCents, formatChangeCents, formatDay, formatMonthLong, formatMonthShort, formatMonthYear, formatYear } from "@/lib/format";
+import { TONE, ZeroSplitCurve } from "@/components/PnlList";
+import { formatCents, formatChangeCents, formatDay, formatMonthLong, formatMonthYear } from "@/lib/format";
 import {
   dealNotes,
   dealsLine,
@@ -25,14 +23,7 @@ import {
 import type { DealMark, TradingAnalytics, TradingPlace, TradingResponse } from "@/lib/types";
 
 const MUTED = "text-slate-500 dark:text-slate-400";
-const TONE: Record<Tone, string> = {
-  up: "text-green-600 dark:text-green-400",
-  down: "text-red-600 dark:text-red-400",
-  flat: "text-slate-500 dark:text-slate-400",
-};
 const BAR: Record<Tone, string> = { up: "bg-green-500", down: "bg-red-500", flat: "bg-slate-300 dark:bg-slate-700" };
-const GAIN = "#16a34a";
-const LOSS = "#dc2626";
 const CARD = "rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 md:p-5";
 
 type Money = (amount: number) => string;
@@ -106,7 +97,7 @@ const Parts: React.FC<{ analytics: TradingAnalytics; change: Money }> = ({ analy
   </section>
 );
 
-const CurveTooltip: React.FC<{ point?: TradingCurvePoint; change: Money }> = ({ point, change }) => {
+const CurveTooltip: React.FC<{ point?: TradingCurvePoint; money: Money; change: Money }> = ({ point, money, change }) => {
   if (!point) return null;
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] shadow-sm dark:border-slate-700 dark:bg-slate-900">
@@ -114,70 +105,36 @@ const CurveTooltip: React.FC<{ point?: TradingCurvePoint; change: Money }> = ({ 
       <p className="font-medium tabular-nums">
         <Signed amount={point.result_so_far} change={change} />
       </p>
-      <p className={clsx("text-xs tabular-nums", MUTED)}>That month {change(point.result)}</p>
+      <p className={clsx("text-xs tabular-nums", MUTED)}>
+        That month {change(point.result)} · Put in {money(point.put_in_so_far)}
+      </p>
     </div>
   );
 };
 
 /** The result added up month by month: green above zero, red below. */
-const ResultOverTime: React.FC<{ analytics: TradingAnalytics; change: Money }> = ({ analytics, change }) => {
-  const fill = `trading${useId().replace(/:/g, "")}`;
+const ResultOverTime: React.FC<{ analytics: TradingAnalytics; money: Money; change: Money }> = ({ analytics, money, change }) => {
   const points = resultCurve(analytics.months);
-  const split = zeroOffset(points.map((p) => p.result_so_far));
-  const axis = curveAxis(points);
   return (
     <section aria-label="Result over time" className={CARD}>
-      <SectionTitle
-        title="Result over time"
-        what={`What the trading made, added up month by month since ${formatMonthLong(analytics.months[0].month)}.`}
-      />
       {points.length < 2 ? (
-        <p className={clsx("text-xs", MUTED)}>Too little history for a line yet.</p>
+        <>
+          <SectionTitle title="Result over time" />
+          <p className={clsx("text-xs", MUTED)}>Too little history for a line yet.</p>
+        </>
       ) : (
-        <div className="h-44 w-full md:h-56">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
-              <defs>
-                <linearGradient id={`${fill}-line`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset={split} stopColor={GAIN} />
-                  <stop offset={split} stopColor={LOSS} />
-                </linearGradient>
-                <linearGradient id={`${fill}-area`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset={0} stopColor={GAIN} stopOpacity={0.2} />
-                  <stop offset={split} stopColor={GAIN} stopOpacity={0.02} />
-                  <stop offset={split} stopColor={LOSS} stopOpacity={0.02} />
-                  <stop offset={1} stopColor={LOSS} stopOpacity={0.2} />
-                </linearGradient>
-              </defs>
-              <XAxis
-                dataKey="at"
-                type="number"
-                scale="time"
-                domain={["dataMin", "dataMax"]}
-                ticks={axis.ticks}
-                tickFormatter={axis.byYear ? formatYear : formatMonthShort}
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 11, fill: "#94a3b8" }}
-              />
-              <YAxis hide domain={["dataMin", "dataMax"]} />
-              <ReferenceLine y={0} stroke="#94a3b8" strokeOpacity={0.5} strokeDasharray="3 3" />
-              <Tooltip
-                cursor={{ stroke: "#94a3b8", strokeOpacity: 0.6 }}
-                content={({ payload }) => <CurveTooltip point={payload?.[0]?.payload as TradingCurvePoint | undefined} change={change} />}
-              />
-              <Area
-                type="linear"
-                dataKey="result_so_far"
-                baseValue={0}
-                stroke={`url(#${fill}-line)`}
-                strokeWidth={2}
-                fill={`url(#${fill}-area)`}
-                isAnimationActive={false}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
+        <>
+          <SectionTitle
+            title="Result over time"
+            what={`What the trading made, added up month by month since ${formatMonthLong(points[0].month)}.`}
+          />
+          <ZeroSplitCurve
+            points={points}
+            value={(point) => point.result_so_far}
+            tooltip={(point) => <CurveTooltip point={point} money={money} change={change} />}
+            className="h-44 w-full md:h-56"
+          />
+        </>
       )}
     </section>
   );
@@ -204,7 +161,7 @@ const Deals: React.FC<{ analytics: TradingAnalytics; change: Money; providerName
     <section aria-label="Deals" className={CARD}>
       <SectionTitle title="Deals" what={dealsLine(deals)} />
       <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Figure label="Win rate" detail={`${deals.wins} of ${deals.deals} won`}>
+        <Figure label="Win rate" detail={rate === null ? undefined : `${deals.wins} of ${deals.deals} won`}>
           {rate === null ? "—" : `${Math.round(rate * 100)}%`}
         </Figure>
         <Figure label="Deals' result">
@@ -217,8 +174,9 @@ const Deals: React.FC<{ analytics: TradingAnalytics; change: Money; providerName
           {deals.biggest_loss ? <Signed amount={deals.biggest_loss.amount} change={change} /> : "—"}
         </Figure>
       </dl>
+      <p className={clsx("mt-3 text-xs", MUTED)}>A deal is won or lost on what its closing made, before the overnight swaps charged on it.</p>
       {deals.closed_out > 0 && (
-        <p className={clsx("mt-3 text-xs", MUTED)}>
+        <p className={clsx("mt-1 text-xs", MUTED)}>
           {deals.closed_out} of them closed by {providerName} itself (a margin close-out).
         </p>
       )}
@@ -284,7 +242,7 @@ const PlaceAnalytics: React.FC<{ place: TradingPlace }> = ({ place }) => {
         <Headline analytics={analytics} money={money} change={change} />
         <Parts analytics={analytics} change={change} />
       </div>
-      <ResultOverTime analytics={analytics} change={change} />
+      <ResultOverTime analytics={analytics} money={money} change={change} />
       <Deals analytics={analytics} change={change} providerName={place.name} />
       <Instruments analytics={analytics} change={change} />
     </section>

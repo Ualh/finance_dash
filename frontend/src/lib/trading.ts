@@ -3,9 +3,19 @@ import type { DealFigures, InstrumentResult, TradingAnalytics, TradingMonth, Tra
 /** How an amount reads: above zero, below, or nothing to the cent. */
 export type Tone = "up" | "down" | "flat";
 
+/** An amount in whole cents, as a statement gives it. */
+function cents(amount: number): number {
+  return Math.round(amount * 100);
+}
+
 export function toneOf(amount: number): Tone {
-  const cents = Math.round(amount * 100);
-  return cents > 0 ? "up" : cents < 0 ? "down" : "flat";
+  const rounded = cents(amount);
+  return rounded > 0 ? "up" : rounded < 0 ? "down" : "flat";
+}
+
+/** The parts that are there, joined as one line: "a · b". */
+function joinParts(parts: Array<string | null>): string {
+  return parts.filter((part) => part !== null).join(" · ");
 }
 
 const PART_LABELS: Record<TradingPart["part"], string> = {
@@ -28,7 +38,7 @@ function counted(count: number, [one, many]: [string, string]): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function movements(type: string, count: number): string {
+function movementPhrase(type: string, count: number): string {
   const name = type.toLowerCase().replace(/_/g, " ");
   return counted(count, MOVEMENTS[type] ?? [name, name]);
 }
@@ -51,8 +61,8 @@ export function partLines(parts: TradingPart[], change: (amount: number) => stri
       part.items.length === 0
         ? "None"
         : part.items.length === 1
-          ? movements(part.items[0].type, part.items[0].count)
-          : part.items.map((item) => `${movements(item.type, item.count)} ${change(item.amount)}`).join(" · "),
+          ? movementPhrase(part.items[0].type, part.items[0].count)
+          : part.items.map((item) => `${movementPhrase(item.type, item.count)} ${change(item.amount)}`).join(" · "),
     amount: part.amount,
     tone: toneOf(part.amount),
     width: largest === 0 ? 0 : (Math.abs(part.amount) / largest) * 100,
@@ -86,20 +96,21 @@ export function winRate(figures: Pick<DealFigures, "wins" | "deals">): number | 
 /** "57 deals · 25 won · 29 lost · 3 even": a deal at exactly zero is neither won nor lost. */
 export function dealsLine(figures: DealFigures): string {
   const even = figures.deals - figures.wins - figures.losses;
-  return [counted(figures.deals, ["deal", "deals"]), `${figures.wins} won`, `${figures.losses} lost`, even > 0 ? `${even} even` : null]
-    .filter((part) => part !== null)
-    .join(" · ");
+  return joinParts([counted(figures.deals, ["deal", "deals"]), `${figures.wins} won`, `${figures.losses} lost`, even > 0 ? `${even} even` : null]);
 }
 
 /** What the page says about deals it could not count or that the ledger does not match. */
 export function dealNotes(analytics: TradingAnalytics, change: (amount: number) => string): string[] {
   const notes: string[] = [];
-  const left = analytics.deals.left_out;
-  if (left > 0) {
-    notes.push(`${counted(left, ["row", "rows"])} of the trades history ${left === 1 ? "has" : "have"} no amount and ${left === 1 ? "is" : "are"} left out of the deals.`);
+  const leftOut = analytics.deals.left_out;
+  if (leftOut > 0) {
+    const one = leftOut === 1;
+    notes.push(
+      `${counted(leftOut, ["row", "rows"])} of the trades history ${one ? "has" : "have"} no amount and ${one ? "is" : "are"} left out of the deals and instruments.`
+    );
   }
   const ledger = analytics.parts.find((part) => part.part === "trades")?.amount ?? 0;
-  if (Math.round(ledger * 100) !== Math.round(analytics.deals.result * 100)) {
+  if (cents(ledger) !== cents(analytics.deals.result)) {
     notes.push(
       `The deals of the trades history add up to ${change(analytics.deals.result)}, the ledger's deal closes to ${change(ledger)}: the two files do not cover the same deals.`
     );
@@ -111,25 +122,21 @@ export function dealNotes(analytics: TradingAnalytics, change: (amount: number) 
 export function instrumentLine(instrument: InstrumentResult, change: (amount: number) => string): string {
   const rate = winRate(instrument);
   if (rate === null) return "No closed deal";
-  return [
+  return joinParts([
     counted(instrument.deals, ["deal", "deals"]),
     `${Math.round(rate * 100)}% won`,
     instrument.biggest_win ? `best ${change(instrument.biggest_win.amount)}` : null,
     instrument.biggest_loss ? `worst ${change(instrument.biggest_loss.amount)}` : null,
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
+  ]);
 }
 
 /** "Deals −$ 97.25 · Swaps −$ 24.15 · Dividends +$ 31.25": what its net is made of, leaving out what is nothing. */
 export function instrumentParts(instrument: InstrumentResult, change: (amount: number) => string): string {
-  return [
+  return joinParts([
     instrument.deals > 0 ? `Deals ${change(instrument.result)}` : null,
     toneOf(instrument.swaps) !== "flat" ? `Swaps ${change(instrument.swaps)}` : null,
     toneOf(instrument.dividends) !== "flat" ? `Dividends ${change(instrument.dividends)}` : null,
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
+  ]);
 }
 
 /** A month placed at its last day on a time axis. */

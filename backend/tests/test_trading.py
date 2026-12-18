@@ -134,6 +134,14 @@ class TestDeals:
             "left_out": 1,
         }
 
+    def test_a_deals_day_is_its_last_close_in_utc(self, repo):
+        load(repo, statement(trades=[]))
+        store_trades(repo, [{**close("c1", "late", "GOLD", "5.00", "2023-02-01 10:00:00"),
+                             "Timestamp (UTC)": "2023-02-01 23:30:00.000000 -02:00"},
+                            close("c2", "late", "GOLD", "1.00", "2023-02-01 12:00:00")])
+
+        assert analytics(repo)["deals"]["biggest_win"] == {"amount": 6.0, "symbol": "GOLD", "day": "2023-02-02"}
+
     def test_without_a_win_or_a_loss_there_is_no_biggest_one(self, repo):
         load(repo, statement(trades=[]))
 

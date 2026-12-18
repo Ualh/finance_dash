@@ -120,6 +120,8 @@ never zero. A transfer between two of the owner's places (a Binance withdrawal a
 in for that exchange but not money from outside: a figure for all the places counts it once.
 What an exchange's trading made (realised profit and loss, trading fees, funding fees) is explanation shown
 beside its profit, never added to it.
+On the Trading page, a **Trading account**'s put in is its deposits less withdrawals in the account's own currency, as
+its statement gives them, with no rate.
 _Avoid_: invested, contributions.
 
 **Trading**:
@@ -139,7 +141,7 @@ _Avoid_: profit (that is worth less put in, in CHF), PnL.
 
 **Deal**:
 One position of a **Trading account**, opened and closed in one or more closes (Capital.com's `Trade Id`). It is won when
-its summed result is above zero, lost when below, and even at zero.
+its summed result is above zero, lost when below, and even at zero, before the overnight swaps charged on it.
 _Avoid_: trade (a ledger movement type).
 
 **Statement**:

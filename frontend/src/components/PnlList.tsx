@@ -9,7 +9,7 @@ import type { PnlResponse } from "@/lib/types";
 
 /** The pieces the Crypto and Stocks pages share: a coin's or stock's row, its mark, and its profit-and-loss line. */
 
-const TONE: Record<CoinChange["tone"], string> = {
+export const TONE: Record<CoinChange["tone"], string> = {
   up: "text-green-600 dark:text-green-400",
   down: "text-red-600 dark:text-red-400",
   flat: "text-slate-500 dark:text-slate-400",
@@ -91,6 +91,69 @@ export const Row: React.FC<{
 const GAIN = "#16a34a";
 const LOSS = "#dc2626";
 
+/**
+ * A value over time, at each point's moment: a line green above zero and red below, shaded towards zero, with a
+ * dashed zero line and a tooltip for the hovered point.
+ */
+export function ZeroSplitCurve<P extends { at: number }>({
+  points,
+  value,
+  tooltip,
+  className,
+}: {
+  points: P[];
+  value: (point: P) => number;
+  tooltip: (point: P | undefined) => React.ReactNode;
+  className: string;
+}): React.ReactElement {
+  const fill = `curve${useId().replace(/:/g, "")}`;
+  const axis = curveAxis(points);
+  const split = zeroOffset(points.map(value));
+  return (
+    <div className={className}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={points.map((point) => ({ point, at: point.at, value: value(point) }))} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
+          <defs>
+            <linearGradient id={`${fill}-line`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset={split} stopColor={GAIN} />
+              <stop offset={split} stopColor={LOSS} />
+            </linearGradient>
+            <linearGradient id={`${fill}-area`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset={0} stopColor={GAIN} stopOpacity={0.2} />
+              <stop offset={split} stopColor={GAIN} stopOpacity={0.02} />
+              <stop offset={split} stopColor={LOSS} stopOpacity={0.02} />
+              <stop offset={1} stopColor={LOSS} stopOpacity={0.2} />
+            </linearGradient>
+          </defs>
+          <XAxis
+            dataKey="at"
+            type="number"
+            scale="time"
+            domain={["dataMin", "dataMax"]}
+            ticks={axis.ticks}
+            tickFormatter={axis.byYear ? formatYear : formatMonthShort}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fontSize: 11, fill: "#94a3b8" }}
+          />
+          <YAxis hide domain={["dataMin", "dataMax"]} />
+          <ReferenceLine y={0} stroke="#94a3b8" strokeOpacity={0.5} strokeDasharray="3 3" />
+          <Tooltip content={({ payload }) => tooltip((payload?.[0]?.payload as { point: P } | undefined)?.point)} />
+          <Area
+            type="monotone"
+            dataKey="value"
+            baseValue={0}
+            stroke={`url(#${fill}-line)`}
+            strokeWidth={2}
+            fill={`url(#${fill}-area)`}
+            isAnimationActive={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 /** The hovered point: when, the profit or loss then, and the worth and cost behind it. */
 const PnlTooltip: React.FC<{ point?: PnlCurvePoint; costLabel: string }> = ({ point, costLabel }) => {
   if (!point) return null;
@@ -117,7 +180,6 @@ export const PnlGraph: React.FC<{
   noLine: Record<Exclude<PnlResponse["status"], "ok">, string>;
   costLabel?: string;
 }> = ({ label, load, noLine, costLabel = "Cost" }) => {
-  const fill = `pnl${useId().replace(/:/g, "")}`;
   const [pnl, setPnl] = useState<PnlResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -132,58 +194,17 @@ export const PnlGraph: React.FC<{
   if (pnl.points.length < 2) return <p className={note}>Too little history for a line yet.</p>;
 
   const points = toPnlCurve(pnl.points);
-  const axis = curveAxis(points);
-  const split = zeroOffset(points.map((p) => p.pnl_chf));
   return (
     <figure className="pb-2" aria-label={`${label} profit and loss over time`}>
       <figcaption className="text-slate-500 dark:text-slate-400">
         Profit and loss since {formatMonthLong(points[0].date.slice(0, 7))}
       </figcaption>
-      <div className="h-36 w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={points} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
-            <defs>
-              <linearGradient id={`${fill}-line`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset={split} stopColor={GAIN} />
-                <stop offset={split} stopColor={LOSS} />
-              </linearGradient>
-              <linearGradient id={`${fill}-area`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset={0} stopColor={GAIN} stopOpacity={0.2} />
-                <stop offset={split} stopColor={GAIN} stopOpacity={0.02} />
-                <stop offset={split} stopColor={LOSS} stopOpacity={0.02} />
-                <stop offset={1} stopColor={LOSS} stopOpacity={0.2} />
-              </linearGradient>
-            </defs>
-            <XAxis
-              dataKey="at"
-              type="number"
-              scale="time"
-              domain={["dataMin", "dataMax"]}
-              ticks={axis.ticks}
-              tickFormatter={axis.byYear ? formatYear : formatMonthShort}
-              tickLine={false}
-              axisLine={false}
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
-            />
-            <YAxis hide domain={["dataMin", "dataMax"]} />
-            <ReferenceLine y={0} stroke="#94a3b8" strokeOpacity={0.5} strokeDasharray="3 3" />
-            <Tooltip
-              content={({ payload }) => (
-                <PnlTooltip point={payload?.[0]?.payload as PnlCurvePoint | undefined} costLabel={costLabel} />
-              )}
-            />
-            <Area
-              type="monotone"
-              dataKey="pnl_chf"
-              baseValue={0}
-              stroke={`url(#${fill}-line)`}
-              strokeWidth={2}
-              fill={`url(#${fill}-area)`}
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
+      <ZeroSplitCurve
+        points={points}
+        value={(point) => point.pnl_chf}
+        tooltip={(point) => <PnlTooltip point={point} costLabel={costLabel} />}
+        className="h-36 w-full"
+      />
     </figure>
   );
 };

@@ -12,9 +12,9 @@ Capital.com (`backend.history.capital_com`):
   **funding** (overnight swaps) and **other** (corrections and dividend adjustments), each with the movement types in
   it, and summed **by month** from the first movement's month to the last's.
 - **Deals** come from the trades history: the closes of one deal (`Trade Id`) are one deal, its result their summed
-  `Rpl Converted` (in the account's currency). A deal won when its result is above zero and lost when below. Each
-  instrument also carries the swaps and dividends the trades history lists for it. A row whose amount is not a number
-  is left out and counted, so the page can say so.
+  `Rpl Converted` (in the account's currency). A deal won when that result is above zero and lost when below, before
+  any overnight swap charged on it. Each instrument also carries the swaps and dividends the trades history lists for
+  it. A row whose amount is not a number is left out and counted, so the page can say so.
 """
 from __future__ import annotations
 
@@ -32,7 +32,8 @@ TRADES = frozenset({capital_com_history.TRADE})
 OTHER = capital_com_history.MADE_BY_TRADING - TRADES - capital_com_history.FEES - capital_com_history.FUNDING
 PARTS = (("trades", TRADES), ("fees", capital_com_history.FEES), ("funding", capital_com_history.FUNDING),
          ("other", OTHER))
-SWAP, DIVIDEND = "SWAP", "DIVIDEND"
+# The trades history's own amount of each row that is not a close, in the account's currency.
+AMOUNT_OF = {capital_com_history.OVERNIGHT_SWAP: "Swap Converted", capital_com_history.DIVIDEND: "Rpl Converted"}
 
 
 def _cents(amount: float) -> float:
@@ -70,8 +71,9 @@ def _deals(rows: list[dict]) -> tuple[list[Deal], int]:
         if None in results:
             left_out += len(parts)
             continue
-        last = max(parts, key=lambda row: row["Timestamp (UTC)"])
-        deals.append(Deal(trade_id, last["Instrument Symbol"], last["Instrument Name"], last["Timestamp (UTC)"][:10],
+        last = max(parts, key=lambda row: capital_com_history.utc_time(row["Timestamp (UTC)"]))
+        deals.append(Deal(trade_id, last["Instrument Symbol"], last["Instrument Name"],
+                          capital_com_history.utc_time(last["Timestamp (UTC)"])[:10],
                           _cents(sum(results)),
                           any(row["Source"] == capital_com_history.CLOSE_OUT for row in parts)))
     return sorted(deals, key=lambda deal: (deal.day, deal.trade_id)), left_out
@@ -100,24 +102,24 @@ def _instruments(rows: list[dict], deals: list[Deal]) -> tuple[list[dict], int]:
     """Each instrument's deals, swaps and dividends, the largest net result either way first."""
     names: dict[str, str] = {}
     by_symbol: dict[str, list[Deal]] = defaultdict(list)
-    extra = {SWAP: defaultdict(float), DIVIDEND: defaultdict(float)}
-    fields = {SWAP: "Swap Converted", DIVIDEND: "Rpl Converted"}
+    by_status: dict[str, dict[str, float]] = {status: defaultdict(float) for status in AMOUNT_OF}
     left_out = 0
     for deal in deals:
         by_symbol[deal.symbol].append(deal)
         names[deal.symbol] = deal.name
     for row in rows:
-        if row["Status"] in extra:
-            amount = _amount(row, fields[row["Status"]])
+        if row["Status"] in AMOUNT_OF:
+            amount = _amount(row, AMOUNT_OF[row["Status"]])
             if amount is None:
                 left_out += 1
                 continue
-            extra[row["Status"]][row["Instrument Symbol"]] += amount
+            by_status[row["Status"]][row["Instrument Symbol"]] += amount
             names.setdefault(row["Instrument Symbol"], row["Instrument Name"])
     instruments = []
     for symbol, name in names.items():
         figures = _deal_figures(by_symbol[symbol])
-        swaps, dividends = _cents(extra[SWAP][symbol]), _cents(extra[DIVIDEND][symbol])
+        swaps = _cents(by_status[capital_com_history.OVERNIGHT_SWAP][symbol])
+        dividends = _cents(by_status[capital_com_history.DIVIDEND][symbol])
         instruments.append({"symbol": symbol, "name": name, **figures, "swaps": swaps, "dividends": dividends,
                             "net": _cents(figures["result"] + swaps + dividends)})
     return sorted(instruments, key=lambda i: (-abs(i["net"]), i["symbol"])), left_out

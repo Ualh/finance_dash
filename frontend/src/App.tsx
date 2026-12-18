@@ -9,6 +9,7 @@ import SettingsPage from "@/pages/SettingsPage";
 import StocksPage from "@/pages/StocksPage";
 import TradingPage from "@/pages/TradingPage";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { TRADING_PAGE } from "@/lib/assetClasses";
 
 const tabs = [
   { name: "Overview", to: "/", icon: "🏠" },
@@ -47,7 +48,7 @@ const App: React.FC = () => {
             <Route path="/net-worth" element={<DashboardPage />} />
             <Route path="/crypto" element={<CryptoPage />} />
             <Route path="/stocks" element={<StocksPage />} />
-            <Route path="/trading" element={<TradingPage />} />
+            <Route path={TRADING_PAGE} element={<TradingPage />} />
             <Route path="/update" element={<UpdatePage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Routes>
