@@ -29,6 +29,7 @@ from .snapshots import account_classes, monthly_history, record_snapshot
 from .stocks import Account, account_pnl, load_account, put_in, stock_pnl, stock_positions
 from .spending import recent_spending
 from .sync.engine import run_sync_all, shown_failure_reason
+from .wallet_cost import wallet_costs
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +236,12 @@ def crypto_places(repo: Annotated[SQLiteRepository, Depends(get_repository)]) ->
 def crypto_places_profit(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     """Put in, worth and profit of each exchange place with stored deposits and withdrawals, in CHF."""
     return place_profits(repo, MarketPrices(repo))
+
+
+@app.get("/crypto/wallets")
+def crypto_wallets(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    """Each Bitcoin wallet read: its worth, and the cost and profit of the coins Binance sent it, in CHF."""
+    return wallet_costs(repo)
 
 
 @app.get("/coins/{asset}/pnl")

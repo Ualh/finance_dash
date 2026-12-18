@@ -254,6 +254,39 @@ export interface PlacesProfitResponse {
   external_put_in_chf: number | null;
 }
 
+/** Bitcoin a Binance withdrawal brought into a wallet, and the cost it took out of Binance. */
+export interface WalletArrival {
+  day: string;
+  btc: number;
+  /** The part of it Binance's history held, the part that cost is for. */
+  costed_btc: number;
+  cost_chf: number;
+}
+
+/** A Bitcoin wallet read from the chain: its worth, and the cost and profit of the coins Binance sent it. */
+export interface WalletCost {
+  key: string;
+  name: string;
+  quantity_btc: number | null;
+  worth_chf: number;
+  /** The coins still held that a Binance withdrawal brought in with a recorded cost. */
+  costed_btc: number;
+  /** Null while no such coin is held, never zero. */
+  costed_worth_chf: number | null;
+  cost_chf: number | null;
+  /** What the costed coins are worth less what they cost; the others are left out. */
+  profit_chf: number | null;
+  /** Coins Binance sent that were not in its history: their cost is unknown. */
+  not_in_history_btc: number;
+  /** Coins that reached the wallet some other way: their cost is unknown. */
+  elsewhere_btc: number;
+  from_binance: WalletArrival[];
+}
+
+export interface WalletsResponse {
+  wallets: WalletCost[];
+}
+
 /** One IBKR stock held now: a coin's figures, plus what it is. `asset` is its ticker. */
 export interface StockPosition extends CoinPosition {
   /** IBKR's id for the instrument. */

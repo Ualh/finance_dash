@@ -192,6 +192,15 @@ class SQLiteRepository:
                 PRIMARY KEY (asset, month)
             );
 
+            -- What each Binance crypto withdrawal (by Binance's id) took out of Binance's cost, in CHF, and the
+            -- quantity of what left (fee included) that cost was for. Replaced with coin_history
+            -- (backend.coins); a Bitcoin wallet's cost (backend.wallet_cost).
+            CREATE TABLE IF NOT EXISTS coin_withdrawals (
+                withdrawal_id TEXT PRIMARY KEY,
+                quantity REAL NOT NULL,
+                cost_chf REAL NOT NULL
+            );
+
             -- Each IBKR stock held now (Open Positions), replaced by every sync. Worth in CHF.
             CREATE TABLE IF NOT EXISTS stock_positions (
                 conid TEXT PRIMARY KEY,
@@ -662,11 +671,14 @@ class SQLiteRepository:
         rows = self._connection.execute("SELECT * FROM coin_balances ORDER BY asset").fetchall()
         return [dict(r) for r in rows]
 
-    def replace_coin_history(self, histories: list[dict], months: Optional[list[dict]] = None) -> None:
+    def replace_coin_history(self, histories: list[dict], months: Optional[list[dict]] = None,
+                             withdrawals: Optional[list[dict]] = None) -> None:
         """Swap each coin's story for a fresh one: `{"asset", "quantity", "cost_chf", "flows"}` each.
 
         `months`, when given, replaces each coin's month ends:
         `{"asset", "month", "quantity", "cost_chf", "worth_chf"}` each.
+        `withdrawals`, when given, replaces what each withdrawal took out: `{"withdrawal_id", "quantity", "cost_chf"}`
+        each.
         """
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._connection:
@@ -678,6 +690,12 @@ class SQLiteRepository:
                     "VALUES (:asset, :month, :quantity, :cost_chf, :worth_chf)",
                     months,
                 )
+            if withdrawals is not None:
+                self._connection.execute("DELETE FROM coin_withdrawals")
+                self._connection.executemany(
+                    "INSERT INTO coin_withdrawals (withdrawal_id, quantity, cost_chf) VALUES (:withdrawal_id, :quantity, :cost_chf)",
+                    withdrawals,
+                )
             self._connection.executemany(
                 "INSERT INTO coin_history (asset, quantity, cost_chf, flows, rebuilt_at) VALUES (?, ?, ?, ?, ?)",
                 [(h["asset"], h["quantity"], h["cost_chf"], json.dumps(h["flows"], sort_keys=True), now)
@@ -687,6 +705,11 @@ class SQLiteRepository:
     def list_coin_history(self) -> list[dict]:
         rows = self._connection.execute("SELECT * FROM coin_history ORDER BY asset").fetchall()
         return [{**dict(r), "flows": json.loads(r["flows"])} for r in rows]
+
+    def withdrawal_costs(self) -> dict[str, dict]:
+        """By Binance's withdrawal id: the cost it took out of Binance's cost and the `quantity` that cost was for."""
+        return {r["withdrawal_id"]: {"quantity": r["quantity"], "cost_chf": r["cost_chf"]}
+                for r in self._connection.execute("SELECT * FROM coin_withdrawals")}
 
     def list_all_coin_months(self) -> list[dict]:
         """Every coin's month ends, by coin then month."""

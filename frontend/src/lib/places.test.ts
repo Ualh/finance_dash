@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows } from "./places.ts";
-import type { PlaceProfit } from "./types.ts";
+import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows, uncostedBtc, walletChange } from "./places.ts";
+import type { PlaceProfit, WalletCost } from "./types.ts";
 
 const OKX: PlaceProfit = {
   key: "okx", name: "OKX", trading: false, since: "2024-02-27", worth_chf: 20, put_in_chf: 150, deposited_chf: 150,
@@ -66,4 +66,25 @@ test("a trading account says so before what was put in and since when", () => {
   assert.equal(detail(capital), "Trading account · Put in CHF 239 · since 2022-08");
   assert.equal(detail(OKX), "Put in CHF 150 · since 2024-02");
   assert.equal(detail(BLOFIN), "Put in unknown · since 2024-04");
+});
+
+const WALLET: WalletCost = {
+  key: "btc-hardware-wallet", name: "Bitcoin hardware wallet", quantity_btc: 0.001, worth_chf: 80, costed_btc: 0.0008,
+  costed_worth_chf: 64, cost_chf: 40, profit_chf: 24, not_in_history_btc: 0.0001, elsewhere_btc: 0.0001,
+  from_binance: [{ day: "2022-02-01", btc: 0.0009, costed_btc: 0.0008, cost_chf: 40 }],
+};
+
+test("a wallet's change is what its costed coins are worth over their cost", () => {
+  assert.deepEqual(walletChange(WALLET), { kind: "profit", amount: 24, tone: "up" });
+  assert.deepEqual(walletChange({ ...WALLET, profit_chf: -3 }), { kind: "profit", amount: -3, tone: "down" });
+});
+
+test("a wallet with no costed coin has an unknown change, never zero", () => {
+  assert.deepEqual(walletChange({ ...WALLET, costed_worth_chf: null, cost_chf: null, profit_chf: null }), { kind: "unknown", tone: "flat" });
+});
+
+test("the bitcoin with no known cost is named by where it came from, until less than a satoshi of it is left", () => {
+  assert.deepEqual(uncostedBtc(WALLET), [{ from: "not_in_history", btc: 0.0001 }, { from: "elsewhere", btc: 0.0001 }]);
+  assert.deepEqual(uncostedBtc({ ...WALLET, not_in_history_btc: 0, elsewhere_btc: 0.00000001 }), [{ from: "elsewhere", btc: 0.00000001 }]);
+  assert.deepEqual(uncostedBtc({ ...WALLET, not_in_history_btc: 4e-12, elsewhere_btc: 0 }), []);
 });
