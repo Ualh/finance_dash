@@ -1,7 +1,7 @@
 # finance_dash
 
 Local-first personal finance dashboard. Sync Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise and IBKR (plus
-Capital.com from its statement files and any holding typed by hand) into a single SQLite database, then view everything
+Capital.com from its statement files, CoinEx from its exported balance history and any holding typed by hand) into a single SQLite database, then view everything
 through a clean React dashboard.
 
 ## Architecture
@@ -63,6 +63,7 @@ a bank feeds.
 | **BloFin** | Automatic | API key, secret and passphrase. Only GET requests are sent, to a fixed list of read endpoints (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or withdrawal permissions is still only read. The futures account (`/api/v1/account/balance`, each coin at BloFin's own USD value) and the spot, funding, earn and copy-trading accounts (`/api/v1/asset/balances`, valued at BloFin's public tickers, stablecoins at 1 USD, then the ECB's USD/CHF rate) are read coin by coin, one line per account and coin. A coin no BloFin pair prices is left out and named in the app log. Its whole history (deposits, withdrawals, closed positions, fills, funding fees) is stored too, and the Crypto page shows what was put in, what BloFin is worth and the difference. |
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
 | **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value, each stock, and its whole history since the account opened (see the Stocks page). |
+| **CoinEx** | Statement file | No key: CoinEx turns this machine's API calls away. Its balance history export (an `.xlsx` of every change to each coin's balance) is imported by hand (below); each coin held at its end is valued at Binance's latest price (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin Binance has no price for is listed on the Overview with its amount and counts as zero. |
 | **Bitcoin wallets** | Automatic | No key. The Bitcoin addresses of each open wallet place (below), read from the public mempool.space API: what the chain confirmed they received less what they spent, valued in CHF at Binance's public BTC price. One line per wallet, with the BTC amount. |
 | **Capital.com** | Statement file | No key: any key Capital.com makes can trade. The owner downloads a statement (its funds, trades and orders history, as CSV) and it is loaded by hand (below). Its worth is the account's last balance, in its currency at today's rate. |
 | **Cash withdrawals** | Manual | Amount, date and an optional note on the Update page. |
@@ -184,6 +185,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | OKX | Not rebuilt: OKX offers no past balances | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | MEXC | Not rebuilt: MEXC gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | BloFin | Not rebuilt: BloFin gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
+| CoinEx | Each coin's balance at each month-end as the imported export gives it, from the month of its first row, valued at Binance's monthly close like the Binance coins; a coin Binance has no close for counts as zero that month. Every import rebuilds it | Before the export's first row, when that row starts from coins already held |
 | Bitcoin wallets | The coins the chain confirmed in each open wallet up to each month-end, from the month the first ones arrived, valued at Binance's monthly BTCUSDT close and the ECB USD/CHF rate like the Binance coins. Every wallet sync rebuilds it | Never: the explorer lists every confirmed transaction |
 | Capital.com | The balance its ledger (the statement's funds history) gives after the last movement by each month-end, from the month of the first, at the ECB rate of the account's currency; a deal still open at a month-end is not in it. Loading a statement rebuilds it | Never: the ledger starts from the empty account |
 
@@ -287,6 +289,31 @@ The same sync reads each address's confirmed transactions and keeps, per transac
 to the wallet and the day its block was mined (never an address), so the net-worth curve, the crypto
 class and "change since last month" carry the wallet from when its coins arrived rather than from the
 first reading.
+
+### CoinEx (from its exported balance history)
+
+CoinEx's API turns this machine away, so CoinEx is read from the balance history it exports, from the first day
+on: one sheet with the columns `Time`, `Account`,
+`Operation`, `Coin`, `Asset change` and `Balance`. The file holds what a person owns, so keep it outside the
+repository and import it on the machine that holds the database:
+
+```bash
+.venv/bin/python -m backend.coinex coinex_balance_history.xlsx
+```
+
+It prints how many rows it imported, the coins it counted and their CHF value, the coins Binance has no price for, and how
+the past was rebuilt. Each balance must follow from the one before it, so an export with rows missing is refused and
+nothing is stored. An import replaces the export imported before, whole: after emptying CoinEx, export again
+and import that file, and CoinEx drops to zero. The import records today's snapshot and rebuilds CoinEx's past from
+the export (it needs Binance's public prices and Frankfurter; if they cannot be reached the holdings are still stored,
+the command exits 1 and `.venv/bin/python -m backend.history --reconstruct-only` rebuilds the past later).
+
+On the Overview CoinEx is an asset that lists every coin it holds, and its note names the coins that count as zero
+because Binance has no price for them (today, and in every month of the past). Its figure is the import's: the daily
+snapshot carries it unchanged until the next import, so money moved out of CoinEx counts there too until CoinEx is
+exported and imported again, and those days keep it (a recorded snapshot is never rewritten). It turns orange 35 days
+after the import, as a reminder to export again. See
+`docs/adr/0014-coinex-from-its-balance-history-export.md`.
 
 ### Monthly fixed costs
 
@@ -520,7 +547,7 @@ to the public internet; only Tailscale peers should reach it.
 ```
 
 Configured automatic sources are listed even before their first sync, and every
-holding typed by hand or loaded from a statement (`kind` `statement`, Capital.com) is listed. A source is stale when its figure is more than
+holding typed by hand or loaded from a statement (`kind` `statement`: Capital.com, and CoinEx from its last import) is listed. A source is stale when its figure is more than
 35 days old (automatic sources count from their last good sync). An empty
 `stale` list means nothing needs attention.
 
@@ -557,6 +584,7 @@ finance_dash/
 │   ├── csv_source/      # Neon CSV parser (hidden source)
 │   ├── fx/              # FX rate service
 │   ├── sources/         # Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise, IBKR adapters and the Bitcoin wallets reader
+│   ├── coinex/          # CoinEx from its balance history export (python -m backend.coinex <file>)
 │   ├── sync/            # Sync engine (automatic sources)
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve

@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from . import coinex
 from .coins import coin_pnl, coin_positions
 from .config import load_config
 from .csv_source.neon import archive_csv, parse_neon_csv
@@ -140,7 +141,7 @@ def _source_infos(repo: SQLiteRepository, agg: dict, today: date_type) -> dict[s
             "last_sync": last_log["started_at"] if last_log else None,
             "sync_error": failed,
             "sync_message": shown_failure_reason(last_log["message"]) if failed else None,
-            "note": NOTES.get(entry["source"]),
+            "note": coinex.note(repo) if entry["source"] == coinex.SOURCE else NOTES.get(entry["source"]),
             "asset_class": class_of(entry["source"]),
         }
     return sources

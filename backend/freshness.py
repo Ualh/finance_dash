@@ -14,10 +14,11 @@ from backend.sync.engine import AUTOMATIC_SOURCES
 
 STALE_AFTER_DAYS = 35
 
-LABELS = {"binance": "Binance", "bitget": "Bitget", "bybit": "Bybit", "kucoin": "KuCoin", "okx": "OKX", "mexc": "MEXC", "blofin": "BloFin", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets", "capital_com": "Capital.com"}
+LABELS = {"binance": "Binance", "bitget": "Bitget", "bybit": "Bybit", "kucoin": "KuCoin", "okx": "OKX", "mexc": "MEXC", "blofin": "BloFin", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets", "capital_com": "Capital.com", "coinex": "CoinEx"}
 # Sources that arrive only in a statement file the owner downloads, and how to bring a new one in.
 STATEMENTS = {
     "capital_com": "Download a new Capital.com statement and load it (python -m backend.capital_com)",
+    "coinex": "Export CoinEx's balance history again and import it (python -m backend.coinex <file>)",
 }
 # Quiet, permanent facts about a source, shown under its name on the dashboard.
 NOTES = {
@@ -68,7 +69,7 @@ def source_freshness(repo: SQLiteRepository, today: Optional[date] = None) -> li
     for source, rows in sorted(by_source.items()):
         if source in HIDDEN_SOURCES or source in automatic:
             continue
-        label = rows[0]["label"] or source
+        label = LABELS.get(source) or rows[0]["label"] or source
         if source in STATEMENTS:
             entries.append(_entry(source, label, "statement", last_updated(source), today, STATEMENTS[source]))
         else:
