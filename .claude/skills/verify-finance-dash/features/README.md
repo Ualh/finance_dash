@@ -45,5 +45,6 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Dashboard](./dashboard.md) covers net worth, the source rows and their staleness, spending, the currency toggle and the sync button (a dry run here).
 - [Cash withdrawals](./cash-withdrawals.md) covers recording, listing and deleting cash.
 - [Other holdings](./other-holdings.md) covers adding a manual holding on the Update page and editing its value in Settings.
+- [Trading](./trading.md) covers the trading page: a trading account's result against what was put in, its parts, over time, its deals and instruments.
 
 Not mapped yet: the theme toggle (header button and Settings), the `/freshness` endpoint (API only), and the history backfill and backup CLIs (real accounts or files outside the instance).

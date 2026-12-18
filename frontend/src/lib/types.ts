@@ -385,3 +385,76 @@ export interface OverviewResponse {
   coverage: { pct: number | null; gap_chf: number | null };
   _fx?: FxInfo;
 }
+
+/** One part of what a trading account's trading made, with the ledger's movement types in it. */
+export interface TradingPart {
+  part: "trades" | "fees" | "funding" | "other";
+  amount: number;
+  items: Array<{ type: string; amount: number; count: number }>;
+}
+
+/** A month of a trading account: what the trading made in it, and in all and what was put in until its end. */
+export interface TradingMonth {
+  /** "2022-08". */
+  month: string;
+  result: number;
+  result_so_far: number;
+  put_in_so_far: number;
+}
+
+/** A deal's result and where: an instrument's symbol, the day of its last close. */
+export interface DealMark {
+  amount: number;
+  symbol: string;
+  day: string;
+}
+
+/** Closed deals: how many, won (result above zero), lost (below), closed by the provider, and their summed result. */
+export interface DealFigures {
+  deals: number;
+  wins: number;
+  losses: number;
+  closed_out: number;
+  result: number;
+  biggest_win: DealMark | null;
+  biggest_loss: DealMark | null;
+}
+
+/** One instrument traded: its deals, and the swaps and dividends charged or paid on it. `net` is all three. */
+export interface InstrumentResult extends DealFigures {
+  symbol: string;
+  name: string;
+  swaps: number;
+  dividends: number;
+  net: number;
+}
+
+/** What a trading account did, in its own currency, from the records its importer stored. */
+export interface TradingAnalytics {
+  currency: string;
+  first_day: string;
+  last_day: string;
+  deposited: number;
+  withdrawn: number;
+  put_in: number;
+  /** Everything the trading made: put in plus the result is what is left. */
+  result: number;
+  left: number;
+  parts: TradingPart[];
+  months: TradingMonth[];
+  /** `left_out`: rows whose amount is not a number, so no deal or instrument counts them. */
+  deals: DealFigures & { left_out: number };
+  /** The largest net result either way first. */
+  instruments: InstrumentResult[];
+}
+
+/** A source with records flagged as trading; no analytics when no reader understands its records. */
+export interface TradingPlace {
+  key: string;
+  name: string;
+  analytics: TradingAnalytics | null;
+}
+
+export interface TradingResponse {
+  places: TradingPlace[];
+}

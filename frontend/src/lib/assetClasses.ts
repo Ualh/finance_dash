@@ -12,7 +12,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** The page listing what an account holds or made: coins, stocks, a trading account's profit. */
-export const ACCOUNT_PAGE: Record<string, string> = { binance: "/crypto", ibkr: "/stocks", capital_com: "/crypto" };
+export const ACCOUNT_PAGE: Record<string, string> = { binance: "/crypto", ibkr: "/stocks", capital_com: "/trading" };
 
 /** "crypto" → "Crypto"; a class the app does not know keeps its own name. */
 export function classLabel(assetClass: string): string {

@@ -263,6 +263,27 @@ what was stored, what was put in and taken out, what the trading made by type, a
 deposit). The orders history is kept, not read. The figure goes stale after 35 days like any other: load a newer
 statement then.
 
+### Trading page
+
+`/trading` (tap Capital.com on the Overview or the dashboard, or *Trading analytics* under it on the Crypto page) shows
+each trading account, a source whose stored records are flagged as trading, from those records alone (`GET /trading`):
+nothing is fetched and no exchange rate is needed, so its amounts are in the account's own currency, as its statement
+gives them. For Capital.com:
+
+- **Put in against the result.** What was put in (deposits less withdrawals) beside what is left, and the result of the
+  trading (every other movement of the ledger), also as a share of what was put in.
+- **Where the result came from.** The result split into trades (closed deals), fees (rebates; a deal's spread is inside
+  its own result), swaps and funding (overnight swaps) and other (corrections, dividend adjustments), with the
+  movements in each.
+- **Result over time.** The result added up month by month, from the first movement's month to the last's.
+- **Deals and instruments.** From the trades history: the closes of one deal (its `Trade Id`) are one deal, won when its
+  result is above zero and lost when below. The page gives the win rate, the biggest win and loss, the deals Capital.com
+  closed itself, and for each instrument its deals, win rate, best and worst deal, swaps and dividends. A row whose
+  amount is not a number is left out and counted, and the page says when the trades history does not add up to the
+  ledger's deal closes.
+
+A trading account no reader understands yet is listed by name with no figures.
+
 ### Crypto places (wallets and exchange accounts besides Binance)
 
 The owner's self-custody wallets and other exchange accounts are stored as **places**, from a JSON
