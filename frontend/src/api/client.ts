@@ -1,4 +1,4 @@
-import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, FixedCost, FixedCostInput, HoldingUpdateResponse, HoldingsListResponse, OverviewResponse, PlacesProfitResponse, PnlResponse, SettingResponse, StocksResponse, SyncAllResponse, WalletsResponse } from "@/lib/types";
+import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CoinsResponse, DashboardResponse, FixedCost, FixedCostInput, HoldingUpdateResponse, HoldingsListResponse, OverviewResponse, PlacesProfitResponse, PnlResponse, SettingResponse, StocksResponse, SyncAllResponse, TradingResponse, WalletsResponse } from "@/lib/types";
 
 function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -51,6 +51,12 @@ export class ApiClient {
   async getWallets(): Promise<WalletsResponse> {
     const response = await fetch(this.url("crypto/wallets"));
     return handleResponse<WalletsResponse>(response);
+  }
+
+  /** Each trading account: put in, what its trading made and how, by month and by instrument. */
+  async getTrading(): Promise<TradingResponse> {
+    const response = await fetch(this.url("trading/accounts"));
+    return handleResponse<TradingResponse>(response);
   }
 
   async getCoinPnl(asset: string): Promise<PnlResponse> {

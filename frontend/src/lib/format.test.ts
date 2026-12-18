@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { daysAgo, formatChange, formatDay, formatMoment, formatGap, formatMoneyExact, formatMonthLong, formatMonthShort, formatMonthYear, formatYear } from "./format.ts";
+import { daysAgo, formatCents, formatChange, formatChangeCents, formatDay, formatMoment, formatGap, formatMoneyExact, formatMonthLong, formatMonthShort, formatMonthYear, formatYear } from "./format.ts";
 
 const strip = (s: string) => s.replace(/[\s  ’']/g, "");
 
@@ -15,6 +15,14 @@ test("exact money shows centimes only when the amount has them", () => {
   assert.equal(strip(formatMoneyExact(461.45)), "CHF461.45");
   assert.equal(strip(formatMoneyExact(600)), "CHF600");
   assert.equal(strip(formatMoneyExact(1286.45, "USD")), "$1286.45");
+});
+
+test("a statement's amounts keep their cents and a change its sign", () => {
+  assert.equal(strip(formatCents(12.5, "USD")), "$12.50");
+  assert.equal(strip(formatCents(1237.4, "CHF")), "CHF1237.40");
+  assert.equal(strip(formatChangeCents(-237.456, "USD")), "−$237.46");
+  assert.equal(strip(formatChangeCents(0.03, "USD")), "+$0.03");
+  assert.equal(strip(formatChangeCents(-0.004, "USD")), "±$0.00");
 });
 
 test("month labels", () => {

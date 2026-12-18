@@ -120,6 +120,8 @@ never zero. A transfer between two of the owner's places (a Binance withdrawal a
 in for that exchange but not money from outside: a figure for all the places counts it once.
 What an exchange's trading made (realised profit and loss, trading fees, funding fees) is explanation shown
 beside its profit, never added to it.
+On the Trading page, a **Trading account**'s put in is its deposits less withdrawals in the account's own currency, as
+its statement gives them, with no rate.
 _Avoid_: invested, contributions.
 
 **Trading**:
@@ -130,6 +132,17 @@ record of a **Trading account** is.
 An account kept for trading rather than holding: Capital.com, whose leveraged deals (CFDs) left it with what its
 statement's ledger shows. Its realised losses and gains are inside its profit (worth less put in), like any exchange's.
 _Avoid_: broker (IBKR is one too), CFD account.
+
+**Result** (of trading):
+Everything a **Trading account**'s trading made, in its own currency: its ledger's movements other than money put in or
+taken out. Put in plus the result is what is left. The Trading page splits it into trades, fees, swaps and funding, and
+other items.
+_Avoid_: profit (that is worth less put in, in CHF), PnL.
+
+**Deal**:
+One position of a **Trading account**, opened and closed in one or more closes (Capital.com's `Trade Id`). It is won when
+its summed result is above zero, lost when below, and even at zero, before the overnight swaps charged on it.
+_Avoid_: trade (a ledger movement type).
 
 **Statement**:
 The files an account's provider lets the owner download when it has no read-only key (Capital.com): loaded by hand,

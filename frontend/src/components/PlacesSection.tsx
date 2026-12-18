@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router";
 
 import { useApiClient } from "@/hooks/useApiClient";
+import { TRADING_PAGE } from "@/lib/assetClasses";
 import { Change, Mark, Row } from "@/components/PnlList";
 import { formatQuantity } from "@/lib/coins";
 import { formatChange, formatDay, formatMoney, formatMonthYear } from "@/lib/format";
@@ -55,6 +57,13 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
           ))}
           <p>Already inside the profit, not added to it.</p>
         </div>
+      )}
+      {place.trading && (
+        <p className="pt-2">
+          <Link to={TRADING_PAGE} className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+            Trading analytics ›
+          </Link>
+        </p>
       )}
     </>
   );

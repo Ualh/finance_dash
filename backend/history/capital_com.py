@@ -43,8 +43,10 @@ FLOWS = frozenset({DEPOSIT, WITHDRAWAL})
 MADE_BY_TRADING = REALISED | FUNDING | FEES
 TYPES = FLOWS | MADE_BY_TRADING
 PROCESSED = "PROCESSED"
-# The trades history's states of a deal, and the source of a close Capital.com made itself (a margin close-out).
+# The trades history's states of a deal, and the source of a close Capital.com made itself (a margin close-out); a
+# deal's overnight swap and dividend have rows of their own there too.
 OPENED, CLOSED, CLOSE_OUT = "OPENED", "CLOSED", "CLOSE_OUT"
+OVERNIGHT_SWAP, DIVIDEND = "SWAP", "DIVIDEND"
 # A balance is given to the cent.
 CENT = 0.005
 
@@ -95,7 +97,7 @@ class Movement:
         return self.at[:10]
 
 
-def _iso(value: str) -> str:
+def utc_time(value: str) -> str:
     """Capital.com's "2025-05-01 13:54:11.923347 +00:00" as an ISO time in UTC."""
     try:
         moment = datetime.fromisoformat(value.strip().replace(" +", "+").replace(" -", "-"))
@@ -127,7 +129,7 @@ def _layout(dataset: str) -> Layout:
 def records(statement: Statement) -> list[dict]:
     """The rows as `history_records` keeps them."""
     layout = _layout(statement.dataset)
-    return [{"record_id": row[layout.record_id], "occurred_at": _iso(row[layout.occurred_at]),
+    return [{"record_id": row[layout.record_id], "occurred_at": utc_time(row[layout.occurred_at]),
              "payload": json.dumps(row, sort_keys=True)} for row in statement.rows]
 
 
@@ -147,7 +149,7 @@ def movements(rows: Iterable[dict]) -> list[Movement]:
         if row["Type"] not in TYPES:
             raise StatementError(f"funds history, movement {row['Id']}: type {row['Type']} is not known, "
                                  "so what it did to the profit cannot be told")
-        moved.append(Movement(row["Id"], _iso(row["Modified (UTC)"]), row["Type"], _number(row, "Amount"),
+        moved.append(Movement(row["Id"], utc_time(row["Modified (UTC)"]), row["Type"], _number(row, "Amount"),
                               _number(row, "Balance"), row["Currency"]))
     return sorted(moved, key=lambda m: (m.at, int(m.id) if m.id.isdigit() else 0, m.id))
 

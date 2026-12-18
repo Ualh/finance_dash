@@ -21,6 +21,23 @@ export function formatMoneyExact(amount: number, currency = "CHF"): string {
   }).format(amount);
 }
 
+/** "$ 12.54", "CHF 1'237.40": always to the cent, as a statement gives it. */
+export function formatCents(amount: number, currency: string): string {
+  return new Intl.NumberFormat(LOCALE, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+/** "+$ 0.03", "−$ 237.46", "±$ 0.00": to the cent, the sign always shown. */
+export function formatChangeCents(amount: number, currency: string): string {
+  const cents = Math.round(amount * 100);
+  const sign = cents > 0 ? "+" : cents < 0 ? "−" : "±";
+  return `${sign}${formatCents(Math.abs(cents) / 100, currency)}`;
+}
+
 /** "+1’500 CHF", "−200 CHF", "±0 CHF": the sign is always shown. */
 export function formatChange(amount: number, currency = "CHF"): string {
   const rounded = Math.round(amount);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { classLabel, classShare, dashboardView } from "./assetClasses.ts";
+import { ACCOUNT_PAGE, classLabel, classShare, dashboardView } from "./assetClasses.ts";
 import type { DashboardResponse, SourceInfo } from "./types.ts";
 
 const source = (name: string, assetClass: string, total: number): SourceInfo => ({
@@ -83,4 +83,8 @@ test("a share is a whole percent, and none when it means nothing", () => {
   assert.equal(classShare(0, 3000), 0);
   assert.equal(classShare(100, 0), null);
   assert.equal(classShare(-200, 1000), null);
+});
+
+test("an account opens the page of what it holds or made: a trading account its trading page", () => {
+  assert.deepEqual(ACCOUNT_PAGE, { binance: "/crypto", ibkr: "/stocks", capital_com: "/trading" });
 });
