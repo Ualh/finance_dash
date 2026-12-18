@@ -14,7 +14,11 @@ from backend.sync.engine import AUTOMATIC_SOURCES
 
 STALE_AFTER_DAYS = 35
 
-LABELS = {"binance": "Binance", "bitget": "Bitget", "bybit": "Bybit", "kucoin": "KuCoin", "okx": "OKX", "mexc": "MEXC", "blofin": "BloFin", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets"}
+LABELS = {"binance": "Binance", "bitget": "Bitget", "bybit": "Bybit", "kucoin": "KuCoin", "okx": "OKX", "mexc": "MEXC", "blofin": "BloFin", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets", "capital_com": "Capital.com"}
+# Sources that arrive only in a statement file the owner downloads, and how to bring a new one in.
+STATEMENTS = {
+    "capital_com": "Download a new Capital.com statement and load it (python -m backend.capital_com)",
+}
 # Quiet, permanent facts about a source, shown under its name on the dashboard.
 NOTES = {
     "wise": "Balances only: Wise statements need SCA signing, so they are not available through the API.",
@@ -65,6 +69,9 @@ def source_freshness(repo: SQLiteRepository, today: Optional[date] = None) -> li
         if source in HIDDEN_SOURCES or source in automatic:
             continue
         label = rows[0]["label"] or source
-        entries.append(_entry(source, label, "manual", last_updated(source), today,
-                              f"Update {label} on the Update page"))
+        if source in STATEMENTS:
+            entries.append(_entry(source, label, "statement", last_updated(source), today, STATEMENTS[source]))
+        else:
+            entries.append(_entry(source, label, "manual", last_updated(source), today,
+                                  f"Update {label} on the Update page"))
     return entries

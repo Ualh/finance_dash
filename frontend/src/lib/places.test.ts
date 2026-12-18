@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { betweenOwnPlaces, explanationFigures, placeChange, tradingSummary, unpricedFlows } from "./places.ts";
+import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows } from "./places.ts";
 import type { PlaceProfit } from "./types.ts";
 
 const OKX: PlaceProfit = {
-  key: "okx", name: "OKX", since: "2024-02-27", worth_chf: 20, put_in_chf: 150, deposited_chf: 150,
+  key: "okx", name: "OKX", trading: false, since: "2024-02-27", worth_chf: 20, put_in_chf: 150, deposited_chf: 150,
   withdrawn_chf: 0, profit_chf: -130, profit_at_least_chf: null, from_other_places_chf: 150, unpriced: [],
   explanation: null,
 };
@@ -50,7 +50,7 @@ test("the explanation lists what the trading made and keeps unknown as unknown",
     { label: "Realised profit and loss", amount: 50 },
     { label: "Trading fees", amount: -5 },
     { label: "Funding fees", amount: -120 },
-    { label: "Coins still held and tokens withdrawn", amount: null },
+    { label: "Coins still held, tokens withdrawn and exchange rates", amount: null },
   ]);
 });
 
@@ -58,4 +58,12 @@ test("the trading summary counts closed positions and the ones liquidated", () =
   const base = { realised_pnl_chf: 0, trading_fees_chf: 0, funding_fees_chf: 0, fills: 0, unexplained_chf: 0 };
   assert.equal(tradingSummary({ ...base, closed_positions: 24, liquidated_positions: 6 }), "24 closed positions, 6 liquidated");
   assert.equal(tradingSummary({ ...base, closed_positions: 1, liquidated_positions: 0 }), "1 closed position");
+});
+
+test("a trading account says so before what was put in and since when", () => {
+  const capital: PlaceProfit = { ...OKX, key: "capital_com", name: "Capital.com", trading: true, since: "2022-08-05", put_in_chf: 238.83 };
+  const detail = (place: PlaceProfit) => placeDetail(place, (amount) => `CHF ${Math.round(amount)}`, (day) => day.slice(0, 7));
+  assert.equal(detail(capital), "Trading account · Put in CHF 239 · since 2022-08");
+  assert.equal(detail(OKX), "Put in CHF 150 · since 2024-02");
+  assert.equal(detail(BLOFIN), "Put in unknown · since 2024-04");
 });

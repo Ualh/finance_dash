@@ -1,7 +1,7 @@
 export interface SourceInfo {
   source: string;
   label: string;
-  kind: "manual" | "automatic";
+  kind: "manual" | "automatic" | "statement";
   /** Date the figure is valid for (manual: last entry; automatic: last good sync). */
   as_of: string | null;
   age_days: number | null;
@@ -214,14 +214,14 @@ export interface PnlResponse {
 /** What an exchange's trading made, in CHF; null where a day's rate is missing. Already inside the profit, never added to it. */
 export interface PlaceExplanation {
   realised_pnl_chf: number | null;
-  /** Negative: what the fills paid. */
+  /** Negative: what the fills paid; positive for a rebate. */
   trading_fees_chf: number | null;
   /** Negative when paid. */
   funding_fees_chf: number | null;
   fills: number;
   closed_positions: number;
   liquidated_positions: number;
-  /** The profit those three do not explain: coins still held that moved in price, tokens withdrawn. */
+  /** The profit those three do not explain: coins still held that moved in price, tokens withdrawn, exchange rates. */
   unexplained_chf: number | null;
 }
 
@@ -229,6 +229,8 @@ export interface PlaceExplanation {
 export interface PlaceProfit {
   key: string;
   name: string;
+  /** Every movement of it is trading: a trading account. */
+  trading: boolean;
   /** The first deposit's day. */
   since: string;
   worth_chf: number | null;

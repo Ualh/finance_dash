@@ -5,9 +5,10 @@ back is None, never zero: a flow no rate reaches makes the put in, and with it t
 flows without a price are named so the owner can see why. When only withdrawals lack a price, what was put in is
 at most what the priced flows say, so the profit is at least `profit_at_least_chf`.
 
-BloFin also carries what its trading made (`flows.blofin_explanation`), shown beside the profit and never added
-to it, with the part of the profit the trading does not explain: coins still held that moved in price, and
-tokens withdrawn.
+BloFin and Capital.com also carry what their trading made (`flows.blofin_explanation`,
+`flows.capital_com_explanation`), shown beside the profit and never added to it, with the part of the profit the
+trading does not explain: coins still held that moved in price, tokens withdrawn, and exchange rates since the money
+moved. A place whose records are flagged as trading is marked `trading`.
 """
 from __future__ import annotations
 
@@ -17,7 +18,10 @@ from backend import flows as flows_module
 from backend.database import SQLiteRepository
 from backend.freshness import LABELS
 from backend.history.blofin import SOURCE as BLOFIN
+from backend.history.capital_com import SOURCE as CAPITAL_COM
 from backend.history.reconstruct import PriceBook
+
+EXPLANATIONS = {BLOFIN: flows_module.blofin_explanation, CAPITAL_COM: flows_module.capital_com_explanation}
 
 
 def _worth(repo: SQLiteRepository, place: str) -> Optional[float]:
@@ -36,8 +40,9 @@ def _profit_at_least(worth: Optional[float], money: flows_module.PutIn) -> Optio
     return round(worth - (money.deposited_chf - money.withdrawn_chf), 2)
 
 
-def _explanation(repo: SQLiteRepository, prices: PriceBook, profit: Optional[float]) -> Optional[dict]:
-    trading = flows_module.blofin_explanation(repo, prices)
+def _explanation(repo: SQLiteRepository, prices: PriceBook, place: str, profit: Optional[float]) -> Optional[dict]:
+    explain = EXPLANATIONS.get(place)
+    trading = explain(repo, prices) if explain else None
     if trading is None:
         return None
     parts = [trading["realised_pnl_chf"], trading["trading_fees_chf"], trading["funding_fees_chf"]]
@@ -45,7 +50,8 @@ def _explanation(repo: SQLiteRepository, prices: PriceBook, profit: Optional[flo
     return {**trading, "unexplained_chf": unexplained}
 
 
-def _place(repo: SQLiteRepository, prices: PriceBook, place: str, flows: list[flows_module.Flow]) -> dict:
+def _place(repo: SQLiteRepository, prices: PriceBook, place: str, flows: list[flows_module.Flow],
+           trading: set[str]) -> dict:
     money = flows_module.put_in(flows, prices)
     worth = _worth(repo, place)
     profit = _profit(worth, money.put_in_chf)
@@ -53,6 +59,7 @@ def _place(repo: SQLiteRepository, prices: PriceBook, place: str, flows: list[fl
     return {
         "key": place,
         "name": LABELS.get(place, place),
+        "trading": place in trading,
         "since": min(f.day for f in flows),
         "worth_chf": worth,
         "put_in_chf": money.put_in_chf,
@@ -62,7 +69,7 @@ def _place(repo: SQLiteRepository, prices: PriceBook, place: str, flows: list[fl
         "profit_at_least_chf": _profit_at_least(worth, money),
         "from_other_places_chf": between_places.put_in_chf,
         "unpriced": [{"coin": f.coin, "amount": f.amount, "day": f.day} for f in money.unpriced],
-        "explanation": _explanation(repo, prices, profit) if place == BLOFIN else None,
+        "explanation": _explanation(repo, prices, place, profit),
     }
 
 
@@ -70,7 +77,8 @@ def place_profits(repo: SQLiteRepository, prices: PriceBook) -> dict:
     """Every place with flows, and the money put in from outside all of them (a transfer between them counted once)."""
     by_place = flows_module.place_flows(repo)
     everything = [f for flows in by_place.values() for f in flows]
+    trading = repo.trading_sources()
     return {
-        "places": [_place(repo, prices, place, flows) for place, flows in by_place.items()],
+        "places": [_place(repo, prices, place, flows, trading) for place, flows in by_place.items()],
         "external_put_in_chf": flows_module.put_in(flows_module.external(everything), prices).put_in_chf if everything else None,
     }

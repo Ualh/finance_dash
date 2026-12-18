@@ -38,6 +38,7 @@ SOURCE_CLASS: dict[str, str] = {
     "ibkr": "stock",
     "bitcoin_wallets": "crypto",
     "finpension": "pension",
+    "capital_com": "crypto",
 }
 
 
@@ -141,6 +142,7 @@ class SQLiteRepository:
                 occurred_at TEXT,
                 payload TEXT NOT NULL,
                 fetched_at TEXT NOT NULL,
+                trading INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(source, dataset, record_id)
             );
 
@@ -248,6 +250,7 @@ class SQLiteRepository:
         self._migrate_holdings_native_columns(cursor)
         self._migrate_neon_transaction_columns(cursor)
         self._migrate_snapshot_columns(cursor)
+        self._migrate_history_record_columns(cursor)
         self._connection.commit()
 
     def _migrate_holdings_native_columns(self, cursor: sqlite3.Cursor) -> None:
@@ -272,6 +275,12 @@ class SQLiteRepository:
         # The account's asset class on that day. Rows written before it existed hold NULL.
         if "asset_class" not in existing:
             cursor.execute("ALTER TABLE nw_snapshots ADD COLUMN asset_class TEXT")
+
+    def _migrate_history_record_columns(self, cursor: sqlite3.Cursor) -> None:
+        """Flag the records that are trading (every movement of a trading account), so a page can pick them out."""
+        existing = {row["name"] for row in cursor.execute("PRAGMA table_info(history_records)").fetchall()}
+        if "trading" not in existing:
+            cursor.execute("ALTER TABLE history_records ADD COLUMN trading INTEGER NOT NULL DEFAULT 0")
 
     def upsert_holding(self, source: str, source_type: str, asset_class: str, value_chf: float,
                        label: Optional[str] = None, native_amount: Optional[float] = None,
@@ -843,26 +852,29 @@ class SQLiteRepository:
             )
 
     def save_history_batch(self, source: str, dataset: str, records: list[dict],
-                           cursor_key: Optional[str] = None, cursor_position: Optional[str] = None) -> int:
+                           cursor_key: Optional[str] = None, cursor_position: Optional[str] = None,
+                           trading: bool = False) -> int:
         """Store raw history records and move the resume cursor, in one transaction.
 
         A record already stored (same source, dataset and record_id) is refreshed in place
         (a pending deposit becomes credited), never duplicated. The cursor only moves when
         the records before it are safely written, so an interrupted backfill resumes without
-        gaps. Returns how many records were new.
+        gaps. `trading` flags the records as trading; a record once flagged stays flagged. Returns how many records were new.
         """
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         count_sql = "SELECT COUNT(*) AS n FROM history_records WHERE source = ? AND dataset = ?"
         with self._connection:
             before = self._connection.execute(count_sql, (source, dataset)).fetchone()["n"]
             self._connection.executemany(
-                """INSERT INTO history_records (source, dataset, record_id, occurred_at, payload, fetched_at)
-                   VALUES (?, ?, ?, ?, ?, ?)
+                """INSERT INTO history_records (source, dataset, record_id, occurred_at, payload, fetched_at, trading)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(source, dataset, record_id) DO UPDATE SET
                        occurred_at = excluded.occurred_at,
                        payload = excluded.payload,
-                       fetched_at = excluded.fetched_at""",
-                [(source, dataset, r["record_id"], r.get("occurred_at"), r["payload"], now) for r in records],
+                       fetched_at = excluded.fetched_at,
+                       trading = MAX(history_records.trading, excluded.trading)""",
+                [(source, dataset, r["record_id"], r.get("occurred_at"), r["payload"], now, int(trading))
+                 for r in records],
             )
             after = self._connection.execute(count_sql, (source, dataset)).fetchone()["n"]
             if cursor_key is not None:
@@ -915,6 +927,11 @@ class SQLiteRepository:
                    note = excluded.note, updated_at = excluded.updated_at""",
             (key, position, status, note, now),
         )
+
+    def trading_sources(self) -> set[str]:
+        """The sources with a record flagged as trading."""
+        rows = self._connection.execute("SELECT DISTINCT source FROM history_records WHERE trading = 1").fetchall()
+        return {r["source"] for r in rows}
 
     def list_history_records(self, source: str, dataset: str) -> list[dict]:
         rows = self._connection.execute(

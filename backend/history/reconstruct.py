@@ -42,6 +42,9 @@ How each account is rebuilt:
 - Bitcoin wallets: the sum of the confirmed movements the chain recorded for them up to each month-end
   (`backend.history.bitcoin`), from the month their first coins arrived, valued at Binance's monthly
   BTCUSDT close and the ECB's USD rate like the Binance coins.
+- Capital.com: the balance its own ledger (the funds history of its statement, `backend.history.capital_com`) gives
+  after the last movement on or before each month-end, from the month of the first, at the ECB rate of the
+  account's currency. A deal still open at a month-end is not in it: the ledger holds what was realised.
 
 Coins and currencies no market quotes are left out of the value and named in the output.
 """
@@ -62,6 +65,7 @@ from backend.assets import RENAMED, USD_STABLECOINS, binance_asset
 from backend.database import LIQUIDITY_BUCKET, SQLiteRepository
 from backend.fx.service import FrankfurterClient
 from backend.history import bitcoin as bitcoin_history
+from backend.history import capital_com as capital_com_history
 from backend.history import ibkr as ibkr_history
 from backend.history.engine import date_to_ms, ms_to_iso
 from backend.months import last_day_of_month, month_end, month_ends
@@ -70,7 +74,8 @@ from backend.sources import binance as binance_api
 logger = logging.getLogger(__name__)
 
 ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto", "bitget": "crypto", "bybit": "crypto",
-               "kucoin": "crypto", "okx": "crypto", "mexc": "crypto", "blofin": "crypto", "ibkr": "stock", bitcoin_history.SOURCE: "crypto"}
+               "kucoin": "crypto", "okx": "crypto", "mexc": "crypto", "blofin": "crypto", "ibkr": "stock", bitcoin_history.SOURCE: "crypto",
+               capital_com_history.SOURCE: "crypto"}
 # Quantities this small are rounding left over by the provider, not something held.
 DUST = 1e-9
 # A balance this far below zero cannot have happened: the activity is incomplete.
@@ -665,6 +670,23 @@ def bitcoin_wallets_reconstruction(movements: list[bitcoin_history.Movement], pr
     return result
 
 
+# --- Capital.com ----------------------------------------------------------------------------
+
+def capital_com_reconstruction(ledger: list[capital_com_history.Movement], prices: PriceBook,
+                               horizon: Horizon) -> Reconstruction:
+    """Each month-end's balance after the ledger's last movement by then, from the month of its first."""
+    result = Reconstruction(capital_com_history.SOURCE)
+    if not ledger:
+        return result
+    for day in month_ends(_day(ledger[0].day), horizon.stop):
+        last = capital_com_history.balance_on(ledger, day.isoformat())
+        rate = prices.chf_rate(last.currency, day)
+        if rate is None:
+            raise PriceUnavailable(f"no {last.currency}/CHF rate for {day}")
+        result.value(day, {last.currency: last.balance}, lambda currency: rate)
+    return result
+
+
 # --- Prices ---------------------------------------------------------------------------------
 
 KLINES_SINCE_MS = date_to_ms("2017-07-01")
@@ -779,6 +801,7 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
         wise_reconstruction(repo.list_history_records("wise", "activities"), prices, horizons["wise"]),
         ibkr_reconstruction(ibkr_history.nav_days(ibkr_history.stored(repo, "nav")), prices, horizons["ibkr"]),
         bitcoin_wallets_reconstruction(bitcoin_history.stored_movements(repo), prices, horizons[bitcoin_history.SOURCE]),
+        capital_com_reconstruction(capital_com_history.stored_ledger(repo), prices, horizons[capital_com_history.SOURCE]),
     ]
     points = [p for r in rebuilt for p in _points(r)]
     gaps = [asdict(g) for r in rebuilt for g in r.gaps]
@@ -838,5 +861,15 @@ def rebuild_bitcoin_wallets(repo: SQLiteRepository, prices: Optional[PriceBook] 
     today = today or datetime.now(timezone.utc).date()
     horizon = Horizon(repo.first_recorded_snapshot_dates().get(bitcoin_history.SOURCE), today)
     rebuilt = bitcoin_wallets_reconstruction(bitcoin_history.stored_movements(repo), prices or MarketPrices(repo), horizon)
+    repo.replace_reconstruction(list(_points(rebuilt)), [], source=rebuilt.source)
+    return rebuilt.line()
+
+
+def rebuild_capital_com(repo: SQLiteRepository, prices: Optional[PriceBook] = None,
+                        today: Optional[date] = None) -> str:
+    """Replace only Capital.com's reconstructed past, from its stored ledger. Loading a statement runs it."""
+    today = today or datetime.now(timezone.utc).date()
+    horizon = Horizon(repo.first_recorded_snapshot_dates().get(capital_com_history.SOURCE), today)
+    rebuilt = capital_com_reconstruction(capital_com_history.stored_ledger(repo), prices or MarketPrices(repo), horizon)
     repo.replace_reconstruction(list(_points(rebuilt)), [], source=rebuilt.source)
     return rebuilt.line()

@@ -4,7 +4,7 @@ import { useApiClient } from "@/hooks/useApiClient";
 import { Change, Mark, Row } from "@/components/PnlList";
 import { formatQuantity } from "@/lib/coins";
 import { formatChange, formatDay, formatMoney, formatMonthYear } from "@/lib/format";
-import { betweenOwnPlaces, explanationFigures, placeChange, tradingSummary, unpricedFlows } from "@/lib/places";
+import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows } from "@/lib/places";
 import type { PlaceProfit, PlacesProfitResponse } from "@/lib/types";
 
 function changeText(place: PlaceProfit): string {
@@ -66,7 +66,7 @@ const PlaceRow: React.FC<{ place: PlaceProfit }> = ({ place }) => {
     <Row
       mark={<Mark icon={null} letter={place.name.charAt(0)} />}
       name={place.name}
-      detail={`${place.put_in_chf === null ? "Put in unknown" : `Put in ${formatMoney(place.put_in_chf)}`} · since ${formatMonthYear(place.since)}`}
+      detail={placeDetail(place, formatMoney, formatMonthYear)}
       worth={place.worth_chf}
       change={{ text: changeText(place), tone: change.tone }}
       more={<PlaceDetails place={place} />}
@@ -74,7 +74,7 @@ const PlaceRow: React.FC<{ place: PlaceProfit }> = ({ place }) => {
   );
 };
 
-/** The exchanges the Binance coins do not cover: what was put in, what each is worth, what it made beyond that. */
+/** The exchanges and trading accounts the Binance coins do not cover: what was put in, what each is worth, what it made beyond that. */
 export const PlacesSection: React.FC = () => {
   const api = useApiClient();
   const [data, setData] = useState<PlacesProfitResponse | null>(null);
