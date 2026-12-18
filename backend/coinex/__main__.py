@@ -9,6 +9,8 @@ import argparse
 import sys
 from pathlib import Path
 
+import requests
+
 from backend.coinex import import_export
 from backend.config import load_config
 from backend.database import SQLiteRepository
@@ -22,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     repo.initialise_schema()
     try:
         imported = import_export(repo, args.file)
-    except Exception as exc:
+    except (OSError, ValueError, requests.RequestException) as exc:
         print(f"not stored: {exc}", file=sys.stderr)
         return 1
     finally:

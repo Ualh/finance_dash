@@ -25,8 +25,9 @@ from backend.database import SQLiteRepository
 SOURCE = "coinex"
 DATASET = "balance_history"
 COLUMNS = ("Time", "Account", "Operation", "Coin", "Asset change", "Balance")
-# CoinEx rounds each balance to 8 decimals on its own, so one row can differ from the last by a unit there.
-ROUNDING = Decimal("0.000001")
+# CoinEx rounds each balance to 8 decimals on its own, so one row can differ from the last by a unit there,
+# and a balance of one such unit is that rounding left behind, not something held.
+ROUNDING = Decimal("0.00000001")
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ def _number(value: object, row: int, column: str) -> Decimal:
 
 
 def _entry(cells: tuple, row: int) -> Entry:
-    at, account, operation, coin, change, balance = cells
+    at, account, operation, coin, change, balance = (*cells, *[None] * len(COLUMNS))[:len(COLUMNS)]
     if not _text(account) or not _text(coin):
         raise ValueError(f"row {row}: the account and the coin are required")
     return Entry(_time(at, row), _text(account), _text(operation), _text(coin).upper(),
@@ -112,7 +113,7 @@ def read_export(path: Path) -> list[Entry]:
     if header != COLUMNS:
         raise ValueError(f"{path.name} is not a CoinEx balance history export: its columns should be "
                          f"{', '.join(COLUMNS)}")
-    entries = [_entry(tuple(cells[:len(COLUMNS)]), number)
+    entries = [_entry(tuple(cells), number)
                for number, cells in enumerate(rows[1:], start=2) if any(_text(c) for c in cells)]
     # CoinEx lists the newest first, and rows of the same second newest first too.
     oldest_first = list(reversed(entries)) if entries and entries[0].at >= entries[-1].at else entries

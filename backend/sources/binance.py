@@ -114,6 +114,11 @@ def get_coin_quantities() -> dict[str, float]:
     return {asset: qty for asset, qty in held.items() if qty > 0}
 
 
+def latest_tickers() -> dict[str, float]:
+    """The latest price of every Binance spot pair, by symbol ("SOLUSDT")."""
+    return {t["symbol"]: float(t["price"]) for t in _public_request("/api/v3/ticker/price")}
+
+
 def usd_price(asset: str, tickers: dict[str, float]) -> Optional[float]:
     """A coin's latest USD price from Binance's tickers, or None when no pair quotes it."""
     if asset in USD_STABLECOINS:
@@ -141,7 +146,7 @@ def _fiat_in_chf(repo: SQLiteRepository, currency: str, qty: float,
 def sync_coins(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = None) -> int:
     """Store every coin held now with its CHF value; a coin no pair or ECB rate prices has no value."""
     quantities = get_coin_quantities()
-    tickers = {t["symbol"]: float(t["price"]) for t in _public_request("/api/v3/ticker/price")}
+    tickers = latest_tickers()
     usd_to_chf = get_fx_rate(repo, "USD", "CHF", fx_client)["rate"]
     balances = []
     for asset, qty in sorted(quantities.items()):

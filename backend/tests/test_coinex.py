@@ -9,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+import requests
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
 from openpyxl import Workbook
@@ -148,6 +149,7 @@ class TestReadExport:
         (("2025-01-05 10:00:00", "Spot Account", "Deposit", "USDT", "one", "1"), "row 2: Asset change 'one' is not a number"),
         (("2025-01-05 10:00:00", "Spot Account", "Deposit", "USDT", "+1", "NaN"), "row 2: Balance 'NaN' is not a number"),
         (("2025-01-05 10:00:00", "", "Deposit", "USDT", "+1", "1"), "row 2: the account and the coin are required"),
+        (("2025-01-05 10:00:00", "Spot Account", "Deposit"), "row 2: the account and the coin are required"),
     ])
     def test_a_row_that_cannot_be_read_is_named(self, tmp_path, row, message):
         with pytest.raises(ValueError, match=message):
@@ -252,7 +254,7 @@ class TestImport:
             ("2025-01-31", True), ("2025-02-28", True), ("2025-03-31", True), ("2025-04-20", False)]
         assert imported.lines() == [
             f"{len(MOVES)} rows imported; counted: 5 SOL (CHF 600.00), 80 USDT (CHF 64.00)",
-            "no market price, held but not counted: FROG",
+            "no price on Binance, held but not counted: FROG",
             "past: coinex: 3 months reconstructed, 2025-01-31 to 2025-03-31; no market price, left out: FROG (3 months), "
             "SOL (1 month)",
         ]
@@ -273,9 +275,13 @@ class TestImport:
         coinex.import_export(repo, export(tmp_path, MOVES[:2]), FakeFX(), read, FakePrices())
         assert read.calls == []
 
-    def test_a_coin_worth_less_than_a_centime_is_left_out(self, tmp_path, repo):
-        coinex.import_export(repo, export(tmp_path, MOVES), FakeFX(), tickers({"SOLUSDT": 0.0001}), FakePrices())
-        assert [h["label"] for h in repo.list_holdings()] == ["CoinEx Spot USDT"]
+    def test_a_priced_coin_worth_less_than_a_centime_is_counted_not_called_unpriced(self, tmp_path, repo):
+        imported = coinex.import_export(repo, export(tmp_path, MOVES), FakeFX(), tickers({"SOLUSDT": 0.0001}),
+                                        FakePrices())
+
+        assert ("CoinEx Spot SOL", 0.0) in [(h["label"], h["value_chf"]) for h in repo.list_holdings()]
+        assert imported.unpriced == ["FROG"]
+        assert "FROG has no price on Binance" in coinex.note(repo)
 
     def test_nothing_is_stored_from_an_incomplete_export(self, tmp_path, repo):
         broken = MOVES[:1] + MOVES[2:]
@@ -313,15 +319,15 @@ class TestThePage:
         assert asset["holdings"] == [{"label": "Spot", "amount": 1000.0, "currency": "FROG"},
                                      {"label": "Spot", "amount": 5.0, "currency": "SOL"},
                                      {"label": "Spot", "amount": 80.0, "currency": "USDT"}]
-        assert asset["note"] == ("From CoinEx's balance history export. FROG and SOL have no market price, so they "
-                                 "count as zero. Its past counts a coin only in the months Binance priced it.")
+        assert asset["note"] == ("From CoinEx's balance history export. FROG and SOL have no price on Binance, so "
+                                 "they count as zero. Its past counts a coin only in the months Binance priced it.")
         assert asset["income"] is None and "export" in asset["income_note"]
         assert "CoinEx" not in [n["label"] for n in page["not_connected"]]
         assert dashboard["sources"]["coinex"]["note"] == asset["note"]
 
     def test_one_coin_without_a_price_is_said_alone(self, tmp_path, repo):
         coinex.import_export(repo, export(tmp_path, MOVES), FakeFX(), tickers({"SOLUSDT": 150.0}), FakePrices())
-        assert "FROG has no market price, so it counts as zero." in coinex.note(repo)
+        assert "FROG has no price on Binance, so it counts as zero." in coinex.note(repo)
 
     def test_every_coin_priced_needs_no_word_about_zero(self, tmp_path, repo):
         coinex.import_export(repo, export(tmp_path, MOVES[:2]), FakeFX(), tickers({}), FakePrices())
@@ -369,4 +375,19 @@ class TestCommand:
         assert "not stored" in capsys.readouterr().err
         check = SQLiteRepository(database)
         assert check.list_sources() == []
+        check.close()
+
+    def test_the_command_stores_nothing_when_binance_cannot_be_reached(self, tmp_path, monkeypatch, capsys):
+        database = tmp_path / "app.db"
+        monkeypatch.setattr(coinex_command, "load_config", lambda: AppConfig(tmp_path, database))
+
+        def unreachable() -> dict[str, float]:
+            raise requests.ConnectionError("no network")
+        monkeypatch.setattr(coinex_command, "import_export",
+                            lambda repo, path: coinex.import_export(repo, path, FakeFX(), unreachable, FakePrices()))
+
+        assert coinex_command.main([str(export(tmp_path, MOVES))]) == 1
+        assert "not stored: no network" in capsys.readouterr().err
+        check = SQLiteRepository(database)
+        assert check.list_sources() == [] and check.list_history_records("coinex", "balance_history") == []
         check.close()

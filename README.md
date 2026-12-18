@@ -63,7 +63,7 @@ a bank feeds.
 | **BloFin** | Automatic | API key, secret and passphrase. Only GET requests are sent, to a fixed list of read endpoints (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or withdrawal permissions is still only read. The futures account (`/api/v1/account/balance`, each coin at BloFin's own USD value) and the spot, funding, earn and copy-trading accounts (`/api/v1/asset/balances`, valued at BloFin's public tickers, stablecoins at 1 USD, then the ECB's USD/CHF rate) are read coin by coin, one line per account and coin. A coin no BloFin pair prices is left out and named in the app log. Its whole history (deposits, withdrawals, closed positions, fills, funding fees) is stored too, and the Crypto page shows what was put in, what BloFin is worth and the difference. |
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
 | **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value, each stock, and its whole history since the account opened (see the Stocks page). |
-| **CoinEx** | Statement file | No key: CoinEx turns this machine's API calls away. Its balance history export (an `.xlsx` of every change to each coin's balance) is imported by hand (below); each coin held at its end is valued at Binance's latest price (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin no Binance pair prices is listed on the Overview with its amount and counts as zero. |
+| **CoinEx** | Statement file | No key: CoinEx turns this machine's API calls away. Its balance history export (an `.xlsx` of every change to each coin's balance) is imported by hand (below); each coin held at its end is valued at Binance's latest price (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin Binance has no price for is listed on the Overview with its amount and counts as zero. |
 | **Bitcoin wallets** | Automatic | No key. The Bitcoin addresses of each open wallet place (below), read from the public mempool.space API: what the chain confirmed they received less what they spent, valued in CHF at Binance's public BTC price. One line per wallet, with the BTC amount. |
 | **Capital.com** | Statement file | No key: any key Capital.com makes can trade. The owner downloads a statement (its funds, trades and orders history, as CSV) and it is loaded by hand (below). Its worth is the account's last balance, in its currency at today's rate. |
 | **Cash withdrawals** | Manual | Amount, date and an optional note on the Update page. |
@@ -282,8 +282,8 @@ first reading.
 
 ### CoinEx (from its exported balance history)
 
-CoinEx is closing and its API turns this machine away, so it is read from the balance history it exports
-(its balance history export, from the account's first day): one sheet with the columns `Time`, `Account`,
+CoinEx's API turns this machine away, so CoinEx is read from the balance history it exports, from the first day
+on: one sheet with the columns `Time`, `Account`,
 `Operation`, `Coin`, `Asset change` and `Balance`. The file holds what a person owns, so keep it outside the
 repository and import it on the machine that holds the database:
 
@@ -291,16 +291,18 @@ repository and import it on the machine that holds the database:
 .venv/bin/python -m backend.coinex coinex_balance_history.xlsx
 ```
 
-It prints how many rows it imported, the coins it counted and their CHF value, the coins no market prices, and how
+It prints how many rows it imported, the coins it counted and their CHF value, the coins Binance has no price for, and how
 the past was rebuilt. Each balance must follow from the one before it, so an export with rows missing is refused and
-nothing is stored. An import replaces the export imported before, whole: after emptying the account, export again
+nothing is stored. An import replaces the export imported before, whole: after emptying CoinEx, export again
 and import that file, and CoinEx drops to zero. The import records today's snapshot and rebuilds CoinEx's past from
-the export (it needs Binance's public prices and Frankfurter; if they cannot be reached the account is still stored,
+the export (it needs Binance's public prices and Frankfurter; if they cannot be reached the holdings are still stored,
 the command exits 1 and `.venv/bin/python -m backend.history --reconstruct-only` rebuilds the past later).
 
 On the Overview CoinEx is an asset that lists every coin it holds, and its note names the coins that count as zero
-because no market the app reads prices them (today, and in every month of the past). Its figure is the import's: it
-turns orange 35 days after it, as a reminder to export again. See
+because Binance has no price for them (today, and in every month of the past). Its figure is the import's: the daily
+snapshot carries it unchanged until the next import, so money moved out of CoinEx counts there too until CoinEx is
+exported and imported again, and those days keep it (a recorded snapshot is never rewritten). It turns orange 35 days
+after the import, as a reminder to export again. See
 `docs/adr/0012-coinex-from-its-balance-history-export.md`.
 
 ### Monthly fixed costs

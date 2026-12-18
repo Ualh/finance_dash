@@ -310,7 +310,7 @@ export interface OverviewAsset {
   income_note: string | null;
   /** The wallets or coins behind the source, each with its amount; empty for a source that is not itemised. */
   holdings: AssetHolding[];
-  /** A permanent remark about the source (e.g. CoinEx: read from its export, coins no price counts). */
+  /** Where an imported source's figure comes from and what it leaves out (CoinEx); null for the others. */
   note: string | null;
 }
 

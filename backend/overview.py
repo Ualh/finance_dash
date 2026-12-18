@@ -85,7 +85,7 @@ def _asset(source: str, info: dict, repo: SQLiteRepository, today: date) -> dict
         "income": None if income is None else asdict(income),
         "income_note": income_note,
         "holdings": _holding_lines(source, repo),
-        "note": info.get("note"),
+        "note": coinex.note(repo) if source == coinex.SOURCE else None,
     }
 
 
