@@ -20,6 +20,11 @@ How each account is rebuilt:
   before it. Valued at each asset's monthly close on Binance (its USDT pair), fiat at the ECB
   rate, and USD at the ECB USD/CHF rate (Frankfurter). Rewards Binance no longer serves are not in
   the activity, so walking backward counts them a little early.
+  Once Binance's Transaction History export is imported (`backend.history.binance_export`), its rows
+  are the activity up to its last day, and the API's records after that day: the export starts from
+  the empty account, so the forward replay is preferred while it holds up. Months in which Earn
+  rewards the export shows but does not date may be worth more than a dollar are marked partly
+  unexplained: counted, and named under the curve.
 - Wise: the activity feed is replayed forward from zero, per currency, while it stays possible.
   The feed does not say whether a sent transfer was paid from the balance or straight from a
   bank, so the first activity that would take a balance below zero, or that the feed does not
@@ -65,8 +70,9 @@ from typing import Callable, Iterable, Optional, Protocol
 import requests
 
 from backend.assets import RENAMED, USD_STABLECOINS, binance_asset
-from backend.database import LIQUIDITY_BUCKET, SQLiteRepository
+from backend.database import LIQUIDITY_BUCKET, PARTLY_UNEXPLAINED, UNKNOWN, SQLiteRepository
 from backend.fx.service import FrankfurterClient
+from backend.history import binance_export
 from backend.history import bitcoin as bitcoin_history
 from backend.history import capital_com as capital_com_history
 from backend.history import coinex as coinex_history
@@ -121,6 +127,9 @@ COINEX_GAP = ("The CoinEx export starts with coins already held, so its balance 
               "unknown.")
 BINANCE_GAP = ("The stored Binance activity cannot account for the balance here: some activity is missing "
                "(Binance no longer serves its oldest rewards, nor trades on delisted pairs).")
+BINANCE_UNDATED = ("Binance's export shows up to CHF {amount:,.0f} of Simple Earn rewards paid inside Earn, with no "
+                   "row of their own. They count from the day they were taken out, so these months may be worth up to "
+                   "that much more.")
 
 
 class PriceBook(Protocol):
@@ -138,9 +147,10 @@ class PriceUnavailable(Exception):
 @dataclass(frozen=True)
 class Gap:
     source: str
-    start: Optional[str]  # first unknown day; None: since the beginning
-    end: Optional[str]    # last unknown day; None: still unknown
+    start: Optional[str]  # first day it covers; None: since the beginning
+    end: Optional[str]    # last day it covers; None: still on
     reason: str
+    kind: str = UNKNOWN  # UNKNOWN: left out of those days; PARTLY_UNEXPLAINED: counted, not wholly explained
 
 
 @dataclass
@@ -150,10 +160,10 @@ class Reconstruction:
     gaps: list[Gap] = field(default_factory=list)
     unpriced: dict[str, int] = field(default_factory=lambda: defaultdict(int))  # asset -> months left out
 
-    def add_gap(self, start: Optional[str], end: Optional[str], reason: str) -> None:
+    def add_gap(self, start: Optional[str], end: Optional[str], reason: str, kind: str = UNKNOWN) -> None:
         """Record a gap, unless it ends before it starts (it fell after the first recorded snapshot)."""
         if start is None or end is None or start <= end:
-            self.gaps.append(Gap(self.source, start, end, reason))
+            self.gaps.append(Gap(self.source, start, end, reason, kind))
 
     def value(self, day: date, amounts: dict[str, float], price: Callable[[str], Optional[float]]) -> None:
         """Store `day`'s CHF value of `amounts` (asset -> quantity), given each asset's CHF price.
@@ -178,7 +188,8 @@ class Reconstruction:
         else:
             text = f"{self.source}: nothing reconstructed"
         for gap in self.gaps:
-            text += f"; gap {gap.start or 'start'} to {gap.end or 'now'}"
+            named = "partly unexplained" if gap.kind == PARTLY_UNEXPLAINED else "gap"
+            text += f"; {named} {gap.start or 'start'} to {gap.end or 'now'}"
         if self.unpriced:
             listed = ", ".join(f"{a} ({n} month{'' if n == 1 else 's'})" for a, n in sorted(self.unpriced.items()))
             text += f"; no market price, left out: {listed}"
@@ -431,9 +442,15 @@ def binance_flows(records: dict[str, list[dict]]) -> list[Flow]:
     return flows
 
 
-def binance_events(records: dict[str, list[dict]]) -> list[OnDay]:
-    """Every stored flow as (day, asset -> quantity change), oldest first."""
-    return [(flow.at[:10], flow.deltas) for flow in binance_flows(records)]
+def binance_events(records: dict[str, list[dict]], export: Optional[binance_export.Ledger] = None) -> list[OnDay]:
+    """Every stored flow as (day, asset -> quantity change), oldest first.
+
+    With an export, its rows up to its last day, then the API's records of the days after it.
+    """
+    flows = [(flow.at[:10], flow.deltas) for flow in binance_flows(records)]
+    if export is None or export.last_day is None:
+        return flows
+    return [(at[:10], deltas) for at, deltas in export.changes] + [f for f in flows if f[0] > export.last_day]
 
 
 def binance_snapshots(records: list[dict]) -> list[OnDay]:
@@ -514,10 +531,34 @@ def backward_limit(snapshot: OnDay, events: list[OnDay], prices: PriceBook) -> O
     return None
 
 
-def binance_reconstruction(records: dict[str, list[dict]], prices: PriceBook, horizon: Horizon) -> Reconstruction:
-    """Back from the earliest snapshot while that holds up, forward from zero before it, a gap between."""
+def undated_usd(undated: list[binance_export.UndatedReward], day: date, prices: PriceBook) -> float:
+    """What the Earn rewards that may have been earned by `day` but count only later are worth then, in USD."""
+    key, total = day.isoformat(), 0.0
+    for reward in undated:
+        if reward.opened[:10] <= key < reward.redeemed[:10]:
+            price = 1.0 if reward.coin == binance_export.STABLECOINS else prices.usd_price(reward.coin, day)
+            total += reward.amount * (price or 0.0)
+    return total
+
+
+def _stretches(days: list[str], marked: dict[str, float]) -> list[tuple[str, str, float]]:
+    """Runs of consecutive marked days, as (first, last, largest amount)."""
+    runs: list[tuple[str, str, float]] = []
+    for marked_run, group in groupby(days, key=lambda d: d in marked):
+        run = list(group)
+        if marked_run:
+            runs.append((run[0], run[-1], max(marked[d] for d in run)))
+    return runs
+
+
+def binance_reconstruction(records: dict[str, list[dict]], prices: PriceBook, horizon: Horizon,
+                           export: Optional[binance_export.Ledger] = None) -> Reconstruction:
+    """Back from the earliest snapshot while that holds up, forward from zero before it, a gap between.
+
+    With an export, forward from zero first, wherever it holds up before the earliest snapshot.
+    """
     result = Reconstruction("binance")
-    events = binance_events(records)
+    events = binance_events(records, export)
     snapshots = binance_snapshots(records.get("spot_snapshots", []))
     starts = [e[0] for e in events[:1]] + [s[0] for s in snapshots[:1]]
     if not starts:
@@ -525,11 +566,18 @@ def binance_reconstruction(records: dict[str, list[dict]], prices: PriceBook, ho
     forward_until = forward_limit(events, prices)
     backward_from = backward_limit(snapshots[0], events, prices) if snapshots else None
 
+    days: list[str] = []
+    undated: dict[str, float] = {}
     for day in month_ends(_day(min(starts)), horizon.stop):
         key = day.isoformat()
-        if snapshots and (backward_from is None or key >= backward_from):
+        forward = forward_until is None or key < forward_until
+        backward = bool(snapshots) and (backward_from is None or key >= backward_from)
+        from_export = export is not None and forward and not (snapshots and key >= snapshots[0][0])
+        if from_export:
+            quantities = replayed(key, events)
+        elif backward:
             quantities = quantities_on(key, snapshots, events)
-        elif forward_until is None or key < forward_until:
+        elif forward:
             quantities = replayed(key, events)
         else:
             continue
@@ -537,7 +585,13 @@ def binance_reconstruction(records: dict[str, list[dict]], prices: PriceBook, ho
         if usd_chf is None:
             raise PriceUnavailable(f"no USD/CHF rate for {day}")
         result.value(day, quantities, lambda asset: _in_chf(prices.usd_price(asset, day), usd_chf))
+        days.append(key)
+        unexplained = undated_usd(export.undated, day, prices) if from_export else 0.0
+        if unexplained > UNEXPLAINED_USD:
+            undated[key] = unexplained * usd_chf
 
+    for start, end, amount in _stretches(days, undated):
+        result.add_gap(start, end, BINANCE_UNDATED.format(amount=amount), PARTLY_UNEXPLAINED)
     if forward_until is not None:
         if not snapshots:
             result.add_gap(forward_until, horizon.last_unknown_day, BINANCE_GAP)
@@ -808,6 +862,12 @@ def binance_history(repo: SQLiteRepository) -> dict[str, list[dict]]:
     return {ds: repo.list_history_records("binance", ds) for ds in (*BINANCE_FLOWS, "spot_snapshots")}
 
 
+def stored_export(repo: SQLiteRepository) -> Optional[binance_export.Ledger]:
+    """The imported Transaction History export as a ledger, or None when none is stored."""
+    rows = binance_export.stored_rows(repo)
+    return binance_export.ledger(rows) if rows else None
+
+
 def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> list[str]:
     """Replace the reconstructed past with one rebuilt from the stored activity. Returns one line per account."""
     today = today or datetime.now(timezone.utc).date()
@@ -815,10 +875,9 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
     recorded = repo.first_recorded_snapshot_dates()
     horizons = {source: Horizon(recorded.get(source), today) for source in ASSET_CLASS}
     anchor_date, anchor_amount = repo.get_neon_anchor()
-    binance_records = binance_history(repo)
     rebuilt = [
         neon_reconstruction(repo.list_neon_transactions(), anchor_date, anchor_amount, horizons["neon"]),
-        binance_reconstruction(binance_records, prices, horizons["binance"]),
+        binance_reconstruction(binance_history(repo), prices, horizons["binance"], stored_export(repo)),
         bitget_reconstruction("bitget" in repo.list_sources(), horizons["bitget"]),
         bybit_reconstruction("bybit" in repo.list_sources(), horizons["bybit"]),
         kucoin_reconstruction("kucoin" in repo.list_sources(), horizons["kucoin"]),
@@ -835,6 +894,15 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
     gaps = [asdict(g) for r in rebuilt for g in r.gaps]
     repo.replace_reconstruction(points, gaps)
     return [r.line() for r in rebuilt]
+
+
+def rebuild_binance(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
+    """Replace only Binance's reconstructed past and its gaps. Importing its export runs it."""
+    today = today or datetime.now(timezone.utc).date()
+    horizon = Horizon(repo.first_recorded_snapshot_dates().get("binance"), today)
+    rebuilt = binance_reconstruction(binance_history(repo), prices or MarketPrices(repo), horizon, stored_export(repo))
+    repo.replace_reconstruction(list(_points(rebuilt)), [asdict(g) for g in rebuilt.gaps], source=rebuilt.source)
+    return rebuilt.line()
 
 
 def rebuild_ibkr(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:

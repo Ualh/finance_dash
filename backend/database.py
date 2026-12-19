@@ -24,6 +24,10 @@ LIQUIDITY_BUCKET: dict[str, str] = {
 # counted nor shown. A source leaves this set once it syncs on its own.
 HIDDEN_SOURCES = frozenset({"neon", "finpension"})
 
+# What a stored gap (`history_gaps.kind`) says about the months it covers.
+UNKNOWN = "unknown"  # the account's value is not known: left out of those months
+PARTLY_UNEXPLAINED = "partly_unexplained"  # counted, but part of it the stored activity does not explain
+
 # The asset class of a source that holds nothing yet, or no longer: what its holdings always are.
 SOURCE_CLASS: dict[str, str] = {
     "binance": "crypto",
@@ -162,7 +166,9 @@ class SQLiteRepository:
                 source TEXT NOT NULL,
                 start_date TEXT,
                 end_date TEXT,
-                reason TEXT NOT NULL
+                reason TEXT NOT NULL,
+                -- unknown: the months it covers leave the account out; partly_unexplained: counted, but not all explained
+                kind TEXT NOT NULL DEFAULT 'unknown'
             );
 
             -- Each coin held now (Binance Spot and Earn), replaced by every sync.
@@ -261,6 +267,7 @@ class SQLiteRepository:
         self._migrate_neon_transaction_columns(cursor)
         self._migrate_snapshot_columns(cursor)
         self._migrate_history_record_columns(cursor)
+        self._migrate_history_gap_columns(cursor)
         self._connection.commit()
 
     def _migrate_holdings_native_columns(self, cursor: sqlite3.Cursor) -> None:
@@ -291,6 +298,12 @@ class SQLiteRepository:
         existing = {row["name"] for row in cursor.execute("PRAGMA table_info(history_records)").fetchall()}
         if "trading" not in existing:
             cursor.execute("ALTER TABLE history_records ADD COLUMN trading INTEGER NOT NULL DEFAULT 0")
+
+    def _migrate_history_gap_columns(self, cursor: sqlite3.Cursor) -> None:
+        """Tell a stretch whose value is unknown from one counted but partly unexplained."""
+        existing = {row["name"] for row in cursor.execute("PRAGMA table_info(history_gaps)").fetchall()}
+        if "kind" not in existing:
+            cursor.execute("ALTER TABLE history_gaps ADD COLUMN kind TEXT NOT NULL DEFAULT 'unknown'")
 
     def upsert_holding(self, source: str, source_type: str, asset_class: str, value_chf: float,
                        label: Optional[str] = None, native_amount: Optional[float] = None,
@@ -597,8 +610,8 @@ class SQLiteRepository:
             stored = cursor.rowcount
             self._connection.execute("DELETE FROM history_gaps WHERE 1 = 1" + where, params)
             self._connection.executemany(
-                "INSERT INTO history_gaps (source, start_date, end_date, reason) VALUES (?, ?, ?, ?)",
-                [(g["source"], g["start"], g["end"], g["reason"]) for g in gaps],
+                "INSERT INTO history_gaps (source, start_date, end_date, reason, kind) VALUES (?, ?, ?, ?, ?)",
+                [(g["source"], g["start"], g["end"], g["reason"], g.get("kind", UNKNOWN)) for g in gaps],
             )
         return stored
 
@@ -725,7 +738,7 @@ class SQLiteRepository:
 
     def list_history_gaps(self) -> list[dict]:
         rows = self._connection.execute(
-            "SELECT source, start_date AS start, end_date AS end, reason FROM history_gaps "
+            "SELECT source, start_date AS start, end_date AS end, reason, kind FROM history_gaps "
             "ORDER BY COALESCE(start_date, ''), source"
         ).fetchall()
         return [dict(r) for r in rows]

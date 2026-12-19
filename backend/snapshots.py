@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
-from backend.database import HIDDEN_SOURCES, SOURCE_CLASS, SQLiteRepository
+from backend.database import HIDDEN_SOURCES, PARTLY_UNEXPLAINED, SOURCE_CLASS, UNKNOWN, SQLiteRepository
 from backend.months import month_end, next_month
 
 
@@ -40,10 +40,20 @@ def _gaps_before_recording(gaps: list[dict], first_recorded: dict[str, str]) -> 
     return clipped
 
 
+def _in_gap_on(day: str, gaps: list[dict], kind: str) -> list[str]:
+    """The sources whose value on `day` falls in a gap of `kind`."""
+    return sorted({g["source"] for g in gaps if g["kind"] == kind
+                   and (g["start"] is None or g["start"] <= day) and (g["end"] is None or day <= g["end"])})
+
+
 def _unknown_on(day: str, gaps: list[dict]) -> list[str]:
-    """The sources whose value on `day` falls in a gap: not counted in that day's net worth."""
-    return sorted({g["source"] for g in gaps
-                   if (g["start"] is None or g["start"] <= day) and (g["end"] is None or day <= g["end"])})
+    """The sources whose value on `day` is unknown: not counted in that day's net worth."""
+    return _in_gap_on(day, gaps, UNKNOWN)
+
+
+def _point(month: str, day: str, total: Optional[float], reconstructed: bool, gaps: list[dict]) -> dict:
+    return {"month": month, "date": day, "total_chf": total, "reconstructed": reconstructed,
+            "missing": _unknown_on(day, gaps), "partly_unexplained": _in_gap_on(day, gaps, PARTLY_UNEXPLAINED)}
 
 
 def monthly_history(repo: SQLiteRepository, current_total: float, today: Optional[date] = None,
@@ -62,6 +72,8 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
     source that snapshot did not cover yet; a month with no recorded snapshot is the sum of the
     reconstructed sources. The current month is the live total. `missing` names the sources in a
     gap on that day; a month every source misses has no value (`total_chf` is None).
+    `partly_unexplained` names the sources counted that day whose value the stored activity does not
+    wholly explain.
     """
     today = today or datetime.now(timezone.utc).date()
     current_month = today.strftime("%Y-%m")
@@ -106,17 +118,13 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
         if snap or filled:
             day = max([s["snapshot_date"] for s in filled] + ([snap["snapshot_date"]] if snap else []))
             total = round((snap["total_chf"] if snap else 0.0) + sum(s["total_chf"] for s in filled), 2)
-            months.append({"month": month, "date": day, "total_chf": total, "reconstructed": bool(filled),
-                           "missing": _unknown_on(day, gaps)})
+            months.append(_point(month, day, total, bool(filled), gaps))
         elif _unknown_on(month_end(month).isoformat(), gaps):
-            day = month_end(month).isoformat()
-            months.append({"month": month, "date": day, "total_chf": None, "reconstructed": False,
-                           "missing": _unknown_on(day, gaps)})
+            months.append(_point(month, month_end(month).isoformat(), None, False, gaps))
         month = next_month(month)
 
     previous = next((m for m in reversed(months) if m["total_chf"] is not None), None)
-    months.append({"month": current_month, "date": today.isoformat(), "total_chf": current_total,
-                   "reconstructed": False, "missing": _unknown_on(today.isoformat(), gaps)})
+    months.append(_point(current_month, today.isoformat(), current_total, False, gaps))
 
     change = None
     if previous is not None:
