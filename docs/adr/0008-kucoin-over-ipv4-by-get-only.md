@@ -2,7 +2,8 @@
 
 ## Status
 
-accepted
+accepted; amended by ADR 0017: KuCoin's past is rebuilt from its ledger, walked one day per request and proven whole
+against what KuCoin holds
 
 ## Context & decision
 

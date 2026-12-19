@@ -57,7 +57,7 @@ a bank feeds.
 | **Binance** | Automatic | Read-only API key. Every wallet (Spot, Funding, Earn, …) is valued through `GET /sapi/v1/asset/wallet/balance`, one line per wallet. |
 | **Bitget** | Automatic | Read-only API key (key, secret and passphrase). `GET /api/v2/account/all-account-balance` lists every account the key sees (spot, funding, futures, earn, bots, margin), each valued by Bitget. Spot and Funding are read coin by coin and valued at Bitget's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per coin; every other account is one line at Bitget's own valuation. A coin no Bitget pair prices is left out and named in the app log. |
 | **Bybit** | Automatic | API key and secret. Only GET requests are sent, to a fixed list of read endpoints (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or transfer permissions is still only read. The unified account (`/v5/account/wallet-balance`, each coin at its equity), the funding account (`/v5/asset/transfer/query-account-coins-balance`) earn positions (`/v5/earn/position`, flexible and on-chain) and every account of each sub-account (`/v5/user/query-sub-members`, then `/v5/asset/asset-overview` with the sub-account's `memberId`, as lines named `Bybit <sub-account> Funding <coin>`) are read coin by coin and valued at Bybit's public spot prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per coin. A coin no Bybit pair prices is left out and named in the app log. |
-| **KuCoin** | Automatic | Read-only API key (key, secret and passphrase), requested over IPv4 only because the key is bound to the machine's IPv4 address. `GET /api/v1/accounts` lists every coin held in the Spot-side accounts (main, trade, margin, high-frequency) and the futures account is read per settlement coin (USDT, USDC, XBT); each coin is valued at KuCoin's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin no KuCoin pair prices is left out and named in the app log. Only GET requests to three read paths are ever sent. Isolated margin and Earn are not read. |
+| **KuCoin** | Automatic | Read-only API key (key, secret and passphrase), requested over IPv4 only because the key is bound to the machine's IPv4 address. `GET /api/v1/accounts` lists every coin held in the Spot-side accounts (main, trade, margin, high-frequency) and the futures account is read per settlement coin (USDT, USDC, XBT); each coin is valued at KuCoin's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin no KuCoin pair prices is left out and named in the app log. Only GET requests to a fixed list of read paths are ever sent (a test fails if any KuCoin module sends another method). Isolated margin and Earn are not read. Its past is rebuilt from its ledger (see [KuCoin's ledger](#kucoins-ledger)). |
 | **OKX** | Automatic | API key (key, secret and passphrase), requested over IPv4 only because the key is bound to the machine's IPv4 address. Only GET requests are sent, to a fixed list of read endpoints, with one exception: the request asking OKX to prepare a quarter's file of trading bills (`POST /api/v5/account/bills-history-archive`, its year and quarter only), sent by the OKX history command alone. A test fails if the client ever sends any other method or request, or reaches an order, transfer or withdrawal endpoint, so a key that also has trade or withdraw permission is still only read. The trading account (`/api/v5/account/balance`, each coin at OKX's own USD value), the funding account (`/api/v5/asset/balances`), Simple Earn flexible savings (`/api/v5/finance/savings/balance`) and active staking and DeFi orders (`/api/v5/finance/staking-defi/orders-active`) are read coin by coin; whatever OKX gives no USD value is valued at OKX's public spot prices (stablecoins at 1 USD), then the ECB's USD/CHF rate, one line per account and coin. A coin no OKX pair prices is left out and named in the app log, and so is any part of the account that OKX's own valuation puts above zero while nothing was read there (for instance its legacy Classic account). |
 | **MEXC** | Automatic | API key and secret, requested over IPv4 only because the key is bound to the machine's IPv4 address. Only GET requests to three read paths are sent (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or withdrawal permissions is still only read. `GET /api/v3/account` lists every coin in the spot account, free or in an order, and `GET /api/v1/private/account/assets` the futures account's equity per coin; each coin is valued at MEXC's public spot prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin no MEXC pair prices is left out and named in the app log. MEXC's Earn and staking products have no endpoint and are not read. |
 | **BloFin** | Automatic | API key, secret and passphrase. Only GET requests are sent, to a fixed list of read endpoints (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or withdrawal permissions is still only read. The futures account (`/api/v1/account/balance`, each coin at BloFin's own USD value) and the spot, funding, earn and copy-trading accounts (`/api/v1/asset/balances`, valued at BloFin's public tickers, stablecoins at 1 USD, then the ECB's USD/CHF rate) are read coin by coin, one line per account and coin. A coin no BloFin pair prices is left out and named in the app log. Its whole history (deposits, withdrawals, closed positions, fills, funding fees) is stored too, and the Crypto page shows what was put in, what BloFin is worth and the difference. |
@@ -149,10 +149,9 @@ What stays out of reach:
 - **Bybit's past**: Bybit has no endpoint for past balances, so the app's record of it
   starts the day it is first read, and the net-worth page lists "Bybit until <that month>" under the curve
   as not counted (see `docs/adr/0007-bybit-starts-from-its-first-reading.md`).
-- **KuCoin's past**: KuCoin gives no balance history, only a ledger served one day per request, so no
-  balance can be rebuilt. KuCoin has no backfill: the app's record of it starts the day it is first read, and
-  the net-worth page lists "KuCoin until <that month>" under the curve as not counted (see
-  `docs/adr/0008-kucoin-over-ipv4-by-get-only.md`).
+- **KuCoin's past**: rebuilt from KuCoin's ledger once it is walked (see [KuCoin's ledger](#kucoins-ledger)); until
+  then, the net-worth page lists "KuCoin until <that month>" under the curve as not counted (see
+  `docs/adr/0008-kucoin-over-ipv4-by-get-only.md` and `docs/adr/0017-kucoin-past-from-its-ledger-walked-day-by-day.md`).
 - **OKX's past**: rebuilt from OKX's bills once they are loaded (see [OKX's bills](#okxs-bills)); until then, the
   net-worth page lists "OKX until <that month>" under the curve as not counted (see
   `docs/adr/0009-okx-over-ipv4-by-get-only.md` and `docs/adr/0016-okx-past-from-its-bills-with-one-request-for-a-file.md`).
@@ -181,7 +180,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | IBKR | The account's value as IBKR reported it on the last business day of each month, in CHF. Every IBKR sync rebuilds it | Never: IBKR reports every day since the account opened |
 | Bitget | Not rebuilt: Bitget keeps 90 days of activity | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | Bybit | Not rebuilt: Bybit offers no past balances | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
-| KuCoin | Not rebuilt: KuCoin gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
+| KuCoin | Each coin's balance in each account at each month-end, replayed from the empty account through KuCoin's walked ledger, from the month of its first row, valued at KuCoin's close of each coin on the last day it traded that month (in a month KuCoin has none, at Binance's close; with neither, left out and named) and the ECB USD/CHF rate. Walking the ledger and every KuCoin sync rebuild it | Everywhere before the first recorded snapshot until the ledger is walked and its replay equals what KuCoin holds; after, from the day after it was walked until the first recorded snapshot |
 | OKX | Each coin's balance in the funding and trading accounts and in each isolated margin position at each month-end, as OKX's loaded bills give it, plus what is in Simple Earn and staking, from the month of the first bill, valued at OKX's own month-end index of each coin in USD (in a month OKX has none, at Binance's close) and the ECB USD/CHF rate; a coin renamed 1:1 (TON, now GRAM) keeps its balance. Loading the bills and every OKX sync rebuild it | Everywhere before the first recorded snapshot until the bills are loaded; after, from the day after they were read until the first recorded snapshot, and before the first bill when that bill starts from coins already held |
 | MEXC | Not rebuilt: MEXC gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | BloFin | Not rebuilt: BloFin gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
@@ -298,6 +297,33 @@ takes 12 requests for files a day). It exits 1 if:
 Coins in Simple Earn and on-chain staking count as held. Months in which interest paid inside Earn, with no bill of
 its own, may be worth more than a dollar are marked partly unexplained. See
 `docs/adr/0016-okx-past-from-its-bills-with-one-request-for-a-file.md`.
+
+### KuCoin's ledger
+
+KuCoin lists every change to a coin's balance in its main, trade and margin accounts in its ledger, one day per
+request, but no longer gives the balance after each change. Walk it once, on the machine that holds the database:
+
+```bash
+.venv/bin/python -m backend.kucoin_history
+```
+
+It walks the ledger from 1 January 2024 (`--since YYYY-MM-DD` walks again from another day) to now, about 1,100 GET
+requests and a few minutes, and stores every row once under KuCoin's own id in `history_records` (source `kucoin`,
+dataset `ledgers`). Then it reads what each account holds, as the sync does, and replays the rows from the empty
+account: the two must be equal for every account and coin, but for a difference worth less than a cent (KuCoin
+rounds dust). Only then does it rebuild KuCoin's past. Every request to
+KuCoin is printed with its method, path and query, which carry no key.
+
+Run it again if it stops: a day walked is not walked again, and a row is stored once. It exits 1 if:
+
+- the walk stopped (KuCoin unreachable or refusing);
+- the replay does not give what KuCoin holds (it names each account and coin that differs, and the past stays not
+  counted): a row is missing, the account is older than the walk, or the futures or high-frequency account holds
+  something;
+- prices are unreachable.
+
+KuCoin documents a one-year limit on its ledger that it did not enforce in December 2026; once stored, a row is kept.
+See `docs/adr/0017-kucoin-past-from-its-ledger-walked-day-by-day.md`.
 
 ### Capital.com statements
 
@@ -670,6 +696,7 @@ finance_dash/
 │   ├── capital_com.py   # Load a Capital.com statement (python -m backend.capital_com)
 │   ├── binance_export.py # Import Binance's Transaction History export (python -m backend.binance_export)
 │   ├── okx_history.py   # Load OKX's bills and rebuild its past (python -m backend.okx_history)
+│   ├── kucoin_history.py # Walk KuCoin's ledger and rebuild its past (python -m backend.kucoin_history)
 │   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
 │   ├── income.py        # Passive income per source: Binance rewards, Wise interest, IBKR dividends
 │   ├── overview.py      # Overview page: income statement and balance sheet, passive income against costs
