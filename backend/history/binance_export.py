@@ -28,7 +28,6 @@ import csv
 import io
 import json
 import re
-from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -37,6 +36,7 @@ from typing import Iterable, Optional
 
 from backend.assets import USD_STABLECOINS, binance_asset
 from backend.database import SQLiteRepository
+from backend.history.earn import STABLECOINS, EarnPositions, UndatedReward
 
 SOURCE = "binance"
 DATASET = "transaction_history"
@@ -58,9 +58,6 @@ EARN_MOVES = frozenset({
     "Staking Purchase",
     "Staking Redemption",
 })
-# Less than this left in, or taken out beyond, an Earn position is rounding.
-DUST = Decimal("0.000000001")
-STABLECOINS = "USD stablecoins"
 
 
 class ExportError(ValueError):
@@ -80,16 +77,6 @@ class Row:
     @property
     def day(self) -> str:
         return self.at[:10]
-
-
-@dataclass(frozen=True)
-class UndatedReward:
-    """Coins an Earn position paid out beyond what went in: earned at some point while it was open."""
-
-    coin: str  # a coin, or STABLECOINS for the USD stablecoins together
-    amount: float
-    opened: str  # when the position last started from empty (UTC, ISO)
-    redeemed: str  # the redemption that showed the excess (UTC, ISO)
 
 
 @dataclass(frozen=True)
@@ -209,22 +196,14 @@ def _position_coin(coin: str) -> str:
 def ledger(rows: list[Row]) -> Ledger:
     """How the export's rows changed what the account holds, and the Earn rewards it shows but does not date."""
     changes: list[tuple[str, dict[str, float]]] = []
-    undated: list[UndatedReward] = []
-    in_earn: dict[str, Decimal] = defaultdict(Decimal)
-    opened: dict[str, str] = {}
+    earn = EarnPositions(rows[0].at if rows else "")
     for row in rows:
         if row.operation in WALLET_MOVES:
             continue
         if row.operation not in EARN_MOVES:
             changes.append((row.at, {row.coin: float(row.change)}))
             continue
-        coin = _position_coin(row.coin)
-        if in_earn[coin] <= DUST < in_earn[coin] - row.change:
-            opened[coin] = row.at
-        in_earn[coin] -= row.change
-        if in_earn[coin] < -DUST:
-            excess = -in_earn[coin]
+        excess = earn.move(row.at, _position_coin(row.coin), row.change)
+        if excess:
             changes.append((row.at, {row.coin: float(excess)}))
-            undated.append(UndatedReward(coin, float(excess), opened.get(coin, rows[0].at), row.at))
-            in_earn[coin] = Decimal(0)
-    return Ledger(changes, undated)
+    return Ledger(changes, earn.undated)

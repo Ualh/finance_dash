@@ -12,46 +12,19 @@ started from: zero when the export reaches back to the coin's first deposit or t
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Optional
 
 from openpyxl import load_workbook
 
 from backend.database import SQLiteRepository
+from backend.history.balances import Entry, check_balances
 
 SOURCE = "coinex"
 DATASET = "balance_history"
 COLUMNS = ("Time", "Account", "Operation", "Coin", "Asset change", "Balance")
-# CoinEx rounds each balance to 8 decimals on its own, so one row can differ from the last by a unit there,
-# and a balance of one such unit is that rounding left behind, not something held.
-ROUNDING = Decimal("0.00000001")
-
-
-@dataclass(frozen=True)
-class Entry:
-    """One row of the export: when, in which account, what happened to which coin, and its balance after."""
-
-    at: str  # "YYYY-MM-DD HH:MM:SS", as CoinEx wrote it
-    account: str
-    operation: str
-    coin: str
-    change: Decimal
-    balance: Decimal
-
-    @property
-    def day(self) -> str:
-        return self.at[:10]
-
-    @property
-    def opening(self) -> Decimal:
-        """The coin's balance in this account just before this row."""
-        return self.balance - self.change
-
-
-Held = dict[tuple[str, str], Decimal]  # (account, coin) -> quantity
 
 
 def _text(value: object) -> str:
@@ -83,20 +56,6 @@ def _entry(cells: tuple, row: int) -> Entry:
         raise ValueError(f"row {row}: the account and the coin are required")
     return Entry(_time(at, row), _text(account), _text(operation), _text(coin).upper(),
                  _number(change, row, "Asset change"), _number(balance, row, "Balance"))
-
-
-def check_balances(entries: list[Entry]) -> None:
-    """Refuse entries (oldest first) whose balances do not follow one from the other: rows are missing."""
-    last: dict[tuple[str, str], Entry] = {}
-    for entry in entries:
-        key = (entry.account, entry.coin)
-        if entry.balance < -ROUNDING:
-            raise ValueError(f"{entry.at}: {entry.coin} balance {entry.balance} is below zero")
-        before = last.get(key)
-        if before is not None and abs(before.balance + entry.change - entry.balance) > ROUNDING:
-            raise ValueError(f"{entry.at}: {entry.coin} balance {entry.balance} does not follow from "
-                             f"{before.balance} {entry.change:+}; the export is missing rows")
-        last[key] = entry
 
 
 def read_export(path: Path) -> list[Entry]:
@@ -141,23 +100,3 @@ def stored_entries(repo: SQLiteRepository) -> list[Entry]:
         entries.append(Entry(row["at"], row["account"], row["operation"], row["coin"],
                              Decimal(row["change"]), Decimal(row["balance"])))
     return entries
-
-
-def held_on(entries: list[Entry], day: Optional[str] = None) -> Held:
-    """What each account held of each coin at the end of `day` (default: after the last row)."""
-    held: Held = {}
-    for entry in entries:
-        key = (entry.account, entry.coin)
-        if day is None or entry.day <= day:
-            held[key] = entry.balance
-        elif key not in held:
-            held[key] = entry.opening
-    return held
-
-
-def held_before_export(entries: list[Entry]) -> bool:
-    """True when a coin's first row starts from a balance: the export does not reach back to the account's start."""
-    first: Held = {}
-    for entry in entries:
-        first.setdefault((entry.account, entry.coin), entry.opening)
-    return any(quantity > ROUNDING for quantity in first.values())

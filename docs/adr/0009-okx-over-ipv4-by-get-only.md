@@ -2,7 +2,8 @@
 
 ## Status
 
-accepted
+accepted; amended by ADR 0016: OKX's past is rebuilt from its bills, and one request, asking OKX for a quarter's file
+of bills, is a POST
 
 ## Context & decision
 

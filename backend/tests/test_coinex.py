@@ -22,6 +22,7 @@ from backend.database import SQLiteRepository
 from backend.freshness import source_freshness
 from backend.history import coinex as coinex_history
 from backend.history import reconstruct
+from backend.history.balances import held_before_export, held_on
 from backend.history.reconstruct import Horizon, PriceUnavailable
 
 USD_CHF = 0.8
@@ -100,7 +101,7 @@ def repo(tmp_path):
 
 
 def held(entries, day=None) -> dict[str, Decimal]:
-    return {coin: quantity for (_, coin), quantity in coinex_history.held_on(entries, day).items()}
+    return {coin: quantity for (_, coin), quantity in held_on(entries, day).items()}
 
 
 class TestReadExport:
@@ -171,7 +172,7 @@ class TestReadExport:
     def test_an_export_with_no_row_holds_nothing(self, tmp_path):
         entries = coinex_history.read_export(export(tmp_path, []))
         assert entries == [] and held(entries) == {}
-        assert not coinex_history.held_before_export(entries)
+        assert not held_before_export(entries)
 
 
 class TestHeld:
@@ -186,9 +187,9 @@ class TestHeld:
     def test_an_export_that_starts_late_held_coins_before_its_first_row(self, tmp_path):
         late = coinex_history.read_export(export(tmp_path, MOVES[3:]))
 
-        assert coinex_history.held_before_export(late)
+        assert held_before_export(late)
         assert held(late, "2025-01-31")["USDT"] == Decimal("60")
-        assert not coinex_history.held_before_export(coinex_history.read_export(export(tmp_path, MOVES)))
+        assert not held_before_export(coinex_history.read_export(export(tmp_path, MOVES)))
 
     def test_the_stored_export_reads_back_as_it_was_read(self, tmp_path, repo):
         entries = coinex_history.read_export(export(tmp_path, MOVES))

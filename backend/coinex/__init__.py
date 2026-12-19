@@ -24,6 +24,7 @@ from backend.assets import USD_STABLECOINS
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
 from backend.history import coinex as coinex_history
+from backend.history.balances import ROUNDING, Entry, held_on
 from backend.history.reconstruct import PriceBook, PriceUnavailable, rebuild_coinex
 from backend.snapshots import record_snapshot
 from backend.sources import binance
@@ -55,10 +56,10 @@ def _account(name: str) -> str:
     return name.removesuffix(" Account")
 
 
-def _held_now(entries: list[coinex_history.Entry]) -> dict[tuple[str, str], float]:
+def _held_now(entries: list[Entry]) -> dict[tuple[str, str], float]:
     """(account, coin) -> quantity, for every coin held after the export's last row."""
-    return {key: float(quantity) for key, quantity in sorted(coinex_history.held_on(entries).items())
-            if quantity > coinex_history.ROUNDING}
+    return {key: float(quantity) for key, quantity in sorted(held_on(entries).items())
+            if quantity > ROUNDING}
 
 
 def _holding(label: str, value_chf: float, amount: float, coin: str) -> dict:
