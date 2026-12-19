@@ -51,11 +51,10 @@ from backend.history.earn import EarnPositions, UndatedReward
 from backend.history.engine import (
     CursorDataset,
     DatasetResult,
-    Pacer,
     date_to_ms,
     ms_to_iso,
+    paced,
     run_dataset,
-    with_rate_limit_retry,
 )
 
 SOURCE = "okx"
@@ -111,21 +110,11 @@ def _listing(get: Get, name: str, path: str, id_field: str) -> CursorDataset:
     return CursorDataset(SOURCE, name, fetch, lambda row: row["ts"], lambda row: row[id_field], lambda row: row["ts"], PAGE)
 
 
-def _paced(get: Get, interval: float, sleep: Callable[[float], None]) -> Get:
-    pacer = Pacer(interval, sleep=sleep)
-
-    def paced(path: str, query: str) -> list:
-        pacer.wait()
-        return with_rate_limit_retry(lambda: get(path, query), sleep=sleep)
-
-    return paced
-
-
 def refresh(repo: SQLiteRepository, get: Get, sleep: Callable[[float], None] = time.sleep) -> list[DatasetResult]:
     """Store every deposit and withdrawal OKX serves that is not stored yet."""
-    paced = _paced(get, MIN_INTERVAL, sleep)
-    return [run_dataset(repo, ds) for ds in (_listing(paced, DEPOSITS, DEPOSIT_HISTORY, "depId"),
-                                             _listing(paced, WITHDRAWALS, WITHDRAWAL_HISTORY, "wdId"))]
+    paced_get = paced(get, MIN_INTERVAL, sleep)
+    return [run_dataset(repo, ds) for ds in (_listing(paced_get, DEPOSITS, DEPOSIT_HISTORY, "depId"),
+                                             _listing(paced_get, WITHDRAWALS, WITHDRAWAL_HISTORY, "wdId"))]
 
 
 # --- Bills -----------------------------------------------------------------------------------
@@ -254,7 +243,7 @@ def load_bills(repo: SQLiteRepository, get: Get, apply: Apply, download: Downloa
     whole once each balance follows from the one before. BillsError when they cannot be."""
     now, sleep = datetime.now(timezone.utc), sleep or time.sleep
     done = Loaded()
-    funding = run_dataset(repo, _funding_bills(_paced(get, FUNDING_INTERVAL, sleep)))
+    funding = run_dataset(repo, _funding_bills(paced(get, FUNDING_INTERVAL, sleep)))
     done.lines.append(funding.line())
     if funding.status != "ok":
         return done
@@ -263,8 +252,8 @@ def load_bills(repo: SQLiteRepository, get: Get, apply: Apply, download: Downloa
         done.lines.append("OKX's funding account has no bill: nothing to rebuild from")
         return done
     first = date.fromisoformat(stored[0]["occurred_at"][:10])
-    paced = _paced(get, MIN_INTERVAL, sleep)
-    pending = _archived_quarters(repo, paced, apply, download, ended_quarters(first, now.date()), wait_s, sleep, done)
+    paced_get = paced(get, MIN_INTERVAL, sleep)
+    pending = _archived_quarters(repo, paced_get, apply, download, ended_quarters(first, now.date()), wait_s, sleep, done)
     if pending:
         waiting = ", ".join(f"{year} {quarter}" for year, quarter in pending)
         done.lines.append(f"OKX is still preparing the trading bills of {waiting}: run this again later; "
@@ -272,7 +261,7 @@ def load_bills(repo: SQLiteRepository, get: Get, apply: Apply, download: Downloa
         return done
     read_at = int(now.timestamp() * 1000)
     begin = max(date_to_ms(quarter_start(*quarter_of(now.date())).isoformat()), date_to_ms(first.isoformat()))
-    recent = _recent_trading_bills(paced, begin)
+    recent = _recent_trading_bills(paced_get, begin)
     repo.save_history_batch(SOURCE, TRADING_DATASET, _records(recent))
     done.lines.append(f"trading bills since {ms_to_iso(begin)[:10]}: {len(recent)} read")
     try:

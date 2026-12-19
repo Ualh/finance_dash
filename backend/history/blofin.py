@@ -27,10 +27,9 @@ from backend.history.engine import (
     MS_PER_DAY,
     CursorDataset,
     DatasetResult,
-    Pacer,
     WindowedDataset,
+    paced,
     run_dataset,
-    with_rate_limit_retry,
 )
 
 SOURCE = "blofin"
@@ -88,14 +87,9 @@ def refresh(repo: SQLiteRepository, get: Get, since_ms: Optional[int] = None, re
     Funding fees need a start: a week before the first deposit, since nothing is funded before money arrives.
     An account with no deposit has no funding fees to read.
     """
-    pacer = Pacer(MIN_INTERVAL, sleep=sleep)
-
-    def paced(path: str, query: str) -> list:
-        pacer.wait()
-        return with_rate_limit_retry(lambda: get(path, query), sleep=sleep)
-
-    results = [run_dataset(repo, ds, now_ms, since_ms, restart) for ds in listings(paced)]
+    paced_get = paced(get, MIN_INTERVAL, sleep)
+    results = [run_dataset(repo, ds, now_ms, since_ms, restart) for ds in listings(paced_get)]
     first = _first_deposit_ms(repo)
     if first is not None:
-        results.append(run_dataset(repo, funding_fees(paced, first - FUNDING_WINDOW_MS), now_ms, since_ms, restart))
+        results.append(run_dataset(repo, funding_fees(paced_get, first - FUNDING_WINDOW_MS), now_ms, since_ms, restart))
     return results

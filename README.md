@@ -317,9 +317,9 @@ KuCoin is printed with its method, path and query, which carry no key.
 Run it again if it stops: a day walked is not walked again, and a row is stored once. It exits 1 if:
 
 - the walk stopped (KuCoin unreachable or refusing);
-- the replay does not give what KuCoin holds (it names each account and coin that differs, and the past stays not
-  counted): a row is missing, the account is older than the walk, or the futures or high-frequency account holds
-  something;
+- the replay does not give what KuCoin holds, or takes a coin below zero on the way (it names each account and coin,
+  and the past is not counted until a run's check holds again): a row is missing, the account is older than the walk,
+  or the futures or high-frequency account holds something;
 - prices are unreachable.
 
 KuCoin documents a one-year limit on its ledger that it did not enforce in December 2026; once stored, a row is kept.

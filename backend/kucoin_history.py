@@ -37,14 +37,15 @@ def print_request(response: requests.Response) -> None:
     print(f"KuCoin request: {request_line(response.request)} -> HTTP {response.status_code}", flush=True)
 
 
-def day(text: str) -> str:
+def iso_day(text: str) -> str:
+    """A day as `--since` takes it, YYYY-MM-DD; anything else is refused."""
     return date.fromisoformat(text).isoformat()
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m backend.kucoin_history", description=__doc__.splitlines()[0])
-    parser.add_argument("--since", type=day, help="walk again from this day (YYYY-MM-DD) instead of where the last run "
-                                                  "stopped; the first run starts on 2024-01-01")
+    parser.add_argument("--since", type=iso_day, help="walk again from this day (YYYY-MM-DD) instead of where the last "
+                                                      "run stopped; the first run starts on 2024-01-01")
     args = parser.parse_args(argv)
     if not kucoin.is_configured():
         print("not loaded: KUCOIN_API_KEY, KUCOIN_API_SECRET and KUCOIN_API_PASSPHRASE must be set", file=sys.stderr)

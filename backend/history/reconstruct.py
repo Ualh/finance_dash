@@ -752,9 +752,7 @@ def _value_held(result: Reconstruction, entries: list[Entry], day: date, prices:
     return usd_chf
 
 
-# --- OKX ------------------------------------------------------------------------------------
-
-def _ledger_reconstruction(result: Reconstruction, entries: list[Entry], whole_until: str, prices: PriceBook,
+def _value_month_ends(result: Reconstruction, entries: list[Entry], whole_until: str, prices: PriceBook,
                            horizon: Horizon, after_ledger: str) -> list[tuple[str, float]]:
     """Value each month-end the ledger is whole for, from the month of its first row; the days after it was read until
     the first recorded snapshot are a gap. Returns each valued month-end and its USD/CHF rate."""
@@ -765,6 +763,8 @@ def _ledger_reconstruction(result: Reconstruction, entries: list[Entry], whole_u
     return [(day.isoformat(), _value_held(result, entries, day, prices)) for day in month_ends(_day(entries[0].day), stop)]
 
 
+# --- OKX ------------------------------------------------------------------------------------
+
 def okx_reconstruction(bills: Optional[okx_history.Ledger], read: bool, prices: PriceBook,
                        horizon: Horizon) -> Reconstruction:
     """Each month-end's coins as the bills give them, from the month of the first; a gap when they are not loaded."""
@@ -774,7 +774,7 @@ def okx_reconstruction(bills: Optional[okx_history.Ledger], read: bool, prices: 
     if held_before_export(bills.entries):
         first_day = _day(bills.entries[0].day)
         result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()), OKX_HELD_BEFORE)
-    valued = _ledger_reconstruction(result, bills.entries, bills.whole_until, prices, horizon, OKX_AFTER_BILLS)
+    valued = _value_month_ends(result, bills.entries, bills.whole_until, prices, horizon, OKX_AFTER_BILLS)
     undated: dict[str, float] = {}
     for key, usd_chf in valued:
         unexplained = undated_usd(bills.undated, _day(key), prices)
@@ -794,7 +794,7 @@ def kucoin_reconstruction(ledger: Optional[kucoin_history.Ledger], read: bool, p
     if ledger is None:
         return unrebuildable_reconstruction(kucoin_history.SOURCE, KUCOIN_GAP, read, horizon)
     result = Reconstruction(kucoin_history.SOURCE)
-    _ledger_reconstruction(result, ledger.entries, ledger.whole_until, prices, horizon, KUCOIN_AFTER_LEDGER)
+    _value_month_ends(result, ledger.entries, ledger.whole_until, prices, horizon, KUCOIN_AFTER_LEDGER)
     return result
 
 
@@ -953,7 +953,8 @@ class OkxPrices(ExchangePrices):
 
 
 class KucoinPrices(ExchangePrices):
-    """KuCoin's own close of each coin in USDT on the last day it traded in each month."""
+    """KuCoin's own close of each coin in USDT on the last day it traded in each month, counted as USD as the sync
+    counts KuCoin's USDT prices."""
 
     def __init__(self, market: PriceBook, closes: Callable[[str], dict[str, float]] = _kucoin_month_closes) -> None:
         super().__init__(market, closes)

@@ -652,6 +652,17 @@ class TestLedger:
         with pytest.raises(kucoin_history.LedgerError, match="Trade ABC"):
             load(repo, held)
 
+    def test_an_account_older_than_the_walk_fails_even_when_it_ends_at_what_kucoin_holds(self):
+        # Walked from 28 March on: the SOL sold on 10 May was bought before, and the SOL bought back in June ends at 0,
+        # what KuCoin holds, as if nothing had been held before.
+        bought_back = {**LEDGER[4], "id": "made-up-10", "amount": "1", "createdAt": date_to_ms("2024-06-03")}
+        entries = kucoin_history.replayed([row for row in LEDGER if row["createdAt"] > date_to_ms("2024-03-28")]
+                                          + [bought_back])
+
+        assert kucoin_history.held_on(entries)[("Trade", "SOL")] == 0
+        assert kucoin_history.overdrawn(entries) == ["Trade SOL: the ledger takes it below zero on 2024-05-10"]
+        assert kucoin_history.overdrawn(kucoin_history.replayed(LEDGER)) == []
+
     def test_an_account_the_ledger_does_not_cover_fails_the_check(self, repo):
         futures_held = {(FUTURES_HOST, kucoin.FUTURES_OVERVIEW, "currency=USDT"): futures("USDT", 5.0)}
         with kucoin_says(with_ledger(more=futures_held)), freeze_time(LOADED_AT), patch("time.sleep"), \
@@ -755,7 +766,7 @@ class TestKucoinPrices:
         assert closes == {"2024-03": 2.0, "2024-04": 3.0, "2024-06": 4.0}  # none in May; July has not ended
         asked = [query(r) for r in sent]
         assert [(a["symbol"], a["type"]) for a in asked] == [("ABC-USDT", "1day")] * 2  # back until none
-        assert all(int(a["endAt"]) - int(a["startAt"]) <= kucoin.CANDLE_DAYS * 86_400 for a in asked)
+        assert all(int(a["endAt"]) - int(a["startAt"]) <= kucoin.CANDLE_DAYS * kucoin.SECONDS_PER_DAY for a in asked)
         assert int(asked[1]["endAt"]) < int(asked[0]["startAt"])
         assert not any(name.startswith("KC-API") for r in sent for name in r.headers)
 

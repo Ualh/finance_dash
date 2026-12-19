@@ -11,8 +11,10 @@ against the one before it. The balances are replayed from the empty account inst
 fee included, in or out as `direction` says. The replay is proven whole by the closing check: what it says each
 account holds after the last row must equal what KuCoin reports it holds when the walk ends, to the eighth decimal or
 to less than a cent's worth (KuCoin keeps balances to fewer decimals than its rows' amounts add up to). Only then is the ledger
-marked whole (the `kucoin.ledger` cursor, at the time it was read up to); a row missing, an account the ledger does not
-cover (futures, high-frequency) or an account older than `LEDGER_SINCE` all fail the check, and the past stays a gap.
+marked whole (the `kucoin.ledger` cursor, at the time it was read up to). A replay that takes a coin below zero fails
+too: an account older than `LEDGER_SINCE` can end at what KuCoin holds after spending what it held before. A row
+missing, an account the ledger does not cover (futures, high-frequency) or an older account all fail the check, and the
+past stays a gap. A later run that fails it unmarks the ledger, so the past is a gap again until the check holds.
 """
 from __future__ import annotations
 
@@ -27,12 +29,11 @@ from backend.database import SQLiteRepository
 from backend.history.balances import ROUNDING, Entry, held_on
 from backend.history.engine import (
     MS_PER_DAY,
-    Pacer,
     WindowedDataset,
     date_to_ms,
     ms_to_iso,
+    paced,
     run_dataset,
-    with_rate_limit_retry,
 )
 
 SOURCE = "kucoin"
@@ -57,16 +58,6 @@ UsdPrice = Callable[[str], Optional[float]]  # a coin's price in USD now, None w
 class LedgerError(ValueError):
     """The ledger cannot be rebuilt from: a row is not what KuCoin describes, or the replay does not reach what
     KuCoin holds."""
-
-
-def _paced(get: Get, sleep: Callable[[float], None]) -> Get:
-    pacer = Pacer(MIN_INTERVAL, sleep=sleep)
-
-    def paced(path: str, query: str) -> dict:
-        pacer.wait()
-        return with_rate_limit_retry(lambda: get(path, query), sleep=sleep)
-
-    return paced
 
 
 def ledger_dataset(get: Get, since: str = LEDGER_SINCE) -> WindowedDataset:
@@ -119,6 +110,17 @@ def _rounding(coin: str, difference: float, usd_price: UsdPrice) -> bool:
     return price is not None and difference * price < ROUNDING_USD
 
 
+def overdrawn(entries: list[Entry]) -> list[str]:
+    """Where the replay takes a coin below zero, one line per account and coin: coins were held before the first row
+    walked, or a row is missing."""
+    below: dict[tuple[str, str], Entry] = {}
+    for entry in entries:
+        if entry.balance < -ROUNDING:
+            below.setdefault((entry.account, entry.coin), entry)
+    return [f"{account} {coin}: the ledger takes it below zero on {entry.day}"
+            for (account, coin), entry in sorted(below.items())]
+
+
 def closing_differences(entries: list[Entry], holdings: Holdings, usd_price: UsdPrice) -> list[str]:
     """Where the replay after its last row differs from what KuCoin holds by more than rounding, one line per account
     and coin."""
@@ -150,13 +152,13 @@ def load_ledger(repo: SQLiteRepository, get: Get, holdings: Callable[[], Holding
     ROUNDING_USD. `since` walks again from that day. LedgerError when the replay does not give it."""
     read_at = now_ms if now_ms is not None else int(time.time() * 1000)
     done = Loaded()
-    walked = run_dataset(repo, ledger_dataset(_paced(get, sleep or time.sleep), since or LEDGER_SINCE),
+    walked = run_dataset(repo, ledger_dataset(paced(get, MIN_INTERVAL, sleep or time.sleep), since or LEDGER_SINCE),
                          now_ms=read_at, restart=since is not None)
     done.lines.append(walked.line())
     if walked.status != "ok":
         return done
     entries = replayed(_stored_rows(repo))
-    differences = closing_differences(entries, holdings(), prices())
+    differences = overdrawn(entries) + closing_differences(entries, holdings(), prices())
     if differences:
         note = "the ledger does not replay to what KuCoin holds: " + "; ".join(differences)
         repo.set_history_cursor_status(WHOLE, "error", note)

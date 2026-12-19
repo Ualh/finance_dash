@@ -15,9 +15,9 @@ https://www.kucoin.com/docs-new/rest/account-info/account-funding/get-account-le
 
 - `GET /api/v1/accounts/ledgers` takes at most one day per request (a wider one is refused: "The query time range
   cannot exceed 1 day"), and 500 rows a page.
-- Walking it from 1 January 2024 to that day took about 1,100 requests, about nine minutes at a quarter of a second
-  between them. KuCoin weighs one request 2 against 2,000 every 30 seconds, so a tenth of a second is still far inside
-  its limit.
+- Walking it from 1 January 2024 to that day takes about 1,100 requests. KuCoin weighs one request 2 against 2,000
+  every 30 seconds, so the command spaces them a tenth of a second apart, far inside that limit; each answer took
+  about a second to arrive, so the walk took about twenty minutes.
 - KuCoin's docs say the ledger "supports up to 1 year of historical data". It served 2.7 years that day: the
   account's first row, in March 2024, was still there. KuCoin may start enforcing its stated limit at any time, so the
   rows are stored once read.
@@ -40,7 +40,9 @@ KuCoin modules and fail on any other method, and fail if a whole walk sends anyt
    the eighth decimal, or differ by less than a US cent's worth at KuCoin's current tickers. KuCoin keeps a balance to
    fewer decimals than its rows' amounts add up to: on 19 December 2026 the replay gave 0.00003081 USDT of dust where
    KuCoin held 0.00003077, and every other coin to the unit. A coin no pair prices must match to the eighth decimal.
-   A row missing, an account older than the walk, or an account the ledger does not cover (futures,
+   The replay must also never take a coin below zero: an account older than the walk can end at what KuCoin holds
+   after spending what it held before the first row walked. A row missing, an account older than the walk, or an
+   account the ledger does not cover (futures,
    the high-frequency account, whose ledger KuCoin keeps apart) all fail it. Only then is the ledger marked whole (the
    `kucoin.ledger` cursor, at the time it was read up to). When it fails, the run names each account and coin that
    differs and exits 1, and the past stays the gap ADR 0008 describes.
@@ -76,3 +78,8 @@ guessed. The pricing is shared with OKX's (`history.reconstruct.ExchangePrices`)
 - The futures and high-frequency accounts have ledgers of their own that this walk does not read. While either holds
   anything, the closing check fails and the past stays unknown; reading them is a later change.
 - A row KuCoin stops serving after it is stored is kept: the replay reads the stored rows.
+- A later run whose check fails (the futures account now holds something, say) unmarks the ledger: the next rebuild
+  puts the gap back until a run's check holds again. A past that no longer matches what KuCoin holds is not shown as
+  proven.
+- Every KuCoin sync rebuilds the past, as OKX's does, so it reads KuCoin's public daily candles of each coin the ledger
+  held: a few requests per coin, without the key.

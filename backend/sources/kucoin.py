@@ -33,7 +33,7 @@ import requests
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
 from backend.history import kucoin as history
-from backend.history.engine import MS_PER_DAY, ms_to_iso
+from backend.history.engine import ms_to_iso
 from backend.history.reconstruct import rebuild_kucoin
 from backend.sources.binance import usd_price
 from backend.sources.ipv4 import ipv4_session, responses_reported
@@ -57,6 +57,7 @@ CANDLES = "/api/v1/market/candles"
 READ_ONLY_PATHS = frozenset({ACCOUNTS, FUTURES_OVERVIEW, TICKERS, CANDLES, history.LEDGERS})
 NO_SUCH_PAIR = "400100"  # KuCoin's answer for candles of a pair it does not list
 CANDLE_DAYS = 1500  # KuCoin serves at most 1,500 candles a request
+SECONDS_PER_DAY = 86_400
 FUTURES_ACCOUNT = "Futures"
 # The coins a futures account is settled in, and the coin each one is valued as.
 FUTURES_SETTLEMENT_COINS = {"USDT": "USDT", "USDC": "USDC", "XBT": "BTC"}
@@ -158,7 +159,7 @@ def get_month_closes(coin: str, now: Optional[datetime] = None) -> dict[str, flo
     now = now or datetime.now(timezone.utc)
     end_s, daily = int(now.timestamp()), {}
     while True:
-        start_s = end_s - CANDLE_DAYS * MS_PER_DAY // 1000
+        start_s = end_s - CANDLE_DAYS * SECONDS_PER_DAY
         try:
             candles = _get(CANDLES, f"symbol={coin}-USDT&type=1day&startAt={start_s}&endAt={end_s}", signed=False)
         except KuCoinError as exc:
