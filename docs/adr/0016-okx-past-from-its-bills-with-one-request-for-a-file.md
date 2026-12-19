@@ -104,4 +104,5 @@ month OKX keeps no index of a coin, it is valued at Binance's close, like the ot
 
 - An isolated margin position counts at its margin balance. The unrealised profit or loss of a position still open
   at a month-end is not in that month's value. It is realised in the account's balance when the position closes.
-- OKX takes 12 requests for files a day. More ended quarters than that need the command run again the next day.
+- OKX takes 12 requests for files a day, so a run asks for at most 12 quarters. More ended quarters than that need
+  the command run again the next day.

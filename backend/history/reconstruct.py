@@ -725,7 +725,7 @@ def blofin_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
 
 # --- CoinEx ---------------------------------------------------------------------------------
 
-def coinex_reconstruction(entries: list[coinex_history.Entry], prices: PriceBook, horizon: Horizon) -> Reconstruction:
+def coinex_reconstruction(entries: list[Entry], prices: PriceBook, horizon: Horizon) -> Reconstruction:
     """Each month-end's coins as the export gives them, from the month of its first row."""
     result = Reconstruction(coinex_history.SOURCE)
     if not entries:

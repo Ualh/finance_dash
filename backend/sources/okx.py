@@ -66,6 +66,7 @@ INDEX_CANDLES = "/api/v5/market/history-index-candles"
 READ_ONLY_PATHS = frozenset({TRADING_BALANCE, FUNDING_BALANCE, SAVINGS_BALANCE, STAKING_ORDERS, ASSET_VALUATION, TICKERS,
                              INDEX_CANDLES}) | history.HISTORY_PATHS
 NO_SUCH_INDEX = "51001"
+NOT_CONFIGURED = "OKX_API_KEY, OKX_API_SECRET and OKX_API_PASSPHRASE must be set in environment"
 CLOSED = "1"  # a candle whose month has ended
 
 TRADING, FUNDING, EARN, STAKING = "Trading", "Funding", "Earn", "Staking"
@@ -144,7 +145,7 @@ def _get(path: str, query: str = "", signed: bool = True) -> list:
     if path not in READ_ONLY_PATHS:
         raise ValueError(f"{path} is not a path this module may call")
     if signed and not is_configured():
-        raise RuntimeError("OKX_API_KEY, OKX_API_SECRET and OKX_API_PASSPHRASE must be set in environment")
+        raise RuntimeError(NOT_CONFIGURED)
     request_path = f"{path}?{query}" if query else path
     headers = _signed_headers("GET", request_path) if signed else {"User-Agent": USER_AGENT}
     return _data(_SESSION.get(f"{OKX_API_BASE}{request_path}", headers=headers, timeout=15))
@@ -159,7 +160,7 @@ def apply_for_bills_archive(year: int, quarter: str) -> dict:
     if not (history.FIRST_ARCHIVE_YEAR <= year <= 9999) or quarter not in history.QUARTERS:
         raise ValueError(f"{year} {quarter} is not a quarter OKX keeps bills for")
     if not is_configured():
-        raise RuntimeError("OKX_API_KEY, OKX_API_SECRET and OKX_API_PASSPHRASE must be set in environment")
+        raise RuntimeError(NOT_CONFIGURED)
     body = json.dumps({"year": str(year), "quarter": quarter}, separators=(",", ":"))
     headers = {**_signed_headers("POST", history.BILLS_ARCHIVE, body), "Content-Type": "application/json"}
     return _data(_SESSION.post(f"{OKX_API_BASE}{history.BILLS_ARCHIVE}", data=body, headers=headers, timeout=15))[0]

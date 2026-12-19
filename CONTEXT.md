@@ -138,6 +138,8 @@ record of a **Trading account** is.
 **Trading account**:
 An account kept for trading rather than holding: Capital.com, whose leveraged deals (CFDs) left it with what its
 statement's ledger shows. Its realised losses and gains are inside its profit (worth less put in), like any exchange's.
+OKX's trading account (its unified account, beside its funding account) is not one: it holds coins like any
+exchange's.
 _Avoid_: broker (IBKR is one too), CFD account.
 
 **Result** (of trading):

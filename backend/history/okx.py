@@ -74,7 +74,8 @@ FIRST_ARCHIVE_YEAR = 2021  # OKX keeps bills from February 2021
 PAGE = 100
 MIN_INTERVAL = 0.5
 FUNDING_INTERVAL = 1.0  # OKX serves the funding bills once a second
-POLL_INTERVAL = 300.0  # seconds between two looks at files OKX is still preparing
+POLL_INTERVAL = 300.0
+APPLICATIONS_PER_DAY = 12  # OKX's limit on asking for files; a longer past is asked for over several days  # seconds between two looks at files OKX is still preparing
 NOT_APPLIED = "51604"  # OKX's answer for the link of a quarter nobody asked a file for
 READY, FAILED = "finished", "failed"
 ARCHIVE_COLUMNS = ("billId", "ts", "ccy", "balChg", "bal")
@@ -213,8 +214,8 @@ class Loaded:
 
 def _archived_quarters(repo: SQLiteRepository, get: Get, apply: Apply, download: Download, quarters: list,
                        wait_s: float, sleep: Callable[[float], None], done: Loaded) -> list[tuple[int, str]]:
-    """Store each quarter's file, asking OKX for it first when needed, looking again every POLL_INTERVAL seconds for
-    up to `wait_s`; returns the quarters still not stored."""
+    """Store each quarter's file, asking OKX for it first when needed (at most APPLICATIONS_PER_DAY a run), looking
+    again every POLL_INTERVAL seconds for up to `wait_s`; returns the quarters still not stored."""
     pending = [q for q in quarters if repo.get_history_cursor(_quarter_key(*q)) is None]
     applied: set[tuple[int, str]] = set()
     for look in range(1 + int(wait_s // POLL_INTERVAL)):
@@ -228,7 +229,8 @@ def _archived_quarters(repo: SQLiteRepository, get: Get, apply: Apply, download:
                 repo.save_history_batch(SOURCE, TRADING_DATASET, _records(bills), _quarter_key(year, quarter), READY)
                 done.lines.append(f"trading bills of {year} {quarter}: {len(bills)} stored")
                 pending.remove((year, quarter))
-            elif (state is None or state == FAILED) and (year, quarter) not in applied:
+            elif (state is None or state == FAILED) and (year, quarter) not in applied \
+                    and len(applied) < APPLICATIONS_PER_DAY:
                 apply(year, quarter)
                 applied.add((year, quarter))
                 done.lines.append(f"trading bills of {year} {quarter}: asked OKX to prepare the file")

@@ -448,15 +448,17 @@ class TestReadOnly:
     def test_the_client_sends_no_other_method_than_get_but_the_one_post_for_a_file_of_bills(self):
         sending = {"post", "put", "patch", "delete", "request", "send", "head", "options"}
         calls = []
-        for module in (okx, okx_history):
+        for module in (okx, okx_history, okx_command):
             tree = ast.parse(Path(module.__file__).read_text())
+            inside = {}  # each node of the module: the innermost function it is in
             for function in ast.walk(tree):
-                if isinstance(function, ast.FunctionDef):
-                    calls += [(function.name, node.func.attr) for node in ast.walk(function)
-                              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                              and node.func.attr in sending]
+                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                    inside.update({id(node): getattr(function, "name", "<lambda>") for node in ast.walk(function)})
+            calls += [(inside.get(id(node), "<module>"), node.func.attr, [ast.unparse(a) for a in node.args])
+                      for node in ast.walk(tree) if isinstance(node, ast.Call)
+                      and isinstance(node.func, ast.Attribute) and node.func.attr in sending]
 
-        assert calls == [("apply_for_bills_archive", "post")]
+        assert calls == [("apply_for_bills_archive", "post", ["f'{OKX_API_BASE}{history.BILLS_ARCHIVE}'"])]
 
     def test_the_one_post_asks_only_for_a_quarter_s_file_and_is_signed_over_its_body(self):
         with okx_says({("POST", okx_history.BILLS_ARCHIVE): [{"result": "false", "ts": "1"}]}) as sent, \
@@ -809,6 +811,16 @@ class TestBills:
         assert loaded.lines[1:5] == ["trading bills of 2024 Q1: asked OKX to prepare the file",
                                      "trading bills of 2024 Q2: asked OKX to prepare the file",
                                      "trading bills of 2024 Q1: 2 stored", "trading bills of 2024 Q2: 3 stored"]
+
+    def test_no_more_quarters_are_asked_for_in_a_run_than_okx_takes_in_a_day(self, repo):
+        bills = FakeBills(funding=[funding_bill(1, "2021-01-05T10:00:00", "1", "USDC", "5", "5")], looks_to_ready=99)
+
+        loaded = load(repo, bills, wait_s=0)
+
+        assert len(okx_history.ended_quarters(date(2021, 1, 5), date(2024, 7, 10))) == 14
+        assert bills.applied == [f"{year}Q{n}" for year in (2021, 2022, 2023) for n in (1, 2, 3, 4)]
+        assert loaded.lines[-1].startswith("OKX is still preparing the trading bills of 2021 Q1,")
+        assert "2024 Q2: run this again later" in loaded.lines[-1]
 
     def test_a_quarter_already_asked_for_is_not_asked_for_again(self, repo):
         bills = FakeBills(asked=["2024Q1", "2024Q2"])

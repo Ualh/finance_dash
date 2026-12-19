@@ -16,12 +16,11 @@ from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Optional
 
 from openpyxl import load_workbook
 
 from backend.database import SQLiteRepository
-from backend.history.balances import ROUNDING, Entry, check_balances, held_before_export, held_on
+from backend.history.balances import Entry, check_balances
 
 SOURCE = "coinex"
 DATASET = "balance_history"
