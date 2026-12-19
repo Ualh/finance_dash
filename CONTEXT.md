@@ -71,6 +71,13 @@ explain it. Listed under the curve; the months it covers leave that account out,
 every account misses is a hole in the curve.
 _Avoid_: missing data, hole (for the stretch itself).
 
+**Partly unexplained**:
+A stretch of months an account's value is rebuilt and counted for, but not wholly explained: part of
+it may be missing, worth more than a dollar. Binance's: Simple Earn rewards its export shows (a
+redemption took out more than went in) but does not date, counted from the redemption. Listed under
+the curve and named on each month it covers, so the counted amount does not read as all of it.
+_Avoid_: estimate, approximate.
+
 ### Crypto
 
 **Coin**:

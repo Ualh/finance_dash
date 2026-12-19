@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { curveAxis, gapsSince, missingLabels, toCurvePoints } from "./curve.ts";
+import { curveAxis, gapsSince, missingLabels, partlyUnexplainedLabels, toCurvePoints } from "./curve.ts";
 
 const history = [
   { month: "2026-06", date: "2026-06-23", total_chf: 0, reconstructed: false, missing: [] },
@@ -54,12 +54,19 @@ test("a very long history keeps at most six year ticks", () => {
   assert.deepEqual(ticks, [2012, 2015, 2018, 2021, 2024].map((y) => Date.UTC(y, 0, 1)));
 });
 
-const point = (month: string, total: number | null, reconstructed: boolean, missing: string[] = []) => ({
+const point = (
+  month: string,
+  total: number | null,
+  reconstructed: boolean,
+  missing: string[] = [],
+  partly_unexplained: string[] = []
+) => ({
   month,
   date: `${month}-28`,
   total_chf: total,
   reconstructed,
   missing,
+  partly_unexplained,
 });
 
 test("rebuilt months draw a dashed line that reaches the first recorded month", () => {
@@ -80,14 +87,28 @@ test("a month nothing is known for breaks both lines", () => {
 });
 
 const gaps = [
-  { source: "neon", label: "Neon", start: null, end: "2026-04-30", reason: "" },
-  { source: "binance", label: "Binance", start: "2023-01-15", end: "2024-03-25", reason: "" },
-  { source: "wise", label: "Wise", start: "2025-12-04", end: null, reason: "" },
-  { source: "ibkr", label: "IBKR", start: "2019-01-01", end: "2019-06-30", reason: "" },
+  { source: "neon", label: "Neon", start: null, end: "2026-04-30", reason: "", kind: "unknown" as const },
+  { source: "binance", label: "Binance", start: "2023-01-15", end: "2024-03-25", reason: "", kind: "unknown" as const },
+  { source: "wise", label: "Wise", start: "2025-12-04", end: null, reason: "", kind: "unknown" as const },
+  { source: "ibkr", label: "IBKR", start: "2019-01-01", end: "2019-06-30", reason: "", kind: "unknown" as const },
+  { source: "binance", label: "Binance", start: "2022-04-30", end: "2023-02-28", reason: "", kind: "partly_unexplained" as const },
+  { source: "ibkr", label: "IBKR", start: "2019-01-31", end: "2019-02-28", reason: "", kind: "partly_unexplained" as const },
 ];
 
 test("only the gaps that reach the curve's first day are named under it", () => {
   assert.deepEqual(gapsSince(gaps, "2022-01-31").map((g) => g.source), ["neon", "binance", "wise"]);
+});
+
+test("the stretches counted but partly unexplained are named apart from the gaps", () => {
+  assert.deepEqual(
+    gapsSince(gaps, "2022-01-31", "partly_unexplained").map((g) => [g.source, g.start]),
+    [["binance", "2022-04-30"]]
+  );
+});
+
+test("a point names the sources it counts without wholly explaining them, by their labels", () => {
+  assert.deepEqual(partlyUnexplainedLabels(point("2022-05", 4000, true, [], ["binance", "other"]), gaps), ["Binance", "other"]);
+  assert.deepEqual(partlyUnexplainedLabels(point("2026-11", 4000, false), gaps), []);
 });
 
 test("a point names the sources it leaves out by their labels", () => {

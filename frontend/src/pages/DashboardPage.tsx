@@ -8,7 +8,7 @@ import { useDisplayCurrency } from "@/context/DisplayCurrencyContext";
 import { CurrencyToggle } from "@/components/CurrencyToggle";
 import { DataState } from "@/components/DataState";
 import { ACCOUNT_PAGE, classLabel, classShare, dashboardView } from "@/lib/assetClasses";
-import { curveAxis, gapsSince, missingLabels, toCurvePoints, type CurvePoint } from "@/lib/curve";
+import { curveAxis, gapsSince, missingLabels, partlyUnexplainedLabels, toCurvePoints, type CurvePoint } from "@/lib/curve";
 import {
   formatChange,
   formatDay,
@@ -21,10 +21,14 @@ import {
 } from "@/lib/format";
 import type { ClassView, DashboardResponse, HistoryGap, MonthPoint, SourceInfo } from "@/lib/types";
 
-/** The hovered month: its value (or that it is unknown), whether it was rebuilt, and which accounts it leaves out. */
+/**
+ * The hovered month: its value (or that it is unknown), whether it was rebuilt, which accounts it leaves out and
+ * which it counts without wholly explaining them.
+ */
 const CurveTooltip: React.FC<{ point?: CurvePoint; gaps: HistoryGap[]; currency: string }> = ({ point, gaps, currency }) => {
   if (!point) return null;
   const missing = missingLabels(point, gaps);
+  const unexplained = partlyUnexplainedLabels(point, gaps);
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] shadow-sm dark:border-slate-700 dark:bg-slate-900">
       <p className="text-slate-500 dark:text-slate-400">{formatMonthLong(point.month)}</p>
@@ -33,19 +37,39 @@ const CurveTooltip: React.FC<{ point?: CurvePoint; gaps: HistoryGap[]; currency:
       </p>
       {point.reconstructed && <p className="text-xs text-slate-500 dark:text-slate-400">Rebuilt from past activity</p>}
       {missing.length > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">Without {missing.join(", ")}</p>}
+      {unexplained.length > 0 && (
+        <p className="text-xs text-amber-600 dark:text-amber-400">Partly unexplained: {unexplained.join(", ")}</p>
+      )}
     </div>
   );
 };
 
+/** "Not counted: Neon until Apr 2026 · Wise from Dec 2025. ", each gap's reason on hover; nothing when there is none. */
+const GapList: React.FC<{ title: string; gaps: HistoryGap[] }> = ({ title, gaps }) =>
+  gaps.length === 0 ? null : (
+    <>
+      {title}:{" "}
+      {gaps.map((gap, i) => (
+        <span key={`${gap.source}-${gap.start}`} title={gap.reason}>
+          {i > 0 && " · "}
+          {formatGap(gap)}
+        </span>
+      ))}
+      .{" "}
+    </>
+  );
+
 /**
  * Net worth since the earliest month any account can be rebuilt for, on a time axis so months without data keep
- * their width. Rebuilt months are dashed; months nothing is known for leave a hole.
+ * their width. Rebuilt months are dashed; months nothing is known for leave a hole. Under it, the accounts left out
+ * of some months, and those counted in some months without being wholly explained.
  */
 const Curve: React.FC<{ history: MonthPoint[]; gaps: HistoryGap[]; currency: string }> = ({ history, gaps, currency }) => {
   const points = toCurvePoints(history);
   const axis = curveAxis(points);
   const rebuilt = points.some((p) => p.reconstructed);
   const notCounted = gapsSince(gaps, points[0].date);
+  const partlyUnexplained = gapsSince(gaps, points[0].date, "partly_unexplained");
   return (
     <div>
       <p className="mb-1 text-xs text-slate-500 dark:text-slate-400">Since {formatMonthLong(points[0].month)}</p>
@@ -81,17 +105,11 @@ const Curve: React.FC<{ history: MonthPoint[]; gaps: HistoryGap[]; currency: str
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      {(rebuilt || notCounted.length > 0) && (
+      {(rebuilt || notCounted.length > 0 || partlyUnexplained.length > 0) && (
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {rebuilt && "Dashed: rebuilt from past activity. "}
-          {notCounted.length > 0 && "Not counted: "}
-          {notCounted.map((gap, i) => (
-            <span key={`${gap.source}-${gap.start}`} title={gap.reason}>
-              {i > 0 && " · "}
-              {formatGap(gap)}
-            </span>
-          ))}
-          {notCounted.length > 0 && "."}
+          <GapList title="Not counted" gaps={notCounted} />
+          <GapList title="Partly unexplained" gaps={partlyUnexplained} />
         </p>
       )}
     </div>

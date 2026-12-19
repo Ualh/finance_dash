@@ -35,17 +35,23 @@ export interface MonthPoint {
   reconstructed: boolean;
   /** Sources whose value that day is unknown (in a gap), so not counted. */
   missing: string[];
+  /** Sources counted that day whose value the stored activity does not wholly explain. */
+  partly_unexplained: string[];
 }
 
-/** A stretch of days a source's value could not be rebuilt for. */
+/** What a gap says about the days it covers: the value is unknown (not counted), or counted but partly unexplained. */
+export type GapKind = "unknown" | "partly_unexplained";
+
+/** A stretch of days a source's value could not be rebuilt for, or not wholly. */
 export interface HistoryGap {
   source: string;
   label: string;
-  /** First unknown day; null: since the beginning. */
+  /** First day it covers; null: since the beginning. */
   start: string | null;
-  /** Last unknown day; null: still unknown. */
+  /** Last day it covers; null: still on. */
   end: string | null;
   reason: string;
+  kind: GapKind;
 }
 
 export interface MonthSpending {

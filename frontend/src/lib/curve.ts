@@ -1,4 +1,4 @@
-import type { HistoryGap, MonthPoint } from "./types";
+import type { GapKind, HistoryGap, MonthPoint } from "./types";
 
 /** A month-end net-worth value placed at its real moment on a time axis. */
 export interface CurvePoint extends MonthPoint {
@@ -33,15 +33,24 @@ export function toCurvePoints(history: MonthPoint[]): CurvePoint[] {
   }));
 }
 
-/** The gaps that reach the curve's first day or later: the ones worth naming under it. */
-export function gapsSince(gaps: HistoryGap[], since: string): HistoryGap[] {
-  return gaps.filter((gap) => gap.end === null || gap.end >= since);
+/** The gaps of a kind that reach the curve's first day or later: the ones worth naming under it. */
+export function gapsSince(gaps: HistoryGap[], since: string, kind: GapKind = "unknown"): HistoryGap[] {
+  return gaps.filter((gap) => gap.kind === kind && (gap.end === null || gap.end >= since));
 }
 
-/** The labels of the sources a point leaves out, in the order the gaps list them. */
-export function missingLabels(point: MonthPoint, gaps: HistoryGap[]): string[] {
+function labelled(sources: string[], gaps: HistoryGap[]): string[] {
   const labels = new Map(gaps.map((gap) => [gap.source, gap.label]));
-  return point.missing.map((source) => labels.get(source) ?? source);
+  return sources.map((source) => labels.get(source) ?? source);
+}
+
+/** The labels of the sources a point leaves out, in the order the point lists them. */
+export function missingLabels(point: MonthPoint, gaps: HistoryGap[]): string[] {
+  return labelled(point.missing, gaps);
+}
+
+/** The labels of the sources a point counts but cannot wholly explain. */
+export function partlyUnexplainedLabels(point: MonthPoint, gaps: HistoryGap[]): string[] {
+  return labelled(point.partly_unexplained, gaps);
 }
 
 /** The first day of every `stepMonths`-month period after `from`, up to `end`, aligned to month or year starts. */

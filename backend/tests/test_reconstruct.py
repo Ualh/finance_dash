@@ -388,9 +388,9 @@ class TestCurve:
         ], [])
         history = monthly_history(repo, 3_000.0, date(2026, 11, 20))
         assert history["months"] == [
-            {"month": "2026-09", "date": "2026-09-30", "total_chf": 2_100.0, "reconstructed": True, "missing": []},
-            {"month": "2026-10", "date": "2026-10-31", "total_chf": 2_350.0, "reconstructed": True, "missing": []},
-            {"month": "2026-11", "date": "2026-11-20", "total_chf": 3_000.0, "reconstructed": False, "missing": []},
+            {"month": "2026-09", "date": "2026-09-30", "total_chf": 2_100.0, "reconstructed": True, "missing": [], "partly_unexplained": []},
+            {"month": "2026-10", "date": "2026-10-31", "total_chf": 2_350.0, "reconstructed": True, "missing": [], "partly_unexplained": []},
+            {"month": "2026-11", "date": "2026-11-20", "total_chf": 3_000.0, "reconstructed": False, "missing": [], "partly_unexplained": []},
         ]
         assert history["change_since_last_month"] == {"amount_chf": 650.0, "since": "2026-10-31", "pct": 27.66}
 
@@ -400,7 +400,7 @@ class TestCurve:
         repo.replace_reconstruction([point("2026-06-30", "wise", 1_700.0)], [])
         first = monthly_history(repo, 3_000.0, date(2026, 11, 20))["months"][0]
         assert first == {"month": "2026-06", "date": "2026-06-30", "total_chf": 1_700.0,
-                         "reconstructed": True, "missing": []}
+                         "reconstructed": True, "missing": [], "partly_unexplained": []}
 
     def test_a_month_no_source_can_tell_is_a_hole_and_partial_months_name_what_is_missing(self, repo):
         repo.replace_reconstruction(
@@ -409,13 +409,13 @@ class TestCurve:
         )
         history = monthly_history(repo, 3_000.0, date(2022, 5, 20))
         assert history["months"] == [
-            {"month": "2022-01", "date": "2022-01-31", "total_chf": 400.0, "reconstructed": True, "missing": ["wise"]},
+            {"month": "2022-01", "date": "2022-01-31", "total_chf": 400.0, "reconstructed": True, "missing": ["wise"], "partly_unexplained": []},
             {"month": "2022-02", "date": "2022-02-28", "total_chf": None, "reconstructed": False,
-             "missing": ["binance", "wise"]},
+             "missing": ["binance", "wise"], "partly_unexplained": []},
             {"month": "2022-03", "date": "2022-03-31", "total_chf": None, "reconstructed": False,
-             "missing": ["binance", "wise"]},
-            {"month": "2022-04", "date": "2022-04-30", "total_chf": 300.0, "reconstructed": True, "missing": ["wise"]},
-            {"month": "2022-05", "date": "2022-05-20", "total_chf": 3_000.0, "reconstructed": False, "missing": []},
+             "missing": ["binance", "wise"], "partly_unexplained": []},
+            {"month": "2022-04", "date": "2022-04-30", "total_chf": 300.0, "reconstructed": True, "missing": ["wise"], "partly_unexplained": []},
+            {"month": "2022-05", "date": "2022-05-20", "total_chf": 3_000.0, "reconstructed": False, "missing": [], "partly_unexplained": []},
         ]
         assert history["change_since_last_month"]["since"] == "2022-04-30"
 
@@ -486,8 +486,8 @@ def point(day: str, source: str, value: float) -> dict:
             "invested_chf": 0.0, "locked_chf": 0.0}
 
 
-def gap(source: str, start, end) -> dict:
-    return {"source": source, "start": start, "end": end, "reason": f"{source} unknown"}
+def gap(source: str, start, end, kind: str = "unknown") -> dict:
+    return {"source": source, "start": start, "end": end, "reason": f"{source} unknown", "kind": kind}
 
 
 class TestDashboard:
@@ -512,7 +512,7 @@ class TestDashboard:
             ("2022-01", 500.0), ("2022-02", None), ("2022-03", 0.0)]
         assert d["history"][0]["reconstructed"] is True
         assert d["history_gaps"] == [{"source": "wise", "label": "Wise", "start": None, "end": "2026-04-30",
-                                      "reason": "wise unknown"}]
+                                      "reason": "wise unknown", "kind": "unknown"}]
 
 
 class TestMarketPrices:

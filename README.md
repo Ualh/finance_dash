@@ -176,7 +176,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | Account | How it is rebuilt | Where it cannot be |
 |---------|-------------------|--------------------|
 | Neon (hidden: rebuilt, not drawn) | Anchor + transactions up to each month-end, the live balance's rule; before the anchor, the anchor less the stored transactions in between | Before the first stored statement |
-| Binance | Walked backward from the earliest stored daily balance snapshot, undoing every stored flow; before that, replayed forward from the empty account at its first activity. Valued at each asset's monthly close on Binance (USDT pair), fiat at the ECB rate, and USD at the ECB USD/CHF rate (Frankfurter), cached in `fx_rates` | Where neither walk holds up: an asset would be short by more than a dollar, so some activity is missing (the oldest rewards, trades on delisted pairs) |
+| Binance | Walked backward from the earliest stored daily balance snapshot, undoing every stored flow; before that, replayed forward from the empty account at its first activity. With an imported Transaction History export, every row of it up to its last day, then the API's records, replayed forward from the empty account wherever that holds up, before the earliest snapshot. Valued at each asset's monthly close on Binance (USDT pair), fiat at the ECB rate, and USD at the ECB USD/CHF rate (Frankfurter), cached in `fx_rates` | Where neither walk holds up: an asset would be short by more than a dollar, so some activity is missing (the oldest rewards, trades on delisted pairs, without the export) |
 | Wise | Activity feed replayed forward from zero, per currency, a day at a time, valued at the ECB rate | From the first day a balance would go below zero, or a payment the feed does not split by balance, until the first sync: the feed does not say which transfers were paid from the balance |
 | IBKR | The account's value as IBKR reported it on the last business day of each month, in CHF. Every IBKR sync rebuilds it | Never: IBKR reports every day since the account opened |
 | Bitget | Not rebuilt: Bitget keeps 90 days of activity | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
@@ -189,9 +189,12 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | Bitcoin wallets | The coins the chain confirmed in each open wallet up to each month-end, from the month the first ones arrived, valued at Binance's monthly BTCUSDT close and the ECB USD/CHF rate like the Binance coins. Every wallet sync rebuilds it | Never: the explorer lists every confirmed transaction |
 | Capital.com | The balance its ledger (the statement's funds history) gives after the last movement by each month-end, from the month of the first, at the ECB rate of the account's currency; a deal still open at a month-end is not in it. Loading a statement rebuilds it | Never: the ledger starts from the empty account |
 
-A stretch that cannot be rebuilt is stored in `history_gaps`, listed under the curve
+A stretch that cannot be rebuilt is stored in `history_gaps` (`kind` `unknown`), listed under the curve
 ("Not counted: …") and left out of the months it covers; a month no account is known for is a
-hole in the curve; hovering a gap's name under the curve says why. Coins and currencies no
+hole in the curve; hovering a gap's name under the curve says why. A stretch that is rebuilt but
+not wholly explained (`kind` `partly_unexplained`: Earn rewards the Binance export shows but does not
+date, worth more than a dollar that month) is counted, listed under the curve ("Partly unexplained: …")
+and named in the tooltip of each month it covers. Coins and currencies no
 market quotes are left out of the value and named in the output.
 Rewards Binance no longer serves are not in the activity, so the backward walk counts them a
 little early.
@@ -241,6 +244,31 @@ and loss, trading fees, funding fees and what none of them explains (coins still
 rates). They are already inside the profit and never added to it.
 BloFin's history is read at every sync; to read it alone: `.venv/bin/python -m backend.history --source blofin`
 (the first run walks its funding fees a week at a time, so it takes a minute or two).
+
+### Binance Transaction History export
+
+Binance's API does not serve all of its past: no rewards before April 2023, no trades on delisted pairs, no
+recurring card buys, P2P, Binance Pay or futures. The Transaction History export lists them all. On binance.com:
+Orders, Transaction History, Export, all accounts and types, from the day the account opened (Binance splits a
+long export into parts; give every part at once). The file holds what a person owns, so keep it outside the
+repository and import it on the machine that holds the database:
+
+```bash
+.venv/bin/python -m backend.binance_export "Binance-Transaction-History-<date>(UTC+1)-part1-of1.csv"
+```
+
+The times inside are in the offset the file name gives; for a renamed file add `--utc-offset +01:00`. Nothing is
+stored when a file is not such an export, mixes Binance accounts, or starts after the first movement the API
+recorded. Otherwise the export replaces the one imported before, whole, in `history_records` (source `binance`,
+dataset `transaction_history`: time, wallet, operation, coin and change; not the account id nor the remarks), and
+Binance's past is rebuilt from it: every row up to its last day, the API's records after it. Moves between the
+account's own wallets, and into and out of Simple Earn and staking, change where a coin is, not what is held.
+Simple Earn credits some rewards inside the position with no row: a redemption that takes out more than went in
+counts the rest from that day, and the months before it, back to when the position was opened, are marked partly
+unexplained while those rewards may be worth more than a dollar. The command prints how many rows it stored, which
+coins Earn overpaid, and the rebuild's line; it exits 1 when nothing was stored or the past could not be rebuilt
+(prices unreachable: `.venv/bin/python -m backend.history --reconstruct-only` rebuilds it later). See
+`docs/adr/0015-binance-history-from-its-transaction-export.md`.
 
 ### Capital.com statements
 
@@ -610,6 +638,7 @@ finance_dash/
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
 │   ├── capital_com.py   # Load a Capital.com statement (python -m backend.capital_com)
+│   ├── binance_export.py # Import Binance's Transaction History export (python -m backend.binance_export)
 │   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
 │   ├── income.py        # Passive income per source: Binance rewards, Wise interest, IBKR dividends
 │   ├── overview.py      # Overview page: income statement and balance sheet, passive income against costs
