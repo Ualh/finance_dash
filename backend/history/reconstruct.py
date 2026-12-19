@@ -70,7 +70,7 @@ from typing import Callable, Iterable, Optional, Protocol
 import requests
 
 from backend.assets import RENAMED, USD_STABLECOINS, binance_asset
-from backend.database import LIQUIDITY_BUCKET, SQLiteRepository
+from backend.database import LIQUIDITY_BUCKET, PARTLY_UNEXPLAINED, UNKNOWN, SQLiteRepository
 from backend.fx.service import FrankfurterClient
 from backend.history import binance_export
 from backend.history import bitcoin as bitcoin_history
@@ -131,10 +131,6 @@ BINANCE_UNDATED = ("Binance's export shows up to CHF {amount:,.0f} of Simple Ear
                    "row of their own. They count from the day they were taken out, so these months may be worth up to "
                    "that much more.")
 
-# What a stored gap says about the months it covers.
-UNKNOWN = "unknown"  # the account's value is not known: left out of those months
-PARTLY_UNEXPLAINED = "partly_unexplained"  # counted, but part of it the stored activity does not explain
-
 
 class PriceBook(Protocol):
     def usd_price(self, asset: str, day: date) -> Optional[float]:
@@ -151,10 +147,10 @@ class PriceUnavailable(Exception):
 @dataclass(frozen=True)
 class Gap:
     source: str
-    start: Optional[str]  # first unknown day; None: since the beginning
-    end: Optional[str]    # last unknown day; None: still unknown
+    start: Optional[str]  # first day it covers; None: since the beginning
+    end: Optional[str]    # last day it covers; None: still on
     reason: str
-    kind: str = UNKNOWN
+    kind: str = UNKNOWN  # UNKNOWN: left out of those days; PARTLY_UNEXPLAINED: counted, not wholly explained
 
 
 @dataclass

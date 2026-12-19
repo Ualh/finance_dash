@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
-from backend.database import HIDDEN_SOURCES, SOURCE_CLASS, SQLiteRepository
+from backend.database import HIDDEN_SOURCES, PARTLY_UNEXPLAINED, SOURCE_CLASS, UNKNOWN, SQLiteRepository
 from backend.months import month_end, next_month
 
 
@@ -48,12 +48,12 @@ def _in_gap_on(day: str, gaps: list[dict], kind: str) -> list[str]:
 
 def _unknown_on(day: str, gaps: list[dict]) -> list[str]:
     """The sources whose value on `day` is unknown: not counted in that day's net worth."""
-    return _in_gap_on(day, gaps, "unknown")
+    return _in_gap_on(day, gaps, UNKNOWN)
 
 
 def _point(month: str, day: str, total: Optional[float], reconstructed: bool, gaps: list[dict]) -> dict:
     return {"month": month, "date": day, "total_chf": total, "reconstructed": reconstructed,
-            "missing": _unknown_on(day, gaps), "partly_unexplained": _in_gap_on(day, gaps, "partly_unexplained")}
+            "missing": _unknown_on(day, gaps), "partly_unexplained": _in_gap_on(day, gaps, PARTLY_UNEXPLAINED)}
 
 
 def monthly_history(repo: SQLiteRepository, current_total: float, today: Optional[date] = None,

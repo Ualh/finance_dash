@@ -24,6 +24,10 @@ LIQUIDITY_BUCKET: dict[str, str] = {
 # counted nor shown. A source leaves this set once it syncs on its own.
 HIDDEN_SOURCES = frozenset({"neon", "finpension"})
 
+# What a stored gap (`history_gaps.kind`) says about the months it covers.
+UNKNOWN = "unknown"  # the account's value is not known: left out of those months
+PARTLY_UNEXPLAINED = "partly_unexplained"  # counted, but part of it the stored activity does not explain
+
 # The asset class of a source that holds nothing yet, or no longer: what its holdings always are.
 SOURCE_CLASS: dict[str, str] = {
     "binance": "crypto",
@@ -607,7 +611,7 @@ class SQLiteRepository:
             self._connection.execute("DELETE FROM history_gaps WHERE 1 = 1" + where, params)
             self._connection.executemany(
                 "INSERT INTO history_gaps (source, start_date, end_date, reason, kind) VALUES (?, ?, ?, ?, ?)",
-                [(g["source"], g["start"], g["end"], g["reason"], g.get("kind", "unknown")) for g in gaps],
+                [(g["source"], g["start"], g["end"], g["reason"], g.get("kind", UNKNOWN)) for g in gaps],
             )
         return stored
 
