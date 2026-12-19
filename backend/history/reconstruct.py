@@ -753,7 +753,7 @@ def _value_held(result: Reconstruction, entries: list[Entry], day: date, prices:
 
 
 def _value_month_ends(result: Reconstruction, entries: list[Entry], whole_until: str, prices: PriceBook,
-                           horizon: Horizon, after_ledger: str) -> list[tuple[str, float]]:
+                      horizon: Horizon, after_ledger: str) -> list[tuple[str, float]]:
     """Value each month-end the ledger is whole for, from the month of its first row; the days after it was read until
     the first recorded snapshot are a gap. Returns each valued month-end and its USD/CHF rate."""
     stop = horizon.stop

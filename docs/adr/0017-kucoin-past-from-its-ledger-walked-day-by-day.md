@@ -42,8 +42,8 @@ KuCoin modules and fail on any other method, and fail if a whole walk sends anyt
    KuCoin held 0.00003077, and every other coin to the unit. A coin no pair prices must match to the eighth decimal.
    The replay must also never take a coin below zero: an account older than the walk can end at what KuCoin holds
    after spending what it held before the first row walked. A row missing, an account older than the walk, or an
-   account the ledger does not cover (futures,
-   the high-frequency account, whose ledger KuCoin keeps apart) all fail it. Only then is the ledger marked whole (the
+   account the ledger does not cover (futures, the high-frequency account, whose ledger KuCoin keeps apart) all fail
+   it. Only then is the ledger marked whole (the
    `kucoin.ledger` cursor, at the time it was read up to). When it fails, the run names each account and coin that
    differs and exits 1, and the past stays the gap ADR 0008 describes.
 

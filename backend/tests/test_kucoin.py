@@ -187,13 +187,16 @@ def query(request) -> dict[str, str]:
     return {name: values[0] for name, values in parse_qs(urlsplit(request.url).query).items()}
 
 
-def ledger_day(request) -> dict:
-    """The ledger's rows between startAt and endAt, newest first, at most pageSize of them, as KuCoin pages them."""
-    asked = query(request)
-    start, end, size = int(asked["startAt"]), int(asked["endAt"]), int(asked["pageSize"])
-    assert end - start < MS_PER_DAY, "KuCoin serves at most one day per request"
-    rows = sorted((row for row in LEDGER if start <= row["createdAt"] <= end), key=lambda row: -row["createdAt"])
-    return {"currentPage": 1, "pageSize": size, "totalNum": len(rows), "totalPage": 1, "items": rows[:size]}
+def ledger_of(ledger: list[dict]):
+    def ledger_day(request) -> dict:
+        """The rows between startAt and endAt, newest first, at most pageSize of them, as KuCoin pages them."""
+        asked = query(request)
+        start, end, size = int(asked["startAt"]), int(asked["endAt"]), int(asked["pageSize"])
+        assert end - start < MS_PER_DAY, "KuCoin serves at most one day per request"
+        rows = sorted((row for row in ledger if start <= row["createdAt"] <= end), key=lambda row: -row["createdAt"])
+        return {"currentPage": 1, "pageSize": size, "totalNum": len(rows), "totalPage": 1, "items": rows[:size]}
+
+    return ledger_day
 
 
 def candles(request):
@@ -207,7 +210,7 @@ def candles(request):
 
 
 def with_ledger(held: list[dict] | None = None, more: dict | None = None) -> dict:
-    return {(SPOT_HOST, kucoin_history.LEDGERS): ledger_day, (SPOT_HOST, kucoin.CANDLES): candles,
+    return {(SPOT_HOST, kucoin_history.LEDGERS): ledger_of(LEDGER), (SPOT_HOST, kucoin.CANDLES): candles,
             (SPOT_HOST, kucoin.ACCOUNTS): HELD if held is None else held, **NO_FUTURES, **(more or {})}
 
 
@@ -652,15 +655,24 @@ class TestLedger:
         with pytest.raises(kucoin_history.LedgerError, match="Trade ABC"):
             load(repo, held)
 
-    def test_an_account_older_than_the_walk_fails_even_when_it_ends_at_what_kucoin_holds(self):
+    def test_an_account_older_than_the_walk_fails_even_when_it_ends_at_what_kucoin_holds(self, repo):
         # Walked from 28 March on: the SOL sold on 10 May was bought before, and the SOL bought back in June ends at 0,
         # what KuCoin holds, as if nothing had been held before.
         bought_back = {**LEDGER[4], "id": "made-up-10", "amount": "1", "createdAt": date_to_ms("2024-06-03")}
-        entries = kucoin_history.replayed([row for row in LEDGER if row["createdAt"] > date_to_ms("2024-03-28")]
-                                          + [bought_back])
+        answers = with_ledger(held=[{**HELD[0], "balance": "70"}],
+                              more={(SPOT_HOST, kucoin_history.LEDGERS): ledger_of([*LEDGER, bought_back])})
+        with kucoin_says(answers), freeze_time(LOADED_AT), patch("time.sleep"), \
+                pytest.raises(kucoin_history.LedgerError) as refused:
+            kucoin.load_ledger(repo, since="2024-03-28")
 
-        assert kucoin_history.held_on(entries)[("Trade", "SOL")] == 0
-        assert kucoin_history.overdrawn(entries) == ["Trade SOL: the ledger takes it below zero on 2024-05-10"]
+        assert str(refused.value) == ("the ledger does not replay to what KuCoin holds: "
+                                      "Trade SOL: the ledger takes it below zero on 2024-05-10")
+        assert repo.get_history_cursor(kucoin_history.WHOLE)["status"] == "error"
+
+    def test_a_coin_leaving_before_it_arrives_within_one_moment_is_not_below_zero(self):
+        arrives, leaves = {**LEDGER[4], "id": "b"}, {**LEDGER[4], "id": "a", "direction": "out"}
+
+        assert kucoin_history.overdrawn(kucoin_history.replayed([arrives, leaves])) == []
         assert kucoin_history.overdrawn(kucoin_history.replayed(LEDGER)) == []
 
     def test_an_account_the_ledger_does_not_cover_fails_the_check(self, repo):

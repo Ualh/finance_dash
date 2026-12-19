@@ -22,6 +22,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from itertools import groupby
 from typing import Callable, Optional
 
 from backend.assets import RENAMED
@@ -112,11 +113,14 @@ def _rounding(coin: str, difference: float, usd_price: UsdPrice) -> bool:
 
 def overdrawn(entries: list[Entry]) -> list[str]:
     """Where the replay takes a coin below zero, one line per account and coin: coins were held before the first row
-    walked, or a row is missing."""
+    walked, or a row is missing. A balance counts once every row of its moment is in, since KuCoin may list the coin
+    leaving before it arrives within one moment."""
     below: dict[tuple[str, str], Entry] = {}
-    for entry in entries:
-        if entry.balance < -ROUNDING:
-            below.setdefault((entry.account, entry.coin), entry)
+    for _, moment in groupby(entries, key=lambda entry: entry.at):
+        after = {(entry.account, entry.coin): entry for entry in moment}
+        for key, entry in after.items():
+            if entry.balance < -ROUNDING:
+                below.setdefault(key, entry)
     return [f"{account} {coin}: the ledger takes it below zero on {entry.day}"
             for (account, coin), entry in sorted(below.items())]
 
@@ -148,8 +152,8 @@ def load_ledger(repo: SQLiteRepository, get: Get, holdings: Callable[[], Holding
                 since: Optional[str] = None, sleep: Optional[Callable[[float], None]] = None,
                 now_ms: Optional[int] = None) -> Loaded:
     """Walk the ledger day by day up to now and store it, then mark it whole if replaying it from the empty account
-    gives what KuCoin holds (`holdings`, read after the walk), but for differences `prices` values at less than
-    ROUNDING_USD. `since` walks again from that day. LedgerError when the replay does not give it."""
+    never takes a coin below zero and gives what KuCoin holds (`holdings`, read after the walk), but for differences
+    `prices` values at less than ROUNDING_USD. `since` walks again from that day. LedgerError when it does not."""
     read_at = now_ms if now_ms is not None else int(time.time() * 1000)
     done = Loaded()
     walked = run_dataset(repo, ledger_dataset(paced(get, MIN_INTERVAL, sleep or time.sleep), since or LEDGER_SINCE),
