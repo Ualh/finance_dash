@@ -1,0 +1,11 @@
+[
+ {"id": "6604a1000000000000000001", "currency": "USDT", "amount": "100", "fee": "0", "balance": "0", "accountType": "MAIN", "bizType": "Deposit", "direction": "in", "createdAt": 1711526400000, "context": "{\"orderId\":\"made-up-1\",\"txId\":\"0xmadeup@1\"}"},
+ {"id": "6604a1000000000000000002", "currency": "USDT", "amount": "100", "fee": "0", "balance": "0", "accountType": "MAIN", "bizType": "Transfer", "direction": "out", "createdAt": 1711526400050, "context": ""},
+ {"id": "6604a1000000000000000003", "currency": "USDT", "amount": "100", "fee": "0", "balance": "0", "accountType": "TRADE", "bizType": "Transfer", "direction": "in", "createdAt": 1711526400060, "context": ""},
+ {"id": "6604a1000000000000000004", "currency": "USDT", "amount": "60", "fee": "0.12", "balance": "0", "accountType": "TRADE", "bizType": "Spot", "direction": "out", "createdAt": 1711530000000, "context": "{\"symbol\":\"SOL-USDT\",\"orderId\":\"made-up-2\",\"tradeId\":\"1\"}"},
+ {"id": "6604a1000000000000000005", "currency": "SOL", "amount": "3", "fee": "0", "balance": "0", "accountType": "TRADE", "bizType": "Spot", "direction": "in", "createdAt": 1711530000010, "context": "{\"symbol\":\"SOL-USDT\",\"orderId\":\"made-up-2\",\"tradeId\":\"1\"}"},
+ {"id": "6604a1000000000000000006", "currency": "USDT", "amount": "39.99", "fee": "0.08", "balance": "0", "accountType": "TRADE", "bizType": "Spot", "direction": "out", "createdAt": 1711530300000, "context": "{\"symbol\":\"ABC-USDT\",\"orderId\":\"made-up-3\",\"tradeId\":\"2\"}"},
+ {"id": "6604a1000000000000000007", "currency": "ABC", "amount": "2", "fee": "0", "balance": "0", "accountType": "TRADE", "bizType": "Spot", "direction": "in", "createdAt": 1711530300010, "context": "{\"symbol\":\"ABC-USDT\",\"orderId\":\"made-up-3\",\"tradeId\":\"2\"}"},
+ {"id": "663df2000000000000000008", "currency": "SOL", "amount": "1", "fee": "0", "balance": "0", "accountType": "TRADE", "bizType": "Spot", "direction": "out", "createdAt": 1715335200000, "context": "{\"symbol\":\"SOL-USDT\",\"orderId\":\"made-up-4\",\"tradeId\":\"3\"}"},
+ {"id": "663df2000000000000000009", "currency": "USDT", "amount": "70", "fee": "0.14", "balance": "0", "accountType": "TRADE", "bizType": "Spot", "direction": "in", "createdAt": 1715335200010, "context": "{\"symbol\":\"SOL-USDT\",\"orderId\":\"made-up-4\",\"tradeId\":\"3\"}"}
+]

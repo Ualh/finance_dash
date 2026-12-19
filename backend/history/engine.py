@@ -84,6 +84,18 @@ def with_rate_limit_retry(call: Callable[[], object], sleep: Callable[[float], N
     raise AssertionError("unreachable")
 
 
+def paced(call: Callable[[str, str], object], interval: float,
+          sleep: Callable[[float], None] = time.sleep) -> Callable[[str, str], object]:
+    """`call(path, query)` at least `interval` seconds apart, waiting out a rate limit as the provider asks."""
+    pacer = Pacer(interval, sleep=sleep)
+
+    def paced_call(path: str, query: str):
+        pacer.wait()
+        return with_rate_limit_retry(lambda: call(path, query), sleep=sleep)
+
+    return paced_call
+
+
 def ms_to_iso(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).isoformat(timespec="seconds")
 

@@ -43,7 +43,7 @@ from backend.history import okx as history
 from backend.history.engine import ms_to_iso
 from backend.history.reconstruct import rebuild_okx
 from backend.sources.binance import usd_price
-from backend.sources.ipv4 import ipv4_session
+from backend.sources.ipv4 import ipv4_session, responses_reported
 
 logger = logging.getLogger(__name__)
 
@@ -277,14 +277,8 @@ def refresh_history(repo: SQLiteRepository) -> None:
 @contextmanager
 def answers_reported(report: Callable[[requests.Response], None]) -> Iterator[None]:
     """Call `report` with every answer to a request this module sends while inside."""
-    def hook(response: requests.Response, *args, **kwargs) -> None:
-        report(response)
-
-    _SESSION.hooks["response"].append(hook)
-    try:
+    with responses_reported(_SESSION, report):
         yield
-    finally:
-        _SESSION.hooks["response"].remove(hook)
 
 
 def load_bills(repo: SQLiteRepository, wait_s: float = 0.0) -> history.Loaded:

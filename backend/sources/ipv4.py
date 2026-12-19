@@ -1,6 +1,9 @@
 """A requests session that connects over IPv4 only, for the exchange keys bound to this machine's IPv4 address."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from typing import Callable, Iterator
+
 import requests
 from requests.adapters import HTTPAdapter
 
@@ -21,3 +24,16 @@ def ipv4_session() -> requests.Session:
     session = requests.Session()
     session.mount("https://", IPv4Adapter())
     return session
+
+
+@contextmanager
+def responses_reported(session: requests.Session, report: Callable[[requests.Response], None]) -> Iterator[None]:
+    """Call `report` with every answer to a request `session` sends while inside."""
+    def hook(response: requests.Response, *args, **kwargs) -> None:
+        report(response)
+
+    session.hooks["response"].append(hook)
+    try:
+        yield
+    finally:
+        session.hooks["response"].remove(hook)
