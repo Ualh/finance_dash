@@ -76,7 +76,7 @@ months from the day after the bills were read until the first recorded snapshot 
 loaded, the past stays the gap ADR 0009 describes.
 
 **A renamed coin keeps its balance.** A coin renamed 1:1 gets no bill for the rename: TON became GRAM on 15 June
-2026, and the bills end with TON while OKX holds the same amount of GRAM. Bills are read under the coin's current
+2026, so bills from before then name TON while OKX's balance names GRAM. Bills are read under the coin's current
 name (`backend.assets.RENAMED`, which the Binance records already use), so the balance carries on.
 
 **Valued at OKX's own index.** Each coin is valued at OKX's index of it in USD at each month's close
@@ -89,7 +89,7 @@ month OKX keeps no index of a coin, it is valued at Binance's close, like the ot
 ## Considered options
 
 - **Keep GET only and leave OKX's past unknown**: rejected by the owner on 19 December 2026. The GET routes reach
-  three months of trading bills; OKX's account dates back to February 2024.
+  three months of trading bills, and the account is older than that.
 - **Download the files from OKX's website by hand**: possible, but the owner chose the API. The POST is narrow, and
   tests hold it to that.
 - **Replay trades forward from the empty account**, as Binance's export is: not needed. Every bill carries the
