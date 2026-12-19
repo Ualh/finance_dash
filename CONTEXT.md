@@ -73,8 +73,8 @@ _Avoid_: missing data, hole (for the stretch itself).
 
 **Partly unexplained**:
 A stretch of months an account's value is rebuilt and counted for, but not wholly explained: part of
-it may be missing, worth more than a dollar. Binance's: Simple Earn rewards its export shows (a
-redemption took out more than went in) but does not date, counted from the redemption. Listed under
+it may be missing, worth more than a dollar. Binance's and OKX's: Simple Earn rewards the Binance export or
+OKX's bills show (a redemption took out more than went in) but do not date, counted from the redemption. Listed under
 the curve and named on each month it covers, so the counted amount does not read as all of it.
 _Avoid_: estimate, approximate.
 

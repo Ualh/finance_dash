@@ -3,7 +3,7 @@ from __future__ import annotations
 
 USD_STABLECOINS = frozenset({"USD", "USDT", "BUSD", "USDC", "FDUSD", "TUSD", "USDP", "DAI"})
 # The same coin under a new ticker, swapped 1:1.
-RENAMED = {"RNDR": "RENDER", "FTM": "S"}
+RENAMED = {"RNDR": "RENDER", "FTM": "S", "TON": "GRAM"}
 # Simple Earn flexible positions show up as "LD" + asset (LDBTC is BTC lent out); LDO is a coin.
 EARN_PREFIX = "LD"
 NOT_EARN = frozenset({"LDO"})

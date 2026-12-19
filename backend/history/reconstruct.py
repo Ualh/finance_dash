@@ -38,8 +38,12 @@ How each account is rebuilt:
   balances to rebuild one from.
 - KuCoin: not rebuilt. KuCoin serves its ledger one day per request and gives no balance history, so before
   the app first recorded it the balance is a gap, said as such.
-- OKX: not rebuilt. OKX's ledger lists movements, not balances, and only for a limited time, so before the app
-  first recorded it the balance is a gap, said as such.
+- OKX: each coin's balance in its funding and trading accounts and in its isolated margin positions at each
+  month-end, as its bills give it (`backend.history.okx`), plus what is in Simple Earn and staking, from the month of
+  its first bill, valued at OKX's own month-end index of each coin in USD (`OkxPrices`; in a month OKX has none, like
+  the Binance coins). Months in which Earn rewards the bills show but do not date may be worth more than a dollar are
+  marked partly unexplained. Until every bill is stored (`python -m backend.okx_history`), its balance before the app
+  first recorded it is a gap, said as such.
 - MEXC: not rebuilt. MEXC gives no balance history, so before the app first recorded it the balance is a
   gap, said as such.
 - BloFin: not rebuilt. BloFin gives no balance history, so before the app first recorded it the balance is a
@@ -77,6 +81,9 @@ from backend.history import bitcoin as bitcoin_history
 from backend.history import capital_com as capital_com_history
 from backend.history import coinex as coinex_history
 from backend.history import ibkr as ibkr_history
+from backend.history import okx as okx_history
+from backend.history.balances import Entry, held_before_export, held_on
+from backend.history.earn import STABLECOINS, UndatedReward
 from backend.history.engine import date_to_ms, ms_to_iso
 from backend.months import last_day_of_month, month_end, month_ends
 from backend.sources import binance as binance_api
@@ -117,8 +124,13 @@ BYBIT_GAP = ("Bybit offers no past balances, so its balance before the app first
              "it is unknown.")
 KUCOIN_GAP = ("KuCoin's API gives no balance history, only a ledger served one day per request, so its balance "
               "before the app first read it is unknown.")
-OKX_GAP = ("OKX's API gives no past balances, only a ledger of movements kept for a limited time, so its balance "
-           "before the app first read it is unknown.")
+OKX_GAP = ("OKX's bills are not loaded (python -m backend.okx_history), so its balance before the app first read it "
+           "is unknown.")
+OKX_HELD_BEFORE = ("OKX's bills start with coins already held, so its balance before its first bill is unknown.")
+OKX_AFTER_BILLS = ("OKX's bills were loaded up to the day before this, so its balance from here until the app first "
+                   "read it is unknown.")
+OKX_UNDATED = ("OKX's bills show up to CHF {amount:,.0f} of Earn rewards paid inside Earn, with no bill of their own. "
+               "They count from the day they were taken out, so these months may be worth up to that much more.")
 MEXC_GAP = ("MEXC's API gives no balance history, so its balance before the app first read "
             "it is unknown.")
 BLOFIN_GAP = ("BloFin's API gives no balance history, so its balance before the app first read "
@@ -531,12 +543,12 @@ def backward_limit(snapshot: OnDay, events: list[OnDay], prices: PriceBook) -> O
     return None
 
 
-def undated_usd(undated: list[binance_export.UndatedReward], day: date, prices: PriceBook) -> float:
+def undated_usd(undated: list[UndatedReward], day: date, prices: PriceBook) -> float:
     """What the Earn rewards that may have been earned by `day` but count only later are worth then, in USD."""
     key, total = day.isoformat(), 0.0
     for reward in undated:
         if reward.opened[:10] <= key < reward.redeemed[:10]:
-            price = 1.0 if reward.coin == binance_export.STABLECOINS else prices.usd_price(reward.coin, day)
+            price = 1.0 if reward.coin == STABLECOINS else prices.usd_price(reward.coin, day)
             total += reward.amount * (price or 0.0)
     return total
 
@@ -703,8 +715,6 @@ def kucoin_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
     return unrebuildable_reconstruction("kucoin", KUCOIN_GAP, read, horizon)
 
 
-def okx_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
-    return unrebuildable_reconstruction("okx", OKX_GAP, read, horizon)
 def mexc_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
     return unrebuildable_reconstruction("mexc", MEXC_GAP, read, horizon)
 
@@ -721,16 +731,50 @@ def coinex_reconstruction(entries: list[coinex_history.Entry], prices: PriceBook
     if not entries:
         return result
     first_day = _day(entries[0].day)
-    if coinex_history.held_before_export(entries):
+    if held_before_export(entries):
         result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()), COINEX_GAP)
     for day in month_ends(first_day, horizon.stop):
-        usd_chf = prices.chf_rate("USD", day)
-        if usd_chf is None:
-            raise PriceUnavailable(f"no USD/CHF rate for {day}")
-        coins: dict[str, float] = defaultdict(float)
-        for (_, coin), quantity in coinex_history.held_on(entries, day.isoformat()).items():
-            coins[coin] += float(quantity)
-        result.value(day, coins, lambda asset: _in_chf(prices.usd_price(asset, day), usd_chf))
+        _value_held(result, entries, day, prices)
+    return result
+
+
+def _value_held(result: Reconstruction, entries: list[Entry], day: date, prices: PriceBook) -> float:
+    """Store `day`'s value of every coin the ledger held then, across its accounts; returns the day's USD/CHF rate."""
+    usd_chf = prices.chf_rate("USD", day)
+    if usd_chf is None:
+        raise PriceUnavailable(f"no USD/CHF rate for {day}")
+    coins: dict[str, float] = defaultdict(float)
+    for (_, coin), quantity in held_on(entries, day.isoformat()).items():
+        coins[coin] += float(quantity)
+    result.value(day, coins, lambda asset: _in_chf(prices.usd_price(asset, day), usd_chf))
+    return usd_chf
+
+
+# --- OKX ------------------------------------------------------------------------------------
+
+def okx_reconstruction(bills: Optional[okx_history.Ledger], read: bool, prices: PriceBook,
+                       horizon: Horizon) -> Reconstruction:
+    """Each month-end's coins as the bills give them, from the month of the first; a gap when they are not loaded."""
+    if bills is None:
+        return unrebuildable_reconstruction(okx_history.SOURCE, OKX_GAP, read, horizon)
+    result = Reconstruction(okx_history.SOURCE)
+    first_day = _day(bills.entries[0].day)
+    if held_before_export(bills.entries):
+        result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()), OKX_HELD_BEFORE)
+    stop = horizon.stop
+    if _day(bills.whole_until) < stop:
+        stop = _day(bills.whole_until)
+        result.add_gap((stop + timedelta(days=1)).isoformat(), horizon.last_unknown_day, OKX_AFTER_BILLS)
+    days: list[str] = []
+    undated: dict[str, float] = {}
+    for day in month_ends(first_day, stop):
+        usd_chf = _value_held(result, bills.entries, day, prices)
+        days.append(day.isoformat())
+        unexplained = undated_usd(bills.undated, day, prices)
+        if unexplained > UNEXPLAINED_USD:
+            undated[day.isoformat()] = unexplained * usd_chf
+    for start, end, amount in _stretches(days, undated):
+        result.add_gap(start, end, OKX_UNDATED.format(amount=amount), PARTLY_UNEXPLAINED)
     return result
 
 
@@ -846,6 +890,35 @@ class MarketPrices:
         return rate
 
 
+def _okx_month_closes(coin: str) -> dict[str, float]:
+    from backend.sources import okx as okx_api  # it rebuilds OKX's past with this module, so it is imported late
+
+    return okx_api.get_month_closes(coin)
+
+
+class OkxPrices:
+    """OKX's own month-end index of each coin, under its ticker and the ones it had before a rename; the market's
+    (`MarketPrices`) for a month OKX keeps no index of it, and for currencies."""
+
+    def __init__(self, market: PriceBook, closes: Callable[[str], dict[str, float]] = _okx_month_closes) -> None:
+        self._market, self._closes_of = market, closes
+        self._closes: dict[str, dict[str, float]] = {}
+
+    def usd_price(self, asset: str, day: date) -> Optional[float]:
+        if asset in USD_STABLECOINS:
+            return 1.0
+        if asset not in self._closes:
+            self._closes[asset] = {}
+            for ticker in [asset, *(old for old, new in RENAMED.items() if new == asset)]:
+                for month, close in self._closes_of(ticker).items():
+                    self._closes[asset].setdefault(month, close)
+        close = self._closes[asset].get(day.strftime("%Y-%m"))
+        return close if close is not None else self._market.usd_price(asset, day)
+
+    def chf_rate(self, currency: str, day: date) -> Optional[float]:
+        return self._market.chf_rate(currency, day)
+
+
 # --- Rebuild --------------------------------------------------------------------------------
 
 def _points(rebuilt: Reconstruction) -> Iterable[dict]:
@@ -881,7 +954,7 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
         bitget_reconstruction("bitget" in repo.list_sources(), horizons["bitget"]),
         bybit_reconstruction("bybit" in repo.list_sources(), horizons["bybit"]),
         kucoin_reconstruction("kucoin" in repo.list_sources(), horizons["kucoin"]),
-        okx_reconstruction("okx" in repo.list_sources(), horizons["okx"]),
+        okx_reconstruction(okx_history.stored_ledger(repo), "okx" in repo.list_sources(), OkxPrices(prices), horizons["okx"]),
         mexc_reconstruction("mexc" in repo.list_sources(), horizons["mexc"]),
         blofin_reconstruction("blofin" in repo.list_sources(), horizons["blofin"]),
         coinex_reconstruction(coinex_history.stored_entries(repo), prices, horizons[coinex_history.SOURCE]),
@@ -938,9 +1011,6 @@ def rebuild_kucoin(repo: SQLiteRepository, today: Optional[date] = None) -> str:
     return _rebuild_unrebuildable(repo, "kucoin", KUCOIN_GAP, today)
 
 
-def rebuild_okx(repo: SQLiteRepository, today: Optional[date] = None) -> str:
-    """Replace only OKX's note that its past is unknown. The sync runs it."""
-    return _rebuild_unrebuildable(repo, "okx", OKX_GAP, today)
 def rebuild_mexc(repo: SQLiteRepository, today: Optional[date] = None) -> str:
     """Replace only MEXC's note that its past is unknown. The sync runs it."""
     return _rebuild_unrebuildable(repo, "mexc", MEXC_GAP, today)
@@ -949,6 +1019,17 @@ def rebuild_mexc(repo: SQLiteRepository, today: Optional[date] = None) -> str:
 def rebuild_blofin(repo: SQLiteRepository, today: Optional[date] = None) -> str:
     """Replace only BloFin's note that its past is unknown. The sync runs it."""
     return _rebuild_unrebuildable(repo, "blofin", BLOFIN_GAP, today)
+
+
+def rebuild_okx(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
+    """Replace only OKX's reconstructed past, from its stored bills, or its note that the past is unknown when they
+    are not loaded. Loading the bills and the sync run it."""
+    today = today or datetime.now(timezone.utc).date()
+    horizon = Horizon(repo.first_recorded_snapshot_dates().get(okx_history.SOURCE), today)
+    rebuilt = okx_reconstruction(okx_history.stored_ledger(repo), okx_history.SOURCE in repo.list_sources(),
+                                 prices or OkxPrices(MarketPrices(repo)), horizon)
+    repo.replace_reconstruction(list(_points(rebuilt)), [asdict(g) for g in rebuilt.gaps], source=rebuilt.source)
+    return rebuilt.line()
 
 
 def rebuild_coinex(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:

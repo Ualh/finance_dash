@@ -1,4 +1,4 @@
-"""OKX: every account a read-only API key can see, valued in CHF.
+"""OKX: every account its API key can see, valued in CHF, and the bills OKX's past is rebuilt from.
 
 Four parts of the account are read, one line per coin in each:
 - Trading (`GET /api/v5/account/balance`): the equity of each coin, valued by OKX in USD.
@@ -9,32 +9,38 @@ Funding, Earn and Staking are valued at OKX's public spot prices. A coin no OKX 
 account and named in the app log (its ticker only). So is any part of the account that OKX's own valuation
 (`GET /api/v5/asset/asset-valuation`) puts above zero while nothing was read there: nothing is dropped unsaid.
 
-OKX's API gives no past balances (its ledger lists movements, not balances, and only for a limited time), so no
-past can be rebuilt: the app's record of OKX starts the day it is first read (`history.reconstruct.okx_reconstruction`
-says so as a gap).
+OKX's past is rebuilt from its bills (`backend.history.okx`, loaded once by `python -m backend.okx_history`), valued
+at OKX's own month-end index (`get_month_closes`); until they are loaded it is a gap
+(`history.reconstruct.okx_reconstruction`). Every sync rebuilds it.
 
 The deposits and withdrawals OKX serves (`backend.history.okx`) are the money put into the account: its profit is
 what it is worth less that (`backend.flows`). Reading them never fails the balances.
 
-Only GET requests to the paths in `READ_ONLY_PATHS` are ever sent: a key with trade or withdraw permission still
-cannot be used to trade, transfer or withdraw through this module.
+Only GET requests to the paths in `READ_ONLY_PATHS` are sent, but for one: `apply_for_bills_archive`, which asks OKX
+to prepare a quarter's file of bills and sends nothing but that year and quarter (ADR 0016). A file's link is
+downloaded without the key. A key with trade or withdraw permission still cannot be used to trade, transfer or
+withdraw through this module.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
+import json
 import logging
 import os
 from collections import defaultdict
 from datetime import datetime, timezone
-from typing import NamedTuple, Optional
+from contextlib import contextmanager
+from typing import Callable, Iterator, NamedTuple, Optional
+from urllib.parse import urlsplit
 
 import requests
 
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
 from backend.history import okx as history
+from backend.history.engine import ms_to_iso
 from backend.history.reconstruct import rebuild_okx
 from backend.sources.binance import usd_price
 from backend.sources.ipv4 import ipv4_session
@@ -56,13 +62,25 @@ SAVINGS_BALANCE = "/api/v5/finance/savings/balance"
 STAKING_ORDERS = "/api/v5/finance/staking-defi/orders-active"
 ASSET_VALUATION = "/api/v5/asset/asset-valuation"
 TICKERS = "/api/v5/market/tickers"
-READ_ONLY_PATHS = frozenset({TRADING_BALANCE, FUNDING_BALANCE, SAVINGS_BALANCE, STAKING_ORDERS, ASSET_VALUATION, TICKERS}) | history.HISTORY_PATHS
+INDEX_CANDLES = "/api/v5/market/history-index-candles"
+READ_ONLY_PATHS = frozenset({TRADING_BALANCE, FUNDING_BALANCE, SAVINGS_BALANCE, STAKING_ORDERS, ASSET_VALUATION, TICKERS,
+                             INDEX_CANDLES}) | history.HISTORY_PATHS
+NO_SUCH_INDEX = "51001"
+CLOSED = "1"  # a candle whose month has ended
 
 TRADING, FUNDING, EARN, STAKING = "Trading", "Funding", "Earn", "Staking"
 # The part of OKX's own valuation each account is counted in. Its "classic" part (the legacy account) is never read.
 VALUATION_PART = {TRADING: "trading", FUNDING: "funding", EARN: "earn", STAKING: "earn"}
 
 _SESSION = ipv4_session()
+
+
+class OkxError(requests.HTTPError):
+    """OKX answered with a code other than success; `code` is that code."""
+
+    def __init__(self, message: str, code: str, response: requests.Response) -> None:
+        super().__init__(message, response=response)
+        self.code = code
 
 
 class KeyRefused(requests.HTTPError):
@@ -93,10 +111,11 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def _signed_headers(request_path: str) -> dict[str, str]:
+def _signed_headers(method: str, request_path: str, body: str = "") -> dict[str, str]:
     key, secret, passphrase = _credentials()
     timestamp = _timestamp()
-    signature = hmac.new(secret.encode("utf-8"), f"{timestamp}GET{request_path}".encode("utf-8"), hashlib.sha256).digest()
+    message = f"{timestamp}{method}{request_path}{body}"
+    signature = hmac.new(secret.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).digest()
     return {
         "OK-ACCESS-KEY": key,
         "OK-ACCESS-SIGN": base64.b64encode(signature).decode("ascii"),
@@ -117,7 +136,7 @@ def _data(response: requests.Response) -> list:
         raise KeyRefused("OKX refused the API key", response=response)
     response.raise_for_status()
     if code != SUCCESS:
-        raise requests.HTTPError(f"OKX answered with code {code or 'none'}", response=response)
+        raise OkxError(f"OKX answered with code {code or 'none'}", code, response)
     return body["data"]
 
 
@@ -127,8 +146,32 @@ def _get(path: str, query: str = "", signed: bool = True) -> list:
     if signed and not is_configured():
         raise RuntimeError("OKX_API_KEY, OKX_API_SECRET and OKX_API_PASSPHRASE must be set in environment")
     request_path = f"{path}?{query}" if query else path
-    headers = _signed_headers(request_path) if signed else {"User-Agent": USER_AGENT}
+    headers = _signed_headers("GET", request_path) if signed else {"User-Agent": USER_AGENT}
     return _data(_SESSION.get(f"{OKX_API_BASE}{request_path}", headers=headers, timeout=15))
+
+
+def apply_for_bills_archive(year: int, quarter: str) -> dict:
+    """Ask OKX to prepare the file of a quarter's trading account bills: the one request that is not a GET.
+
+    It sends only the year and the quarter, to the one path that asks for that file, and answers whether the file
+    is ready (`result` "true") or being prepared. It can neither trade, transfer nor withdraw.
+    """
+    if not (history.FIRST_ARCHIVE_YEAR <= year <= 9999) or quarter not in history.QUARTERS:
+        raise ValueError(f"{year} {quarter} is not a quarter OKX keeps bills for")
+    if not is_configured():
+        raise RuntimeError("OKX_API_KEY, OKX_API_SECRET and OKX_API_PASSPHRASE must be set in environment")
+    body = json.dumps({"year": str(year), "quarter": quarter}, separators=(",", ":"))
+    headers = {**_signed_headers("POST", history.BILLS_ARCHIVE, body), "Content-Type": "application/json"}
+    return _data(_SESSION.post(f"{OKX_API_BASE}{history.BILLS_ARCHIVE}", data=body, headers=headers, timeout=15))[0]
+
+
+def download_bills_file(url: str) -> bytes:
+    """A quarter's file of bills, from the link OKX gave for it: fetched without the key, which it does not need."""
+    if urlsplit(url).scheme != "https":
+        raise ValueError("OKX's link to a file of bills should be https")
+    response = _SESSION.get(url, headers={"User-Agent": USER_AGENT}, timeout=120)
+    response.raise_for_status()
+    return response.content
 
 
 def _amount(text: Optional[str]) -> float:
@@ -150,6 +193,18 @@ def get_tickers() -> dict[str, float]:
     """The latest price of every OKX spot pair, by symbol without its dash ("SOLUSDT"); a pair with no price is left out."""
     prices = {row["instId"].replace("-", ""): _amount(row.get("last")) for row in _get(TICKERS, "instType=SPOT", signed=False)}
     return {symbol: price for symbol, price in prices.items() if price > 0}
+
+
+def get_month_closes(coin: str) -> dict[str, float]:
+    """OKX's index of `coin` in USD at the close of each month that has ended ("YYYY-MM"), read without the key; empty
+    when OKX keeps no index of it. An index keeps its ticker's whole past, so a coin renamed since is under its old one."""
+    try:
+        candles = _get(INDEX_CANDLES, f"instId={coin}-USD&bar=1Mutc&limit=300", signed=False)
+    except OkxError as exc:
+        if exc.code == NO_SUCH_INDEX:
+            return {}
+        raise
+    return {ms_to_iso(int(candle[0]))[:7]: float(candle[4]) for candle in candles if candle[5] == CLOSED}
 
 
 def get_valuation_usd() -> dict[str, float]:
@@ -218,9 +273,28 @@ def refresh_history(repo: SQLiteRepository) -> None:
         logger.exception("reading OKX's deposits and withdrawals failed; what is stored is kept")
 
 
+@contextmanager
+def answers_reported(report: Callable[[requests.Response], None]) -> Iterator[None]:
+    """Call `report` with every answer to a request this module sends while inside."""
+    def hook(response: requests.Response, *args, **kwargs) -> None:
+        report(response)
+
+    _SESSION.hooks["response"].append(hook)
+    try:
+        yield
+    finally:
+        _SESSION.hooks["response"].remove(hook)
+
+
+def load_bills(repo: SQLiteRepository, wait_s: float = 0.0) -> history.Loaded:
+    """Store every bill of the funding and trading accounts, asking OKX for the quarters' files it must prepare."""
+    return history.load_bills(repo, _get, apply_for_bills_archive, download_bills_file, wait_s=wait_s)
+
+
 def refresh_past(repo: SQLiteRepository) -> None:
-    """Say that OKX's past is unknown. A failure keeps the last note and never fails the sync."""
+    """Rebuild OKX's past from its bills, or say it is unknown until they are loaded. A failure keeps the last one and
+    never fails the sync."""
     try:
         logger.info("rebuilt %s", rebuild_okx(repo))
     except Exception:
-        logger.exception("noting OKX's missing past failed; the last note is kept")
+        logger.exception("rebuilding OKX's past failed; the last one is kept")
