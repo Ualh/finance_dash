@@ -7,7 +7,9 @@ Docs: https://bybit-exchange.github.io/docs/v5/intro
 The accounts, each listing its coins:
 - Unified (`/v5/account/wallet-balance`): spot, derivatives and margin in one account, at its equity;
 - Funding (`/v5/asset/transfer/query-account-coins-balance`): the wallet deposits arrive in;
-- Earn (`/v5/earn/position`): flexible savings and on-chain staking.
+- Earn (`/v5/earn/position`): flexible savings and on-chain staking;
+- each sub-account of the key's master account (`/v5/user/query-sub-members`): every account Bybit's
+  overview of it lists (`/v5/asset/asset-overview` with its `memberId`), each coin at its equity.
 Coins are valued at Bybit's public spot prices (`/v5/market/tickers`) like the Binance coins.
 
 A coin no Bybit pair quotes is left out of its account and named in the app log (its ticker only).
@@ -47,7 +49,11 @@ WALLET_BALANCE = "/v5/account/wallet-balance"
 FUNDING_BALANCE = "/v5/asset/transfer/query-account-coins-balance"
 EARN_POSITIONS = "/v5/earn/position"
 TICKERS = "/v5/market/tickers"
-READ_ENDPOINTS = frozenset({WALLET_BALANCE, FUNDING_BALANCE, EARN_POSITIONS, TICKERS})
+SUB_MEMBERS = "/v5/user/query-sub-members"
+ASSET_OVERVIEW = "/v5/asset/asset-overview"
+READ_ENDPOINTS = frozenset({WALLET_BALANCE, FUNDING_BALANCE, EARN_POSITIONS, TICKERS, SUB_MEMBERS, ASSET_OVERVIEW})
+# The overview's account types, by the names the master's accounts go by.
+OVERVIEW_ACCOUNT_NAMES = {"FundingAccount": "Funding", "UnifiedTradingAccount": "Unified"}
 EARN_CATEGORIES = ("FlexibleSaving", "OnChain")
 
 
@@ -132,7 +138,22 @@ def get_earn_quantities() -> dict[str, float]:
     return _held(positions, "amount")
 
 
-ACCOUNTS = {"unified": get_unified_quantities, "funding": get_funding_quantities, "earn": get_earn_quantities}
+ACCOUNTS = {"Unified": get_unified_quantities, "Funding": get_funding_quantities, "Earn": get_earn_quantities}
+
+
+def get_sub_accounts() -> list[dict]:
+    """Every sub-account of the key's master account, each with its `uid` and `username`."""
+    return _signed_get(SUB_MEMBERS, {})["subMembers"]
+
+
+def get_sub_account_quantities() -> dict[str, dict[str, float]]:
+    """Every account of every sub-account at its coins' equity, by account name ("degenm Funding")."""
+    quantities: dict[str, dict[str, float]] = {}
+    for sub in get_sub_accounts():
+        for account in _signed_get(ASSET_OVERVIEW, {"memberId": str(sub["uid"])})["list"]:
+            name = OVERVIEW_ACCOUNT_NAMES.get(account["accountType"], account["accountType"])
+            quantities[f"{sub['username']} {name}"] = _held(account.get("coinDetail") or [], "equity")
+    return quantities
 
 
 def get_tickers() -> dict[str, float]:
@@ -142,7 +163,7 @@ def get_tickers() -> dict[str, float]:
 
 
 def _account_label(account: str) -> str:
-    return f"{LABEL} {account.title()}"
+    return f"{LABEL} {account}"
 
 
 def _coin_lines(account: str, quantities: dict[str, float], usd_to_chf: float, tickers: dict[str, float]) -> list[dict]:
@@ -163,13 +184,13 @@ def _coin_lines(account: str, quantities: dict[str, float], usd_to_chf: float, t
 
 def sync_bybit(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = None) -> int:
     """Store every account's coin lines and CHF value, replacing the ones stored before; returns how many lines."""
-    quantities = {account: read() for account, read in ACCOUNTS.items()}
+    quantities = {account: read() for account, read in ACCOUNTS.items()} | get_sub_account_quantities()
     usd_to_chf = get_fx_rate(repo, "USD", "CHF", fx_client)["rate"]
     tickers = get_tickers()
     holdings = [line for account, held in quantities.items() for line in _coin_lines(account, held, usd_to_chf, tickers)]
     if not holdings:
         logger.info("No Bybit account holds anything")
-        holdings = [{"label": _account_label("unified"), "asset_class": "crypto", "value_chf": 0.0,
+        holdings = [{"label": _account_label("Unified"), "asset_class": "crypto", "value_chf": 0.0,
                      "native_amount": 0.0, "native_currency": "USDT"}]
     repo.replace_source_holdings(SOURCE, "api", holdings)
     refresh_past(repo)

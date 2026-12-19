@@ -51,7 +51,17 @@ TICKERS = {"category": "spot", "list": [
     {"symbol": "BTCUSDT", "lastPrice": "60000"},
     {"symbol": "NOPRICEUSDT", "lastPrice": "0"},
 ]}
+SUB_UID = "200"
+SUB_MEMBERS = {"subMembers": [{"uid": SUB_UID, "username": "sidepot", "memberType": 1, "status": 1}]}
+SUB_OVERVIEW = {"totalEquity": "40", "list": [
+    {"totalEquity": "20", "valuationCurrency": "USD", "accountType": "FundingAccount",
+     "coinDetail": [{"coin": "USDT", "equity": "20"}]},
+    {"totalEquity": "20", "valuationCurrency": "USD", "accountType": "UnifiedTradingAccount",
+     "coinDetail": [{"coin": "SOL", "equity": "0.1"}, {"coin": "ETH", "equity": "0"}]},
+    {"totalEquity": "0", "valuationCurrency": "USD", "accountType": "CopyTrading"}]}
 ANSWERS = {
+    (bybit.SUB_MEMBERS, None): SUB_MEMBERS,
+    (bybit.ASSET_OVERVIEW, None, SUB_UID): SUB_OVERVIEW,
     (bybit.WALLET_BALANCE, "UNIFIED"): UNIFIED,
     (bybit.FUNDING_BALANCE, "FUND"): FUNDING,
     (bybit.EARN_POSITIONS, "FlexibleSaving"): SAVINGS,
@@ -108,17 +118,20 @@ def client(monkeypatch):
             yield c
 
 
-def bybit_says(answers: dict | None = None):
-    """A `requests.get` that serves each Bybit read from `answers` (by default the made-up accounts).
+def answer_key(url: str) -> tuple:
+    """How an answer is found: by path and the account type or category asked for, and the sub-account if one is named."""
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query))
+    key = (parts.path, query.get("accountType") or query.get("category"))
+    return key + (query["memberId"],) if "memberId" in query else key
 
-    Answers are keyed by path and by the account type or category asked for.
-    """
+
+def bybit_says(answers: dict | None = None):
+    """A `requests.get` that serves each Bybit read from `answers` (by default the made-up accounts)."""
     served = {**ANSWERS, **(answers or {})}
 
     def fake_get(url, headers=None, params=None, timeout=None):
-        parts = urlsplit(url)
-        query = dict(parse_qsl(parts.query))
-        answer = served[(parts.path, query.get("accountType") or query.get("category"))]
+        answer = served[answer_key(url)]
         return answer if isinstance(answer, Answer) else ok(answer)
 
     return patch("backend.sources.bybit.requests.get", side_effect=fake_get)
@@ -201,12 +214,32 @@ class TestAccounts:
         with bybit_says():
             assert bybit.get_earn_quantities() == {"USDT": 100.0, "SOL": 1.5}
 
+    def test_every_account_of_each_sub_account_is_read_from_its_overview_at_equity(self):
+        with bybit_says() as get:
+            assert bybit.get_sub_account_quantities() == {"sidepot Funding": {"USDT": 20.0}, "sidepot Unified": {"SOL": 0.1},
+                                                          "sidepot CopyTrading": {}}
+
+        assert [call.args[0] for call in get.call_args_list] == [
+            "https://api.bybit.com/v5/user/query-sub-members",
+            "https://api.bybit.com/v5/asset/asset-overview?memberId=200"]
+
+    def test_a_master_with_no_sub_account_reads_none(self):
+        with bybit_says({(bybit.SUB_MEMBERS, None): {"subMembers": []}}) as get:
+            assert bybit.get_sub_account_quantities() == {}
+
+        get.assert_called_once()
+
+    def test_a_refused_sub_account_list_fails_the_read(self):
+        refused = Answer({"retCode": 10005, "retMsg": "permission denied", "result": {}})
+        with bybit_says({(bybit.SUB_MEMBERS, None): refused}), pytest.raises(bybit.KeyRefused):
+            bybit.get_sub_account_quantities()
+
 
 class TestSync:
 
     def test_every_account_is_stored_coin_by_coin_at_bybits_prices(self, repo):
         with bybit_says(), freeze_time("2026-06-16 12:00:00"):
-            assert bybit.sync_bybit(repo, fx_client=MockFXClient()) == 5
+            assert bybit.sync_bybit(repo, fx_client=MockFXClient()) == 7
 
         stored = lines(repo)
         assert {label: (h["value_chf"], h["native_amount"], h["native_currency"]) for label, h in stored.items()} == {
@@ -215,6 +248,8 @@ class TestSync:
             "Bybit Funding ETH": (1620.0, 0.6, "ETH"),   # 0.6 ETH at 3000 USDT
             "Bybit Earn USDT": (90.0, 100.0, "USDT"),
             "Bybit Earn SOL": (270.0, 1.5, "SOL"),
+            "Bybit sidepot Unified SOL": (18.0, 0.1, "SOL"),
+            "Bybit sidepot Funding USDT": (18.0, 20.0, "USDT"),
         }
         assert all(h["source_type"] == "api" and h["asset_class"] == "crypto" for h in stored.values())
 
@@ -222,7 +257,7 @@ class TestSync:
         with bybit_says(), caplog.at_level(logging.WARNING):
             bybit.sync_bybit(repo, fx_client=MockFXClient())
 
-        assert "Bybit unified coins no pair prices, left out: OBSCURE" in caplog.text
+        assert "Bybit Unified coins no pair prices, left out: OBSCURE" in caplog.text
         assert not any("OBSCURE" in label for label in lines(repo))
 
     def test_the_lines_stored_before_are_replaced(self, repo):
@@ -239,7 +274,8 @@ class TestSync:
         empty = {(bybit.WALLET_BALANCE, "UNIFIED"): {"list": []},
                  (bybit.FUNDING_BALANCE, "FUND"): {"balance": []},
                  (bybit.EARN_POSITIONS, "FlexibleSaving"): {"list": []},
-                 (bybit.EARN_POSITIONS, "OnChain"): {"list": []}}
+                 (bybit.EARN_POSITIONS, "OnChain"): {"list": []},
+                 (bybit.SUB_MEMBERS, None): {"subMembers": []}}
         with bybit_says(empty):
             assert bybit.sync_bybit(repo, fx_client=MockFXClient()) == 1
 
@@ -257,16 +293,15 @@ class TestSync:
 class TestOnlyReads:
     """The key can also trade and move money. The reader must never ask it to."""
 
-    FORBIDDEN = ("order", "transfer/inter", "universal-transfer", "withdraw", "cancel", "create", "set-", "position/")
+    FORBIDDEN = ("order", "transfer/inter", "universal-transfer", "withdraw", "cancel", "create", "/set-", "position/")
 
     def sent_during_a_sync(self, repo) -> list[tuple[str, str]]:
         """Every (method, URL) the sync sends, caught below `requests` so no helper can slip past."""
         sent: list[tuple[str, str]] = []
 
         def adapter_send(adapter, request, **kwargs):
-            parts = urlsplit(request.url)
-            sent.append((request.method, parts.path))
-            body = ANSWERS[(parts.path, dict(parse_qsl(parts.query)).get("accountType") or dict(parse_qsl(parts.query)).get("category"))]
+            sent.append((request.method, urlsplit(request.url).path))
+            body = ANSWERS[answer_key(request.url)]
             response = requests.Response()
             response.status_code = 200
             response._content = json.dumps({"retCode": 0, "retMsg": "OK", "result": body}).encode()
@@ -309,7 +344,7 @@ class TestSyncAll:
             resp = client.post("/sync/all")
 
         assert resp.json() == {"ok": ["bybit"], "error": []}
-        assert sum(h["value_chf"] for h in lines(repo).values()) == pytest.approx(2349.0)
+        assert sum(h["value_chf"] for h in lines(repo).values()) == pytest.approx(2385.0)
         assert repo.get_last_sync_log("bybit")["status"] == "ok"
         assert source_freshness(repo)[0]["label"] == "Bybit"
 
@@ -368,7 +403,7 @@ class TestPast:
 
     def test_a_failure_to_note_the_gap_never_fails_the_sync(self, repo, caplog):
         with bybit_says(), patch("backend.sources.bybit.rebuild_bybit", side_effect=RuntimeError("boom")):
-            assert bybit.sync_bybit(repo, fx_client=MockFXClient()) == 5
+            assert bybit.sync_bybit(repo, fx_client=MockFXClient()) == 7
 
         assert "noting Bybit's missing past failed" in caplog.text
 
