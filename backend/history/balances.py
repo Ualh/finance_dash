@@ -6,7 +6,8 @@ that row started from: zero when the ledger reaches back to the coin's first dep
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 from typing import Optional
 
@@ -37,6 +38,23 @@ class Entry:
 
 
 Held = dict[tuple[str, str], Decimal]  # (account, coin) -> quantity
+
+
+def records_of(entries: list[Entry]) -> list[dict]:
+    """The entries as history records, numbered in order: an exported ledger gives them no id of their own."""
+    return [{"record_id": f"export:{index:06d}", "occurred_at": entry.at,
+             "payload": json.dumps({**asdict(entry), "change": str(entry.change), "balance": str(entry.balance)})}
+            for index, entry in enumerate(entries)]
+
+
+def entries_of(records: list[dict]) -> list[Entry]:
+    """The entries stored as `records_of` wrote them, in the order given."""
+    entries = []
+    for record in records:
+        row = json.loads(record["payload"])
+        entries.append(Entry(row["at"], row["account"], row["operation"], row["coin"],
+                             Decimal(row["change"]), Decimal(row["balance"])))
+    return entries
 
 
 def check_balances(entries: list[Entry], ledger: str = "the export") -> None:

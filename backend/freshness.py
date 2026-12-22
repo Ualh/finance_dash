@@ -14,11 +14,13 @@ from backend.sync.engine import AUTOMATIC_SOURCES
 
 STALE_AFTER_DAYS = 35
 
-LABELS = {"binance": "Binance", "bitget": "Bitget", "bybit": "Bybit", "kucoin": "KuCoin", "okx": "OKX", "mexc": "MEXC", "blofin": "BloFin", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets", "capital_com": "Capital.com", "coinex": "CoinEx"}
+LABELS = {"binance": "Binance", "bitget": "Bitget", "bybit": "Bybit", "kucoin": "KuCoin", "okx": "OKX", "mexc": "MEXC", "blofin": "BloFin", "wise": "Wise", "ibkr": "IBKR", "bitcoin_wallets": "Bitcoin wallets", "capital_com": "Capital.com", "coinex": "CoinEx", "swissborg": "SwissBorg"}
 # Sources that arrive only in a statement file the owner downloads, and how to bring a new one in.
 STATEMENTS = {
     "capital_com": "Download a new Capital.com statement and load it (python -m backend.capital_com)",
     "coinex": "Export CoinEx's balance history again and import it (python -m backend.coinex <file>)",
+    "swissborg": ("Export SwissBorg's account statement again, from the account's first day, and import it "
+                  "(python -m backend.swissborg <file>)"),
 }
 # Quiet, permanent facts about a source, shown under its name on the dashboard.
 NOTES = {

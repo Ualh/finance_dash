@@ -11,8 +11,6 @@ started from: zero when the export reaches back to the coin's first deposit or t
 """
 from __future__ import annotations
 
-import json
-from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -20,7 +18,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from backend.database import SQLiteRepository
-from backend.history.balances import Entry, check_balances
+from backend.history.balances import Entry, check_balances, entries_of, records_of
 
 SOURCE = "coinex"
 DATASET = "balance_history"
@@ -80,23 +78,11 @@ def read_export(path: Path) -> list[Entry]:
     return oldest_first
 
 
-def records(entries: list[Entry]) -> list[dict]:
-    """The entries as history records, numbered in order: the export gives them no id of their own."""
-    return [{"record_id": f"export:{index:06d}", "occurred_at": entry.at,
-             "payload": json.dumps({**asdict(entry), "change": str(entry.change), "balance": str(entry.balance)})}
-            for index, entry in enumerate(entries)]
-
-
 def store(repo: SQLiteRepository, entries: list[Entry]) -> None:
     """Make `entries` the whole stored export, dropping the one stored before."""
-    repo.replace_history_groups(SOURCE, DATASET, {"export": records(entries)})
+    repo.replace_history_groups(SOURCE, DATASET, {"export": records_of(entries)})
 
 
 def stored_entries(repo: SQLiteRepository) -> list[Entry]:
     """The stored export, oldest first."""
-    entries = []
-    for record in repo.list_history_records(SOURCE, DATASET):
-        row = json.loads(record["payload"])
-        entries.append(Entry(row["at"], row["account"], row["operation"], row["coin"],
-                             Decimal(row["change"]), Decimal(row["balance"])))
-    return entries
+    return entries_of(repo.list_history_records(SOURCE, DATASET))

@@ -22,7 +22,7 @@ from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Optional
 
-from backend import coinex
+from backend import coinex, swissborg
 from backend.database import SQLiteRepository
 from backend.income import READERS, Income
 from backend.sources.bitcoin_wallets import SOURCE as WALLETS
@@ -48,11 +48,20 @@ UNKNOWN_INCOME = {
     "mexc": "MEXC's income cannot be worked out from what is stored.",
     "blofin": "BloFin's income cannot be worked out from what is stored.",
     coinex.SOURCE: "CoinEx's income cannot be worked out from its export.",
+    swissborg.SOURCE: "SwissBorg's income cannot be worked out from its statement yet.",
     "ibkr": "IBKR's income cannot be worked out from what is stored.",
     WALLETS: "Bitcoin in a wallet pays no income the app reads.",
     "capital_com": "A trading account: what its trading made is its profit, not income.",
 }
 MANUAL_INCOME = "It is not tracked for a holding typed in by hand."
+# Accounts read from a ledger the owner exports: the page lists each coin they hold and says which count as zero.
+EXPORTED_ACCOUNTS = {account.source: account for account in (coinex.ACCOUNT, swissborg.ACCOUNT)}
+
+
+def exported_note(repo: SQLiteRepository, source: str) -> Optional[str]:
+    """What the page says under an exported account; None for any other source."""
+    account = EXPORTED_ACCOUNTS.get(source)
+    return account.note(repo) if account else None
 
 
 def _income(source: str, repo: SQLiteRepository, today: date) -> tuple[Optional[Income], Optional[str]]:
@@ -72,8 +81,8 @@ def _wallet_lines(repo: SQLiteRepository) -> list[dict]:
 def _holding_lines(source: str, repo: SQLiteRepository) -> list[dict]:
     if source == WALLETS:
         return _wallet_lines(repo)
-    if source == coinex.SOURCE:
-        return coinex.coin_lines(repo)
+    if source in EXPORTED_ACCOUNTS:
+        return EXPORTED_ACCOUNTS[source].coin_lines(repo)
     return []
 
 
@@ -85,7 +94,7 @@ def _asset(source: str, info: dict, repo: SQLiteRepository, today: date) -> dict
         "income": None if income is None else asdict(income),
         "income_note": income_note,
         "holdings": _holding_lines(source, repo),
-        "note": coinex.note(repo) if source == coinex.SOURCE else None,
+        "note": exported_note(repo, source),
     }
 
 
