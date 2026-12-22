@@ -119,6 +119,11 @@ class TestReadStatement:
 
         assert mexc_statement.read_statement(statement_file(tmp_path, [blank, blank]), COINS) == statement()
 
+    def test_empty_cells_after_the_last_heading_are_no_other_heading(self, tmp_path):
+        trailing = (*HEADER, None, " ")
+
+        assert mexc_statement.read_statement(statement_file(tmp_path, header=trailing), COINS) == statement()
+
     def test_a_statement_with_movement_is_refused_and_says_replaying_it_is_not_done(self, tmp_path):
         with pytest.raises(ValueError, match=r"has 2 rows of movement.*replaying rows is not supported"):
             mexc_statement.read_statement(statement_file(tmp_path, [MOVEMENT, MOVEMENT]), COINS)
