@@ -1,0 +1,78 @@
+"""SwissBorg: what it holds, imported from the account statement its app exports.
+
+    python -m backend.swissborg statement.xlsx
+    python -m backend.swissborg statement.xlsx --check end_balances.json
+
+SwissBorg has no API, so its holdings are read from its account statement (`backend.history.swissborg`). It is an
+exported account (`backend.exported_account`): importing stores the statement whole, values each coin held at its end
+on Binance and rebuilds SwissBorg's past (`history.reconstruct.swissborg_reconstruction`). Binance has no price for
+BORG, SwissBorg's own coin, nor for the coins only SwissBorg lists: they are held but not counted.
+
+The check compares the statement with the end balance of each coin the app's PDF Summary gives for the same period,
+kept by the owner in a JSON file outside the repository (`{"BTC": "0.5", ...}`, under SwissBorg's names), and names
+each coin whose ledger adds up to something else. It stores nothing.
+
+Nothing is stored when the file is not a complete SwissBorg statement or today's prices cannot be read.
+"""
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Callable, Optional
+
+from backend.database import SQLiteRepository
+from backend.exported_account import ExportedAccount, Imported
+from backend.fx.service import FrankfurterClient
+from backend.history import swissborg as swissborg_history
+from backend.history.balances import ROUNDING, held_on
+from backend.history.reconstruct import PriceBook, rebuild_swissborg
+from backend.sources import binance
+
+SOURCE = swissborg_history.SOURCE
+ACCOUNT = ExportedAccount(
+    source=SOURCE, label="SwissBorg", ledger="account statement", store=swissborg_history.store,
+    stored=swissborg_history.stored_entries, rebuild=rebuild_swissborg, empty_account=swissborg_history.ACCOUNT,
+)
+
+
+def import_export(repo: SQLiteRepository, path: Path, fx_client: Optional[FrankfurterClient] = None,
+                  tickers: Callable[[], dict[str, float]] = binance.latest_tickers,
+                  prices: Optional[PriceBook] = None) -> Imported:
+    """Store the statement at `path` as everything SwissBorg holds, value it and rebuild its past.
+
+    Raises before storing anything when the file is refused (ValueError, OSError) or Binance cannot be reached.
+    """
+    return ACCOUNT.import_entries(repo, swissborg_history.read_export(path), fx_client, tickers, prices)
+
+
+coin_lines = ACCOUNT.coin_lines
+note = ACCOUNT.note
+
+
+def _end_balances(path: Path) -> dict[str, Decimal]:
+    stated = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(stated, dict):
+        raise ValueError(f"{path.name} should map each coin to its end balance")
+    balances: dict[str, Decimal] = defaultdict(Decimal)
+    for name, amount in stated.items():
+        try:
+            balances[swissborg_history.ticker(name)] += Decimal(str(amount))
+        except InvalidOperation:
+            raise ValueError(f"{path.name}: {name}'s end balance {amount!r} is not a number") from None
+    return balances
+
+
+def _shown(amount: Decimal) -> str:
+    return f"{amount.normalize():f}"
+
+
+def differences(statement: Path, end_balances: Path) -> list[str]:
+    """Each coin whose end balance in `end_balances` is not what the statement's rows add up to."""
+    ledger: dict[str, Decimal] = defaultdict(Decimal)
+    for (_, coin), quantity in held_on(swissborg_history.read_export(statement)).items():
+        ledger[coin] += quantity
+    stated = _end_balances(end_balances)
+    return [f"{coin}: the statement says {_shown(stated[coin])}, the ledger adds up to {_shown(ledger[coin])}"
+            for coin in sorted(set(ledger) | set(stated)) if abs(stated[coin] - ledger[coin]) > ROUNDING]

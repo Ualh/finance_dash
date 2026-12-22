@@ -63,6 +63,9 @@ How each account is rebuilt:
 - CoinEx: each coin's balance at each month-end as its balance history export gives it (`backend.history.coinex`),
   from the month of its first row, valued like the Binance coins. A coin no month close prices counts as zero there.
   When the export starts with coins already held, the balance before its first row is a gap.
+- SwissBorg: each coin's balance at each month-end as its account statement adds it up (`backend.history.swissborg`),
+  from the month of its first row, valued like the Binance coins. A statement is only stored when it starts from the
+  account's first day, so there is no gap before it.
 - Bitcoin wallets: the sum of the confirmed movements the chain recorded for them up to each month-end
   (`backend.history.bitcoin`), from the month their first coins arrived, valued at Binance's monthly
   BTCUSDT close and the ECB's USD rate like the Binance coins.
@@ -97,6 +100,7 @@ from backend.history import ibkr as ibkr_history
 from backend.history import kucoin as kucoin_history
 from backend.history import mexc as mexc_history
 from backend.history import okx as okx_history
+from backend.history import swissborg as swissborg_history
 from backend.history.balances import Entry, held_before_export, held_on
 from backend.history.earn import STABLECOINS, UndatedReward
 from backend.history.engine import date_to_ms, ms_to_iso
@@ -107,7 +111,8 @@ logger = logging.getLogger(__name__)
 
 ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto", "bitget": "crypto", "bybit": "crypto",
                "kucoin": "crypto", "okx": "crypto", "mexc": "crypto", "blofin": "crypto", "ibkr": "stock", bitcoin_history.SOURCE: "crypto",
-               capital_com_history.SOURCE: "crypto", coinex_history.SOURCE: "crypto"}
+               capital_com_history.SOURCE: "crypto", coinex_history.SOURCE: "crypto",
+               swissborg_history.SOURCE: "crypto"}
 # Quantities this small are rounding left over by the provider, not something held.
 DUST = 1e-9
 # A balance this far below zero cannot have happened: the activity is incomplete.
@@ -782,17 +787,31 @@ def mexc_reconstruction(statement: Optional[mexc_history.Statement], read: bool,
 
 # --- CoinEx ---------------------------------------------------------------------------------
 
-def coinex_reconstruction(entries: list[Entry], prices: PriceBook, horizon: Horizon) -> Reconstruction:
-    """Each month-end's coins as the export gives them, from the month of its first row."""
-    result = Reconstruction(coinex_history.SOURCE)
+def _exported_reconstruction(source: str, entries: list[Entry], prices: PriceBook, horizon: Horizon,
+                             held_before: Optional[str] = None) -> Reconstruction:
+    """Each month-end's coins as an exported ledger gives them, from the month of its first row; `held_before` is
+    what the gap before that row says when the ledger may start with coins already held."""
+    result = Reconstruction(source)
     if not entries:
         return result
     first_day = _day(entries[0].day)
-    if held_before_export(entries):
-        result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()), COINEX_GAP)
+    if held_before and held_before_export(entries):
+        result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()), held_before)
     for day in month_ends(first_day, horizon.stop):
         _value_held(result, entries, day, prices)
     return result
+
+
+def coinex_reconstruction(entries: list[Entry], prices: PriceBook, horizon: Horizon) -> Reconstruction:
+    """Each month-end's coins as the export gives them, from the month of its first row."""
+    return _exported_reconstruction(coinex_history.SOURCE, entries, prices, horizon, COINEX_GAP)
+
+
+# --- SwissBorg ------------------------------------------------------------------------------
+
+def swissborg_reconstruction(entries: list[Entry], prices: PriceBook, horizon: Horizon) -> Reconstruction:
+    """Each month-end's coins as the account statement adds them up, from the month of its first row."""
+    return _exported_reconstruction(swissborg_history.SOURCE, entries, prices, horizon)
 
 
 def _value_coins(result: Reconstruction, coins: dict[str, float], day: date, prices: PriceBook) -> float:
@@ -1090,6 +1109,7 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
                             horizons[mexc_history.SOURCE]),
         blofin_reconstruction("blofin" in repo.list_sources(), horizons["blofin"]),
         coinex_reconstruction(coinex_history.stored_entries(repo), prices, horizons[coinex_history.SOURCE]),
+        swissborg_reconstruction(swissborg_history.stored_entries(repo), prices, horizons[swissborg_history.SOURCE]),
         wise_reconstruction(repo.list_history_records("wise", "activities"), prices, horizons["wise"]),
         ibkr_reconstruction(ibkr_history.nav_days(ibkr_history.stored(repo, "nav")), prices, horizons["ibkr"]),
         bitcoin_wallets_reconstruction(bitcoin_history.stored_movements(repo), prices, horizons[bitcoin_history.SOURCE]),
@@ -1182,13 +1202,27 @@ def rebuild_okx(repo: SQLiteRepository, prices: Optional[PriceBook] = None, toda
     return rebuilt.line()
 
 
-def rebuild_coinex(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
-    """Replace only CoinEx's reconstructed past, from its stored export. Importing an export runs it."""
+def _rebuild_exported(repo: SQLiteRepository, source: str, entries: list[Entry],
+                      reconstruction: Callable[[list[Entry], PriceBook, Horizon], Reconstruction],
+                      prices: Optional[PriceBook], today: Optional[date]) -> str:
     today = today or datetime.now(timezone.utc).date()
-    horizon = Horizon(repo.first_recorded_snapshot_dates().get(coinex_history.SOURCE), today)
-    rebuilt = coinex_reconstruction(coinex_history.stored_entries(repo), prices or MarketPrices(repo), horizon)
+    horizon = Horizon(repo.first_recorded_snapshot_dates().get(source), today)
+    rebuilt = reconstruction(entries, prices or MarketPrices(repo), horizon)
     repo.replace_reconstruction(list(_points(rebuilt)), [asdict(g) for g in rebuilt.gaps], source=rebuilt.source)
     return rebuilt.line()
+
+
+def rebuild_coinex(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
+    """Replace only CoinEx's reconstructed past, from its stored export. Importing an export runs it."""
+    return _rebuild_exported(repo, coinex_history.SOURCE, coinex_history.stored_entries(repo), coinex_reconstruction,
+                             prices, today)
+
+
+def rebuild_swissborg(repo: SQLiteRepository, prices: Optional[PriceBook] = None,
+                      today: Optional[date] = None) -> str:
+    """Replace only SwissBorg's reconstructed past, from its stored statement. Importing a statement runs it."""
+    return _rebuild_exported(repo, swissborg_history.SOURCE, swissborg_history.stored_entries(repo),
+                             swissborg_reconstruction, prices, today)
 
 
 def rebuild_bitcoin_wallets(repo: SQLiteRepository, prices: Optional[PriceBook] = None,

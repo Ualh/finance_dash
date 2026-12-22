@@ -102,7 +102,7 @@ A self-custody wallet or an exchange account other than Binance that the owner c
 theirs. Its holding is *held, unmeasured* (known to hold something, no reader yet: never zero)
 or *empty*. A wallet the owner can no longer open has access *lost*. Not counted in net worth
 until a reader measures it: an exchange account is read through its read-only key (Bitget, Bybit, KuCoin, OKX, MEXC and BloFin, each its own
-source named by the place's key) or, for CoinEx, from the balance history it exports, and an open wallet's Bitcoin addresses are read from a public block explorer
+source named by the place's key) or, for CoinEx and SwissBorg, from the ledger file it exports, and an open wallet's Bitcoin addresses are read from a public block explorer
 (confirmed received less spent), valued in CHF and kept with the time of the reading, which stands
 until the next one succeeds. Its confirmed transactions give the wallet's past: the net-worth history
 carries it from the month its coins arrived.

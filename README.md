@@ -1,7 +1,7 @@
 # finance_dash
 
 Local-first personal finance dashboard. Sync Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise and IBKR (plus
-Capital.com from its statement files, CoinEx from its exported balance history and any holding typed by hand) into a single SQLite database, then view everything
+Capital.com from its statement files, CoinEx from its exported balance history, SwissBorg from its account statement and any holding typed by hand) into a single SQLite database, then view everything
 through a clean React dashboard.
 
 ## Architecture
@@ -64,6 +64,7 @@ a bank feeds.
 | **Wise** | Automatic | Personal API token. Balances only count in net worth; Wise statements are not available through the API (SCA). The activity feed and sent transfers can be kept with the history backfill. |
 | **IBKR** | Automatic | Flex Web Service token + Activity Flex Query; the account's net asset value, each stock, and its whole history since the account opened (see the Stocks page). |
 | **CoinEx** | Statement file | No key: CoinEx turns this machine's API calls away. Its balance history export (an `.xlsx` of every change to each coin's balance) is imported by hand (below); each coin held at its end is valued at Binance's latest price (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin Binance has no price for is listed on the Overview with its amount and counts as zero. |
+| **SwissBorg** | Statement file | No key: SwissBorg has no API. The account statement its mobile app exports (Excel) is imported by hand (below); each coin held at its end is valued like CoinEx's, at Binance's latest price, one line per coin. BORG, SwissBorg's own coin, has no Binance price, so it is listed and counts as zero, like every coin only SwissBorg lists. |
 | **Bitcoin wallets** | Automatic | No key. The Bitcoin addresses of each open wallet place (below), read from the public mempool.space API: what the chain confirmed they received less what they spent, valued in CHF at Binance's public BTC price. One line per wallet, with the BTC amount. |
 | **Capital.com** | Statement file | No key: any key Capital.com makes can trade. The owner downloads a statement (its funds, trades and orders history, as CSV) and it is loaded by hand (below). Its worth is the account's last balance, in its currency at today's rate. |
 | **Cash withdrawals** | Manual | Amount, date and an optional note on the Update page. |
@@ -188,6 +189,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | MEXC | With an imported Spot Statement that has no movement: the coins the app reads, in the same quantities, at each month-end from the statement's first day until the first recorded snapshot, valued at MEXC's own monthly close of each coin (in a month MEXC has none, at Binance's close; with neither, left out and named) and the ECB USD/CHF rate. Importing the statement and every MEXC sync rebuild it. Otherwise not rebuilt: MEXC gives no balance history | Before the statement's first day, and from its last day until the first recorded snapshot when that is later; with no statement, everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | BloFin | Not rebuilt: BloFin gives no balance history | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | CoinEx | Each coin's balance at each month-end as the imported export gives it, from the month of its first row, valued at Binance's monthly close like the Binance coins; a coin Binance has no close for counts as zero that month. Every import rebuilds it | Before the export's first row, when that row starts from coins already held |
+| SwissBorg | Each coin's balance at each month-end as the imported account statement adds it up, from the month of its first row, valued like CoinEx's. Every import rebuilds it | Never: a statement is only imported when it starts from the account's first day |
 | Bitcoin wallets | The coins the chain confirmed in each open wallet up to each month-end, from the month the first ones arrived, valued at Binance's monthly BTCUSDT close and the ECB USD/CHF rate like the Binance coins. Every wallet sync rebuilds it | Never: the explorer lists every confirmed transaction |
 | Capital.com | The balance its ledger (the statement's funds history) gives after the last movement by each month-end, from the month of the first, at the ECB rate of the account's currency; a deal still open at a month-end is not in it. Loading a statement rebuilds it | Never: the ledger starts from the empty account |
 
@@ -474,6 +476,38 @@ exported and imported again, and those days keep it (a recorded snapshot is neve
 after the import, as a reminder to export again. See
 `docs/adr/0014-coinex-from-its-balance-history-export.md`.
 
+### SwissBorg (from its account statement)
+
+SwissBorg has no API, so SwissBorg is read from the account statement its mobile app exports: Profile › Account
+Statement, format "Excel File", **from the account's first day** on. Keep the file outside the repository
+and import it on the machine that holds the database:
+
+```bash
+.venv/bin/python -m backend.swissborg swissborg_statement.xlsx
+```
+
+No row of the statement gives a balance, so each coin's balance is its rows added up from the account's first day. A
+statement that starts later is refused, and nothing is stored: the command names the coins its rows take below zero
+and asks for a statement from the first day. A row the reader cannot explain (an unknown type, a sign that does not
+fit, an Alpha redemption it cannot match) is refused the same way, with its row number. Alpha deals are written twice
+in the statement, and the reader counts them once (`backend/history/swissborg.py` says how). Shares bought through
+SwissBorg are listed as held, with no price.
+
+An import replaces the statement imported before, whole, and works like CoinEx's: it prints what it counted, records
+today's snapshot and rebuilds SwissBorg's past. A coin SwissBorg names differently from Binance (HYPERLIQUID is HYPE,
+BITTENSOR is TAO, ETHENA is ENA) is read under Binance's ticker; any other coin Binance has no price for, BORG
+included, is listed on the Overview with its amount and counts as zero.
+
+To check a statement against the end balances of the app's PDF Summary for the same period, write them in a JSON
+file outside the repository (`{"BTC": "0.5", "BORG": "120"}`, under SwissBorg's names) and run:
+
+```bash
+.venv/bin/python -m backend.swissborg swissborg_statement.xlsx --check end_balances.json
+```
+
+It stores nothing, prints each coin whose rows add up to something else, and exits 1 when any does. See
+`docs/adr/0020-swissborg-from-its-account-statement.md`.
+
 ### Monthly fixed costs
 
 The costs on the Overview page are stored in the database and edited on the page, so a new cost
@@ -708,7 +742,7 @@ to the public internet; only Tailscale peers should reach it.
 ```
 
 Configured automatic sources are listed even before their first sync, and every
-holding typed by hand or loaded from a statement (`kind` `statement`: Capital.com, and CoinEx from its last import) is listed. A source is stale when its figure is more than
+holding typed by hand or loaded from a statement (`kind` `statement`: Capital.com, and CoinEx and SwissBorg from their last import) is listed. A source is stale when its figure is more than
 35 days old (automatic sources count from their last good sync). An empty
 `stale` list means nothing needs attention.
 
@@ -749,6 +783,8 @@ finance_dash/
 │   ├── fx/              # FX rate service
 │   ├── sources/         # Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise, IBKR adapters and the Bitcoin wallets reader
 │   ├── coinex/          # CoinEx from its balance history export (python -m backend.coinex <file>)
+│   ├── swissborg/       # SwissBorg from its account statement (python -m backend.swissborg <file>)
+│   ├── exported_account.py # What CoinEx and SwissBorg share: an account imported from a ledger file
 │   ├── sync/            # Sync engine (automatic sources)
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
