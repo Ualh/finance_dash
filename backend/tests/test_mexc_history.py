@@ -292,7 +292,7 @@ class TestImport:
         assert mexc_statement.stored_statement(repo) == statement()  # spot coins only: no zero ETH, no futures line
         assert imported.past_rebuilt and len(curve(repo)) == 26
         assert imported.lines() == [
-            "no movement from 2024-10-01 to 2026-12-22; held throughout: FROG, ZED, USDT",
+            "no movement from 2024-10-01 to 2026-12-22; held throughout: FROG, USDT, ZED",
             "past: mexc: 26 months reconstructed, 2024-10-31 to 2026-11-30; gap start to 2024-09-30; "
             "no market price, left out: FROG (26 months), ZED (1 month)",
         ]
