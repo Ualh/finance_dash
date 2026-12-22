@@ -2,7 +2,8 @@
 
 ## Status
 
-accepted
+accepted; amended by ADR 0018: a Spot Statement with no movement moves the start of MEXC's past back to the statement's
+first day
 
 ## Context & decision
 

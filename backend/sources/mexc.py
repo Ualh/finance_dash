@@ -7,8 +7,10 @@ settlement coin. Each coin is valued at MEXC's public spot prices, one line per 
 A coin no MEXC pair quotes is left out of its account and named in the app log (its ticker only).
 MEXC offers no endpoint for its other products (Earn, staking), so they are not read.
 
-MEXC gives no balance history, so no past can be rebuilt: the app's record of MEXC starts the day it is first
-read (`history.reconstruct.mexc_reconstruction` says so as a gap).
+MEXC gives no balance history, so the app's record of MEXC starts the day it is first read. Its past before that is a
+gap (`history.reconstruct.mexc_reconstruction`), unless a Spot Statement with no movement was imported
+(`python -m backend.mexc_history`): then the coins read now count back to its first day, valued at MEXC's own month
+closes (`get_month_closes`). Every sync rebuilds it.
 
 The key is bound to this machine's IPv4 address, so MEXC's requests go through an IPv4-only session.
 Only GET requests to the paths in `READ_ONLY_PATHS` are ever sent: a key with more than read permission
@@ -22,12 +24,14 @@ import logging
 import os
 import time
 from collections import defaultdict
+from datetime import datetime, timezone
 from typing import Optional
 
 import requests
 
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
+from backend.history.engine import ms_to_iso
 from backend.history.reconstruct import rebuild_mexc
 from backend.sources.binance import usd_price
 from backend.sources.ipv4 import ipv4_session
@@ -48,7 +52,10 @@ FUTURES_KEY_REFUSED_CODES = frozenset({"602"})
 ACCOUNT = "/api/v3/account"
 TICKER_PRICES = "/api/v3/ticker/price"
 FUTURES_ASSETS = "/api/v1/private/account/assets"
-READ_ONLY_PATHS = frozenset({ACCOUNT, TICKER_PRICES, FUTURES_ASSETS})
+KLINES = "/api/v3/klines"
+READ_ONLY_PATHS = frozenset({ACCOUNT, TICKER_PRICES, FUTURES_ASSETS, KLINES})
+NO_SUCH_PAIR = "-1121"  # MEXC's answer ("Invalid symbol", HTTP 400) for klines of a pair it does not list
+MAX_KLINES = 500  # the most candles MEXC serves a request
 SPOT_ACCOUNT = "Spot"
 FUTURES_ACCOUNT = "Futures"
 
@@ -154,6 +161,25 @@ def get_tickers() -> dict[str, float]:
     return {symbol: price for symbol, price in prices.items() if price > 0}
 
 
+def _is_no_such_pair(error: requests.HTTPError) -> bool:
+    body = _body(error.response) if error.response is not None else {}
+    return isinstance(body, dict) and str(body.get("code", "")) == NO_SUCH_PAIR
+
+
+def get_month_closes(coin: str, now: Optional[datetime] = None) -> dict[str, float]:
+    """MEXC's close of `coin` in USDT in each month that has ended ("YYYY-MM"), from its monthly klines, read without
+    the key; empty when MEXC lists no such pair."""
+    try:
+        klines = _spot_data(_get(MEXC_API_BASE, KLINES, {}, f"symbol={coin}USDT&interval=1M&limit={MAX_KLINES}"))
+    except requests.HTTPError as exc:
+        if _is_no_such_pair(exc):
+            return {}
+        raise
+    current_month = (now or datetime.now(timezone.utc)).date().isoformat()[:7]
+    closes = {ms_to_iso(int(kline[0]))[:7]: float(kline[4]) for kline in klines}
+    return {month: close for month, close in closes.items() if month < current_month}
+
+
 def _holding(label: str, value_chf: float, amount: float, currency: str) -> dict:
     return {"label": label, "asset_class": "crypto", "value_chf": round(value_chf, 2),
             "native_amount": amount, "native_currency": currency}
@@ -191,8 +217,9 @@ def sync_mexc(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = N
 
 
 def refresh_past(repo: SQLiteRepository) -> None:
-    """Say that MEXC's past is unknown. A failure keeps the last note and never fails the sync."""
+    """Rebuild MEXC's past from the stored Spot Statement, or say it is unknown when none is imported. A failure keeps
+    the last past and never fails the sync."""
     try:
         logger.info("rebuilt %s", rebuild_mexc(repo))
     except Exception:
-        logger.exception("noting MEXC's missing past failed; the last note is kept")
+        logger.exception("rebuilding MEXC's past failed; the last one is kept")

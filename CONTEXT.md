@@ -154,7 +154,8 @@ its summed result is above zero, lost when below, and even at zero, before the o
 _Avoid_: trade (a ledger movement type).
 
 **Statement**:
-The files an account's provider lets the owner download when it has no read-only key (Capital.com): loaded by hand,
+The files an account's provider lets the owner download when it has no read-only key (Capital.com), or no history
+through the key (MEXC's Spot Statement, which counts its past only when it holds no movement): loaded by hand,
 stored by the provider's own ids, refused whole when its ledger does not hold together.
 
 ### Overview
