@@ -662,7 +662,7 @@ holding typed by hand or loaded from a statement (`kind` `statement`: Capital.co
 Every change (sync, manual value) rewrites today's snapshot, so the curve and
 "since last month" move with it. "Since last month" compares only the accounts that had a value at
 the end of last month: an account with no value then (read for the first time since, or unknown on
-that day) is left out of the change and named under it ("Without Bitget and MEXC, unknown on 30 Nov"),
+that day) is left out of the change and named under it ("Without Bitget and MEXC: no figure on 30 Nov"),
 so it never reads as new money. An account emptied since then counts as zero now.
 
 ## Configuration

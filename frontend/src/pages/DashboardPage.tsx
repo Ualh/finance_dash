@@ -328,7 +328,7 @@ const DashboardPage: React.FC = () => {
               )}
               {leftOut && change && (
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Without {leftOut}, unknown on {formatDay(change.since, year)}
+                  Without {leftOut}: no figure on {formatDay(change.since, year)}
                 </p>
               )}
               {data._fx?.stale && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Old exchange rate</p>}

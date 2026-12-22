@@ -74,7 +74,7 @@ const CryptoPage: React.FC = () => {
               <p className="text-4xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-slate-50">
                 {formatMoney(data.crypto_chf)}
               </p>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Binance, the wallets and the other exchanges</p>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">All crypto accounts</p>
             </section>
 
             <section>
