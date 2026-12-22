@@ -159,7 +159,7 @@ class _Ledger:
         self.invested: dict[str, list[Decimal]] = defaultdict(list)
 
     def changes(self, row: _Row) -> list[tuple[str, Decimal]]:
-        """Each coin the row moves, with how much: most rows move their own coin only."""
+        """What the row moves, and by how much: its own coin, or the shares it bought."""
         own_fee = row.kind == "Withdrawal" and row.gross == 0 and row.net < 0
         if row.kind not in ADDS_NET | TAKES_GROSS | {REDEMPTION}:
             raise row.refused(f"type {row.kind!r} is not one SwissBorg's statement is known to use")
@@ -196,12 +196,12 @@ class _Ledger:
         return Decimal(0)
 
     def _shares(self, row: _Row) -> list[tuple[str, Decimal]]:
-        """A share purchase paid by an earlier "Withdrawal for investment" of the same amount: the shares arrive."""
+        """A share purchase paid by an earlier "Withdrawal for investment" of the same amount: only the shares move."""
         paid = next((amount for amount in self.invested[row.coin] if abs(amount - row.net) <= ROUNDING), None)
         if paid is None:
             raise row.refused(f"an investment of {row.net} {row.coin} that no withdrawal for investment paid")
         self.invested[row.coin].remove(paid)
-        return [(row.coin, Decimal(0)), (SHARES, Decimal(INVESTED.match(row.note)[1]))]
+        return [(SHARES, Decimal(INVESTED.match(row.note)[1]))]
 
 
 def _rows(path: Path) -> list[tuple]:

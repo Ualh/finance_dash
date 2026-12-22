@@ -506,7 +506,7 @@ file outside the repository (`{"BTC": "0.5", "BORG": "120"}`, under SwissBorg's 
 ```
 
 It stores nothing, prints each coin whose rows add up to something else, and exits 1 when any does. See
-`docs/adr/0019-swissborg-from-its-account-statement.md`.
+`docs/adr/0020-swissborg-from-its-account-statement.md`.
 
 ### Monthly fixed costs
 

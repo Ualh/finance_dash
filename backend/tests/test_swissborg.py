@@ -6,7 +6,7 @@ one row per movement, oldest first, with the amounts as numbers.
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -173,6 +173,7 @@ class TestReadStatement:
                     "Investment into 100 Shares of Example AG at a price of 1.5 CHF per Share")]
         entries = swissborg_history.read_export(statement(tmp_path, rows))
         assert held(entries) == {"CHF": Decimal("50"), swissborg_history.SHARES: Decimal("100")}
+        assert len(entries) == len(rows)
 
     def test_an_investment_no_withdrawal_paid_for_is_refused(self, tmp_path):
         rows = [row("2025-01-05 09:00:00", "Deposit", "CHF", 200.0, 0.0, 200.0),
@@ -221,6 +222,22 @@ class TestReadStatement:
     def test_a_row_that_cannot_be_explained_is_named(self, tmp_path, bad, message):
         with pytest.raises(ValueError, match=message):
             swissborg_history.read_export(statement(tmp_path, [bad]))
+
+    def test_cells_typed_as_dates_and_blank_rows_are_read_too(self, tmp_path):
+        typed = ("x", datetime(2025, 1, 5, 9), "Deposit", "USDT", 10.0, 8.0, 0.0, 0.0, 10.0, 8.0, None)
+        entries = swissborg_history.read_export(statement(tmp_path, [typed, (None,) * 11]))
+        assert [(e.at, e.coin, e.balance) for e in entries] == [("2025-01-05 09:00:00", "USDT", Decimal("10"))]
+
+    def test_an_amount_that_is_not_finite_is_named(self, tmp_path):
+        endless = ("x", "2025-01-05 09:00:00", "Deposit", "USDT", 1.0, 2.0, 0.0, 0.0, "Infinity", 2.0, "")
+        with pytest.raises(ValueError, match="row 15: Net amount 'Infinity' is not a number"):
+            swissborg_history.read_export(statement(tmp_path, [endless]))
+
+    def test_a_sell_of_a_subscribed_coin_into_nothing_named_is_an_ordinary_sell(self, tmp_path):
+        rows = [row("2025-01-05 09:00:00", "Deposit", "USDC", 100.0, 0.0, 100.0),
+                row("2025-01-06 09:00:00", "Subscription", "USDC", 50.0, 0.0, 50.0, "Alpha subscription"),
+                row("2025-01-07 09:00:00", "Sell", "USDC", 20.0, 0.0, 20.0)]
+        assert held(swissborg_history.read_export(statement(tmp_path, rows))) == {"USDC": Decimal("30")}
 
     def test_another_spreadsheet_is_not_taken_for_a_statement(self, tmp_path):
         with pytest.raises(ValueError, match="not a SwissBorg account statement"):
@@ -352,6 +369,13 @@ class TestCheck:
             swissborg.differences(statement(tmp_path, MOVES), balances)
 
 
+    def test_a_balance_file_that_is_no_mapping_is_refused(self, tmp_path):
+        balances = tmp_path / "balances.json"
+        balances.write_text(json.dumps([["BTC", "1"]]))
+        with pytest.raises(ValueError, match="should map each coin"):
+            swissborg.differences(statement(tmp_path, MOVES), balances)
+
+
 class TestCommand:
 
     @freeze_time("2025-04-20 09:00:00")
@@ -383,6 +407,10 @@ class TestCommand:
 
         assert swissborg_command.main([str(statement(tmp_path, MOVES)), "--check", str(balances)]) == 1
         assert capsys.readouterr().out.splitlines() == ["HYPE: the statement says 0, the ledger adds up to 4"]
+
+    def test_the_check_says_why_it_could_not_compare(self, tmp_path, capsys):
+        assert swissborg_command.main([str(statement(tmp_path, MOVES)), "--check", str(tmp_path / "none.json")]) == 1
+        assert capsys.readouterr().err.startswith("not checked: ")
 
     def test_the_check_says_when_every_coin_agrees(self, tmp_path, capsys):
         balances = tmp_path / "balances.json"
