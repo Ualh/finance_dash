@@ -276,11 +276,11 @@ class TestMonthCloses:
     def test_the_close_of_each_month_that_has_ended_is_read_without_the_key(self):
         with mexc_says({(SPOT_HOST, mexc.KLINES): Answer(self.AUGUST_TO_DECEMBER)}) as sent, \
                 freeze_time("2026-12-22 09:00:00"):
-            closes = mexc.get_month_closes("TAO")
+            closes = mexc.get_month_closes("ZED")
 
         assert closes == {"2026-08": 230.4, "2026-09": 300.9, "2026-10": 236.9, "2026-11": 183.2}  # December has not ended
         assert [(request.method, urlsplit(request.url).path, urlsplit(request.url).query) for request in sent] == [
-            ("GET", mexc.KLINES, "symbol=TAOUSDT&interval=1M&limit=500")]
+            ("GET", mexc.KLINES, "symbol=ZEDUSDT&interval=1M&limit=500")]
         assert not {"X-MEXC-APIKEY", "ApiKey", "Signature"} & set(sent[0].headers)
         assert sent[0].headers["User-Agent"] == "finance-dash"
 
@@ -294,9 +294,9 @@ class TestMonthCloses:
                                         Answer([], status=429)])
     def test_any_other_failure_to_read_the_closes_is_raised(self, answer):
         with mexc_says({(SPOT_HOST, mexc.KLINES): answer}), pytest.raises(requests.HTTPError):
-            mexc.get_month_closes("TAO")
+            mexc.get_month_closes("ZED")
 
-    def test_the_klines_are_a_read_path_and_name_no_order_transfer_or_withdrawal(self):
+    def test_the_klines_are_a_read_path(self):
         assert mexc.KLINES in mexc.READ_ONLY_PATHS and mexc.KLINES == "/api/v3/klines"
 
 
@@ -469,7 +469,7 @@ class TestPast:
         with mexc_says(), patch("backend.sources.mexc.rebuild_mexc", side_effect=RuntimeError("boom")):
             assert mexc.sync_mexc(repo, fx_client=MockFXClient()) == 5
 
-        assert "noting MEXC's missing past failed" in caplog.text
+        assert "rebuilding MEXC's past failed" in caplog.text
 
 
 class TestOverview:

@@ -177,7 +177,7 @@ def get_month_closes(coin: str, now: Optional[datetime] = None) -> dict[str, flo
         raise
     current_month = (now or datetime.now(timezone.utc)).date().isoformat()[:7]
     closes = {ms_to_iso(int(kline[0]))[:7]: float(kline[4]) for kline in klines}
-    return {month: close for month, close in sorted(closes.items()) if month < current_month}
+    return {month: close for month, close in closes.items() if month < current_month}
 
 
 def _holding(label: str, value_chf: float, amount: float, currency: str) -> dict:
@@ -217,8 +217,9 @@ def sync_mexc(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = N
 
 
 def refresh_past(repo: SQLiteRepository) -> None:
-    """Say that MEXC's past is unknown. A failure keeps the last note and never fails the sync."""
+    """Rebuild MEXC's past from the stored Spot Statement, or say it is unknown when none is imported. A failure keeps
+    the last past and never fails the sync."""
     try:
         logger.info("rebuilt %s", rebuild_mexc(repo))
     except Exception:
-        logger.exception("noting MEXC's missing past failed; the last note is kept")
+        logger.exception("rebuilding MEXC's past failed; the last one is kept")

@@ -43,14 +43,17 @@ def _text(value: object) -> str:
 
 
 def _period(name: str) -> tuple[str, str]:
+    unreadable = ValueError(f"{name}: the period cannot be read from the file's name, which should end with "
+                            f"-<first day>-<last day>.xlsx, as MEXC names it (2024-10-01-2026-12-22.xlsx)")
     found = PERIOD_IN_NAME.search(name)
+    if not found:
+        raise unreadable
     try:
-        start, end = (date.fromisoformat(day) for day in found.groups()) if found else (None, None)
+        start, end = (date.fromisoformat(day) for day in found.groups())
     except ValueError:
-        start = end = None
-    if start is None or end is None or start > end:
-        raise ValueError(f"{name}: the period cannot be read from the file's name, which should end with "
-                         f"-<first day>-<last day>.xlsx, as MEXC names it (2024-10-01-2026-12-22.xlsx)")
+        raise unreadable from None
+    if start > end:
+        raise unreadable
     return start.isoformat(), end.isoformat()
 
 

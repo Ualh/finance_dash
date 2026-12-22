@@ -28,17 +28,17 @@ from backend.tests.test_mexc import SPOT_HOST, Answer, mexc_says
 USD_CHF = 0.8
 NAME = "Spot-Spot_Statement-2024-10-01-2026-12-22.xlsx"
 HEADER = ("UID", "Creation Time(UTC+01:00)", "Crypto", "Transaction Type", "Direction", "Quantity")
-MOVEMENT = ("12345", "2025-02-03 10:00:00", "TAO", "Spot Trade", "In", "1.5")
-COINS = {"TAO": Decimal("2"), "FROG": Decimal("1000"), "USDT": Decimal("10")}
+MOVEMENT = ("12345", "2025-02-03 10:00:00", "ZED", "Spot Trade", "In", "1.5")
+COINS = {"ZED": Decimal("2"), "FROG": Decimal("1000"), "USDT": Decimal("10")}
 
 
 class FakePrices:
-    """TAO costs 100 USD every month but March 2025, when it has no price; FROG never has one; USD/CHF is known."""
+    """ZED costs 100 USD every month but March 2025, when it has no price; FROG never has one; USD/CHF is known."""
 
     def usd_price(self, asset, day):
         if asset in reconstruct.USD_STABLECOINS:
             return 1.0
-        if asset == "TAO" and day.strftime("%Y-%m") != "2025-03":
+        if asset == "ZED" and day.strftime("%Y-%m") != "2025-03":
             return 100.0
         return None
 
@@ -93,7 +93,7 @@ def read_by_api(repo: SQLiteRepository) -> None:
     line = lambda label, amount, coin: {"label": label, "asset_class": "crypto", "value_chf": 1.0,
                                         "native_amount": amount, "native_currency": coin}
     repo.replace_source_holdings("mexc", "api", [
-        line("MEXC Spot TAO", 2.0, "TAO"), line("MEXC Spot FROG", 1000.0, "FROG"), line("MEXC Spot USDT", 10.0, "USDT"),
+        line("MEXC Spot ZED", 2.0, "ZED"), line("MEXC Spot FROG", 1000.0, "FROG"), line("MEXC Spot USDT", 10.0, "USDT"),
         line("MEXC Spot ETH", 0.0, "ETH"), line("MEXC Futures USDT", 77.0, "USDT")])
     repo.upsert_snapshot("2026-12-14", "mexc", 50.0, 0.0, 50.0, 0.0, asset_class="crypto")
 
@@ -191,9 +191,9 @@ class TestReconstruction:
     def test_a_coin_without_a_price_in_a_month_is_left_out_of_it_and_named_never_counted_as_zero_silently(self):
         rebuilt = self.rebuilt()
 
-        assert rebuilt.values["2025-03-31"] == round(10 * USD_CHF, 2)  # TAO has no price that month
-        assert rebuilt.unpriced == {"TAO": 1, "FROG": 26}
-        assert "no market price, left out: FROG (26 months), TAO (1 month)" in rebuilt.line()
+        assert rebuilt.values["2025-03-31"] == round(10 * USD_CHF, 2)  # ZED has no price that month
+        assert rebuilt.unpriced == {"ZED": 1, "FROG": 26}
+        assert "no market price, left out: FROG (26 months), ZED (1 month)" in rebuilt.line()
 
     def test_the_time_before_the_period_is_not_counted_and_the_reason_names_the_date(self):
         rebuilt = self.rebuilt()
@@ -263,11 +263,11 @@ class TestReconstruction:
 class TestPrices:
 
     def test_a_month_mexc_has_a_close_for_is_valued_at_it_and_otherwise_at_the_markets(self):
-        prices = reconstruct.MexcPrices(FakePrices(), closes=lambda coin: {"2025-01": 7.0} if coin == "TAO" else {})
+        prices = reconstruct.MexcPrices(FakePrices(), closes=lambda coin: {"2025-01": 7.0} if coin == "ZED" else {})
 
-        assert prices.usd_price("TAO", date(2025, 1, 31)) == 7.0
-        assert prices.usd_price("TAO", date(2025, 2, 28)) == 100.0
-        assert prices.usd_price("TAO", date(2025, 3, 31)) is None
+        assert prices.usd_price("ZED", date(2025, 1, 31)) == 7.0
+        assert prices.usd_price("ZED", date(2025, 2, 28)) == 100.0
+        assert prices.usd_price("ZED", date(2025, 3, 31)) is None
         assert prices.usd_price("USDT", date(2025, 1, 31)) == 1.0
         assert prices.chf_rate("USD", date(2025, 1, 31)) == USD_CHF
 
@@ -276,9 +276,9 @@ class TestPrices:
         prices = reconstruct.MexcPrices(FakePrices(), closes=lambda coin: asked.append(coin) or {})
 
         for day in (date(2025, 1, 31), date(2025, 2, 28)):
-            prices.usd_price("TAO", day)
+            prices.usd_price("ZED", day)
 
-        assert asked == ["TAO"]
+        assert asked == ["ZED"]
 
 
 @freeze_time("2026-12-22 09:00:00")
@@ -292,9 +292,9 @@ class TestImport:
         assert mexc_statement.stored_statement(repo) == statement()  # spot coins only: no zero ETH, no futures line
         assert imported.past_rebuilt and len(curve(repo)) == 26
         assert imported.lines() == [
-            "no movement from 2024-10-01 to 2026-12-22; held throughout: FROG, TAO, USDT",
+            "no movement from 2024-10-01 to 2026-12-22; held throughout: FROG, ZED, USDT",
             "past: mexc: 26 months reconstructed, 2024-10-31 to 2026-11-30; gap start to 2024-09-30; "
-            "no market price, left out: FROG (26 months), TAO (1 month)",
+            "no market price, left out: FROG (26 months), ZED (1 month)",
         ]
 
     def test_the_holdings_the_sync_stored_are_left_as_they_were(self, tmp_path, repo):
@@ -350,13 +350,13 @@ class TestImport:
         read_by_api(repo)
         october_and_november_2024 = [[1727740800000, "1", "1", "1", "400.5", "1", 1730332800000, "1"],
                                      [1730419200000, "1", "1", "1", "300.5", "1", 1732924800000, "1"]]
-        with mexc_says({(SPOT_HOST, mexc.KLINES): KlinesByCoin({"TAOUSDT": october_and_november_2024})}) as sent, \
+        with mexc_says({(SPOT_HOST, mexc.KLINES): KlinesByCoin({"ZEDUSDT": october_and_november_2024})}) as sent, \
                 patch.object(reconstruct, "MarketPrices", lambda repo: FakePrices()):
             mexc_history.import_statement(repo, statement_file(tmp_path))
 
         assert {request.method for request in sent} == {"GET"}
         assert sorted(request.url.split("?", 1)[1] for request in sent) == [
-            "symbol=FROGUSDT&interval=1M&limit=500", "symbol=TAOUSDT&interval=1M&limit=500"]
+            "symbol=FROGUSDT&interval=1M&limit=500", "symbol=ZEDUSDT&interval=1M&limit=500"]
         assert {request.url.split("?")[0] for request in sent} == {f"https://{SPOT_HOST}{mexc.KLINES}"}
         assert curve(repo)["2024-10-31"] == round((2 * 400.5 + 10) * USD_CHF, 2)
         assert curve(repo)["2024-11-30"] == round((2 * 300.5 + 10) * USD_CHF, 2)
