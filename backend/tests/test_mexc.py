@@ -248,7 +248,7 @@ class TestReadOnly:
             mexc.sync_mexc(repo, fx_client=MockFXClient())
 
         assert {request.method for request in sent} == {"GET"}
-        assert set(sent.paths) == mexc.READ_ONLY_PATHS
+        assert set(sent.paths) == mexc.READ_ONLY_PATHS - {mexc.KLINES}  # the klines are read for the past only
         assert not any(word in path.lower() for path in sent.paths for word in ("order", "transfer", "withdraw"))
 
     def test_no_path_that_moves_money_is_a_read_path(self):
@@ -261,6 +261,43 @@ class TestReadOnly:
         with mexc_says() as sent, pytest.raises(ValueError, match="not a path"):
             mexc._get(mexc.MEXC_API_BASE, path, {})
         assert sent == []
+
+
+class TestMonthCloses:
+
+    AUGUST_TO_DECEMBER = [  # MEXC's monthly klines: open time, open, high, low, close, volume, close time, quote volume
+        [1785542400000, "1", "1", "1", "230.4", "1", 1788134400000, "1"],
+        [1788220800000, "1", "1", "1", "300.9", "1", 1790812800000, "1"],
+        [1790812800000, "1", "1", "1", "236.9", "1", 1793404800000, "1"],
+        [1793491200000, "1", "1", "1", "183.2", "1", 1796083200000, "1"],
+        [1796083200000, "1", "1", "1", "164.0", "1", 1798675200000, "1"],
+    ]
+
+    def test_the_close_of_each_month_that_has_ended_is_read_without_the_key(self):
+        with mexc_says({(SPOT_HOST, mexc.KLINES): Answer(self.AUGUST_TO_DECEMBER)}) as sent, \
+                freeze_time("2026-12-22 09:00:00"):
+            closes = mexc.get_month_closes("TAO")
+
+        assert closes == {"2026-08": 230.4, "2026-09": 300.9, "2026-10": 236.9, "2026-11": 183.2}  # December has not ended
+        assert [(request.method, urlsplit(request.url).path, urlsplit(request.url).query) for request in sent] == [
+            ("GET", mexc.KLINES, "symbol=TAOUSDT&interval=1M&limit=500")]
+        assert not {"X-MEXC-APIKEY", "ApiKey", "Signature"} & set(sent[0].headers)
+        assert sent[0].headers["User-Agent"] == "finance-dash"
+
+    def test_a_pair_mexc_does_not_list_has_no_closes(self):
+        unknown = Answer({"msg": "Invalid symbol.", "code": -1121}, status=400)
+        with mexc_says({(SPOT_HOST, mexc.KLINES): unknown}):
+            assert mexc.get_month_closes("NOPE") == {}
+
+    @pytest.mark.parametrize("answer", [Answer(None, status=502), Answer({"code": 700003, "msg": "busy"}),
+                                        Answer({"code": -1100, "msg": "Illegal characters"}, status=400),
+                                        Answer([], status=429)])
+    def test_any_other_failure_to_read_the_closes_is_raised(self, answer):
+        with mexc_says({(SPOT_HOST, mexc.KLINES): answer}), pytest.raises(requests.HTTPError):
+            mexc.get_month_closes("TAO")
+
+    def test_the_klines_are_a_read_path_and_name_no_order_transfer_or_withdrawal(self):
+        assert mexc.KLINES in mexc.READ_ONLY_PATHS and mexc.KLINES == "/api/v3/klines"
 
 
 class TestIPv4:
