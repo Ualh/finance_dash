@@ -155,7 +155,9 @@ _Avoid_: trade (a ledger movement type).
 
 **Statement**:
 The files an account's provider lets the owner download when it has no read-only key (Capital.com), or no history
-through the key (MEXC's Spot Statement, which counts its past only when it holds no movement): loaded by hand,
+through the key (MEXC's Spot Statement, which counts its past only when it holds no movement; Bitget's account
+statement, of which only the report date and the total are typed in, and which counts its past only beside the one
+known deposit): loaded by hand,
 stored by the provider's own ids, refused whole when its ledger does not hold together.
 
 ### Overview

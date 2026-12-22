@@ -55,7 +55,7 @@ a bank feeds.
 | Source | Type | How it works |
 |--------|------|-------------|
 | **Binance** | Automatic | Read-only API key. Every wallet (Spot, Funding, Earn, …) is valued through `GET /sapi/v1/asset/wallet/balance`, one line per wallet. |
-| **Bitget** | Automatic | Read-only API key (key, secret and passphrase). `GET /api/v2/account/all-account-balance` lists every account the key sees (spot, funding, futures, earn, bots, margin), each valued by Bitget. Spot and Funding are read coin by coin and valued at Bitget's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per coin; every other account is one line at Bitget's own valuation. A coin no Bitget pair prices is left out and named in the app log. |
+| **Bitget** | Automatic | Read-only API key (key, secret and passphrase). `GET /api/v2/account/all-account-balance` lists every account the key sees (spot, funding, futures, earn, bots, margin), each valued by Bitget. Spot and Funding are read coin by coin and valued at Bitget's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per coin; every other account is one line at Bitget's own valuation. A coin no Bitget pair prices is left out and named in the app log. Its past is counted from an account statement and its first deposit (see [Bitget's statement](#bitgets-statement)). |
 | **Bybit** | Automatic | API key and secret. Only GET requests are sent, to a fixed list of read endpoints (a test fails if the client ever sends another method or reaches an order, transfer or withdrawal endpoint), so a key that also has trading or transfer permissions is still only read. The unified account (`/v5/account/wallet-balance`, each coin at its equity), the funding account (`/v5/asset/transfer/query-account-coins-balance`) earn positions (`/v5/earn/position`, flexible and on-chain) and every account of each sub-account (`/v5/user/query-sub-members`, then `/v5/asset/asset-overview` with the sub-account's `memberId`, as lines named `Bybit <sub-account> Funding <coin>`) are read coin by coin and valued at Bybit's public spot prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per coin. A coin no Bybit pair prices is left out and named in the app log. |
 | **KuCoin** | Automatic | Read-only API key (key, secret and passphrase), requested over IPv4 only because the key is bound to the machine's IPv4 address. `GET /api/v1/accounts` lists every coin held in the Spot-side accounts (main, trade, margin, high-frequency) and the futures account is read per settlement coin (USDT, USDC, XBT); each coin is valued at KuCoin's public ticker prices (stablecoins at 1 USD, then the ECB's USD/CHF rate), one line per account and coin. A coin no KuCoin pair prices is left out and named in the app log. Only GET requests to a fixed list of read paths are ever sent (a test fails if any KuCoin module sends another method). Isolated margin and Earn are not read. Its past is rebuilt from its ledger (see [KuCoin's ledger](#kucoins-ledger)). |
 | **OKX** | Automatic | API key (key, secret and passphrase), requested over IPv4 only because the key is bound to the machine's IPv4 address. Only GET requests are sent, to a fixed list of read endpoints, with one exception: the request asking OKX to prepare a quarter's file of trading bills (`POST /api/v5/account/bills-history-archive`, its year and quarter only), sent by the OKX history command alone. A test fails if the client ever sends any other method or request, or reaches an order, transfer or withdrawal endpoint, so a key that also has trade or withdraw permission is still only read. The trading account (`/api/v5/account/balance`, each coin at OKX's own USD value), the funding account (`/api/v5/asset/balances`), Simple Earn flexible savings (`/api/v5/finance/savings/balance`) and active staking and DeFi orders (`/api/v5/finance/staking-defi/orders-active`) are read coin by coin; whatever OKX gives no USD value is valued at OKX's public spot prices (stablecoins at 1 USD), then the ECB's USD/CHF rate, one line per account and coin. A coin no OKX pair prices is left out and named in the app log, and so is any part of the account that OKX's own valuation puts above zero while nothing was read there (for instance its legacy Classic account). |
@@ -145,7 +145,9 @@ What stays out of reach:
 - **Bitget's past**: Bitget serves account bills and fills for the last 90 days only, so no
   balance can be rebuilt from them. Bitget has no backfill: the app's record of it starts the
   day it is first read, and the net-worth page lists "Bitget until <that month>" under the curve
-  as not counted (see `docs/adr/0006-bitget-starts-from-its-first-reading.md`).
+  as not counted (see `docs/adr/0006-bitget-starts-from-its-first-reading.md`). A recorded account statement and
+  deposit move that back to the deposit's day, worked out and said so (see [Bitget's statement](#bitgets-statement) and
+  `docs/adr/0019-bitget-past-from-a-statement-and-a-deposit-worked-out.md`).
 - **Bybit's past**: Bybit has no endpoint for past balances, so the app's record of it
   starts the day it is first read, and the net-worth page lists "Bybit until <that month>" under the curve
   as not counted (see `docs/adr/0007-bybit-starts-from-its-first-reading.md`).
@@ -179,7 +181,7 @@ draws rebuilt months dashed, and names in the tooltip the accounts a month leave
 | Binance | Walked backward from the earliest stored daily balance snapshot, undoing every stored flow; before that, replayed forward from the empty account at its first activity. With an imported Transaction History export, every row of it up to its last day, then the API's records, replayed forward from the empty account wherever that holds up, before the earliest snapshot. Valued at each asset's monthly close on Binance (USDT pair), fiat at the ECB rate, and USD at the ECB USD/CHF rate (Frankfurter), cached in `fx_rates` | Where neither walk holds up: an asset would be short by more than a dollar, so some activity is missing (the oldest rewards, trades on delisted pairs, without the export) |
 | Wise | Activity feed replayed forward from zero, per currency, a day at a time, valued at the ECB rate | From the first day a balance would go below zero, or a payment the feed does not split by balance, until the first sync: the feed does not say which transfers were paid from the balance |
 | IBKR | The account's value as IBKR reported it on the last business day of each month, in CHF. Every IBKR sync rebuilds it | Never: IBKR reports every day since the account opened |
-| Bitget | Not rebuilt: Bitget keeps 90 days of activity | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
+| Bitget | With a recorded statement: the Spot and Funding coins the app read when it was recorded, in the same quantities, at each month-end from the day of the one known deposit until the first recorded snapshot, valued at Bitget's own monthly close of each coin (in a month Bitget has none, at Binance's close; with neither, left out and named) and the ECB USD/CHF rate, and listed under the curve as partly unexplained: worked out, not recorded. Recording it and every Bitget sync rebuild it. Otherwise not rebuilt: Bitget keeps 90 days of activity | Before the deposit's day; with no statement, everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | Bybit | Not rebuilt: Bybit offers no past balances | Everywhere before the first recorded snapshot: stored as a gap, listed under the curve |
 | KuCoin | Each coin's balance in each account at each month-end, replayed from the empty account through KuCoin's walked ledger, from the month of its first row, valued at KuCoin's close of each coin on the last day it traded that month (in a month KuCoin has none, at Binance's close; with neither, left out and named) and the ECB USD/CHF rate. Walking the ledger and every KuCoin sync rebuild it | Everywhere before the first recorded snapshot until the ledger is walked and its replay equals what KuCoin holds; after, from the day after it was walked until the first recorded snapshot |
 | OKX | Each coin's balance in the funding and trading accounts and in each isolated margin position at each month-end, as OKX's loaded bills give it, plus what is in Simple Earn and staking, from the month of the first bill, valued at OKX's own month-end index of each coin in USD (in a month OKX has none, at Binance's close) and the ECB USD/CHF rate; a coin renamed 1:1 (TON, now GRAM) keeps its balance. Loading the bills and every OKX sync rebuild it | Everywhere before the first recorded snapshot until the bills are loaded; after, from the day after they were read until the first recorded snapshot, and before the first bill when that bill starts from coins already held |
@@ -351,6 +353,32 @@ It refuses, and stores nothing, a statement with any movement row (replaying row
 headings, a period it cannot read from the name, and a MEXC the app has not read yet. It exits 1 too when prices are
 unreachable: the statement is then stored and `python -m backend.history --reconstruct-only` rebuilds the past. See
 `docs/adr/0018-mexc-past-from-a-spot-statement-with-no-movement.md`.
+
+### Bitget's statement
+
+Bitget's API serves 90 days of history and the exports it offers can hold no transaction, so its past comes from two
+facts: the one deposit the app knows of (the Bitget place's credited transfer, its description starting with the day,
+`YYYY-MM-DD`) and an account statement's report date and total value in USD, read off the PDF. Sync Bitget first (the
+command counts the Spot and Funding coins as the last sync read them), then record the statement on the machine that
+holds the database:
+
+```bash
+.venv/bin/python -m backend.bitget_history <report date YYYY-MM-DD> <total value in USD>
+```
+
+It refuses, and stores nothing, unless the coins read now were worth the total on the report date (check 2) and the
+deposit on its day or the next (check 3), each within the range from the sum of the coins' lowest to the sum of their
+highest daily price on Binance (public candles). The failure names the check. It refuses too a Bitget the app has not
+read, a deposit that is not exactly one, in a dollar coin and dated, and a report date before it.
+
+When both hold, the deposit is read as spent on those coins at once and left untouched since: each month-end from the
+deposit's day until the app first recorded Bitget counts those coins at Bitget's own monthly close
+(`GET /api/v2/spot/market/history-candles`, public, no key; GET requests only). That is worked out, not recorded: the
+page lists the stretch under the curve as partly unexplained, with a sentence saying so. The time before the deposit
+stays "not counted". The coins are kept as they were when the statement was recorded; later coins do not change the
+past, but recording again replaces them with the coins read then. A coin with no price in a month is named and left out of that month. It exits 1 too when prices are unreachable:
+the statement is then stored and `python -m backend.history --reconstruct-only` rebuilds the past. See
+`docs/adr/0019-bitget-past-from-a-statement-and-a-deposit-worked-out.md`.
 
 ### Capital.com statements
 

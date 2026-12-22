@@ -318,7 +318,7 @@ class TestPast:
         with bitget_says(), patch("backend.sources.bitget.rebuild_bitget", side_effect=RuntimeError("boom")):
             assert bitget.sync_bitget(repo, fx_client=MockFXClient()) == 5
 
-        assert "noting Bitget's missing past failed" in caplog.text
+        assert "rebuilding Bitget's past failed" in caplog.text
 
 
 class TestOverview:

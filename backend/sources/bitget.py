@@ -8,8 +8,10 @@ Docs: https://www.bitget.com/api-doc/common/account/All-Account-Balance
 
 A coin no Bitget pair quotes is left out of its account and named in the app log (its ticker only).
 
-Bitget serves only the last 90 days of its activity, so no past can be rebuilt: the app's record of
-Bitget starts the day it is first read (`history.reconstruct.bitget_reconstruction` says so as a gap).
+Bitget serves only the last 90 days of its activity, so no past can be rebuilt from it: the app's record of
+Bitget starts the day it is first read (`history.reconstruct.bitget_reconstruction` says so as a gap), unless an
+account statement is recorded (`python -m backend.bitget_history`). Its past is then valued at Bitget's own monthly
+candles (`get_month_closes`: `GET /api/v2/spot/market/history-candles`, public, no key).
 """
 from __future__ import annotations
 
@@ -19,12 +21,14 @@ import hmac
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from typing import Optional
 
 import requests
 
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
+from backend.history.engine import ms_to_iso
 from backend.history.reconstruct import rebuild_bitget
 from backend.sources.binance import usd_price
 
@@ -40,6 +44,9 @@ KEY_REFUSED_CODES = frozenset({"40006", "40009", "40012", "40014", "40018", "400
 
 ACCOUNT_BALANCES = "/api/v2/account/all-account-balance"
 TICKERS = "/api/v2/spot/market/tickers"
+HISTORY_CANDLES = "/api/v2/spot/market/history-candles"
+NO_SUCH_PAIR = "40034"  # Bitget's answer (HTTP 400) for candles of a pair it does not list
+MAX_CANDLES = 200
 # The accounts read coin by coin, and where each lists its coins.
 COIN_ACCOUNTS = {"spot": "/api/v2/spot/account/assets", "funding": "/api/v2/account/funding-assets"}
 HELD_FIELDS = ("available", "frozen", "locked")
@@ -124,7 +131,32 @@ def get_tickers() -> dict[str, float]:
     return {symbol: price for symbol, price in prices.items() if price > 0}
 
 
-def _account_label(account: str) -> str:
+def get_month_closes(coin: str, now: Optional[datetime] = None) -> dict[str, float]:
+    """Bitget's close of `coin` in USDT in each month that has ended ("YYYY-MM"), from its monthly candles, read
+    without the key; empty when Bitget lists no such pair."""
+    moment = now or datetime.now(timezone.utc)
+    params = {"symbol": f"{coin}USDT", "granularity": "1Mutc", "endTime": str(int(moment.timestamp() * 1000)),
+              "limit": str(MAX_CANDLES)}
+    try:
+        candles = _public_request(HISTORY_CANDLES, params)
+    except requests.HTTPError as exc:
+        if _is_no_such_pair(exc):
+            return {}
+        raise
+    current_month = moment.date().isoformat()[:7]
+    closes = {ms_to_iso(int(candle[0]))[:7]: float(candle[4]) for candle in candles}
+    return {month: close for month, close in closes.items() if month < current_month}
+
+
+def _is_no_such_pair(error: requests.HTTPError) -> bool:
+    try:
+        body = error.response.json() if error.response is not None else {}
+    except ValueError:
+        return False
+    return isinstance(body, dict) and str(body.get("code", "")) == NO_SUCH_PAIR
+
+
+def account_label(account: str) -> str:
     return f"{LABEL} {account.title()}"
 
 
@@ -140,7 +172,7 @@ def _coin_lines(account: str, usd_to_chf: float, tickers: dict[str, float]) -> l
         if usd is None:
             unpriced.append(coin)
             continue
-        line = _holding(f"{_account_label(account)} {coin}", quantity * usd * usd_to_chf, quantity, coin)
+        line = _holding(f"{account_label(account)} {coin}", quantity * usd * usd_to_chf, quantity, coin)
         if line["value_chf"] > 0:  # a few billionths of a coin left behind is not held
             lines.append(line)
     if unpriced:
@@ -158,18 +190,19 @@ def sync_bitget(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] =
         if account in COIN_ACCOUNTS:
             holdings += _coin_lines(account, usd_to_chf, tickers)
         elif usdt > 0:
-            holdings.append(_holding(_account_label(account), usdt * usd_to_chf, usdt, "USDT"))
+            holdings.append(_holding(account_label(account), usdt * usd_to_chf, usdt, "USDT"))
     if not holdings:
         logger.info("No Bitget account holds anything")
-        holdings = [_holding(_account_label("spot"), 0.0, 0.0, "USDT")]
+        holdings = [_holding(account_label("spot"), 0.0, 0.0, "USDT")]
     repo.replace_source_holdings(SOURCE, "api", holdings)
     refresh_past(repo)
     return len(holdings)
 
 
 def refresh_past(repo: SQLiteRepository) -> None:
-    """Say that Bitget's past is unknown. A failure keeps the last note and never fails the sync."""
+    """Rebuild Bitget's past from the recorded statement, or say it is unknown when none is. A failure keeps the last
+    past and never fails the sync."""
     try:
         logger.info("rebuilt %s", rebuild_bitget(repo))
     except Exception:
-        logger.exception("noting Bitget's missing past failed; the last note is kept")
+        logger.exception("rebuilding Bitget's past failed; the last one is kept")

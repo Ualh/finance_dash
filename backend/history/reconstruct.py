@@ -32,8 +32,13 @@ How each account is rebuilt:
 - IBKR: the account's value as IBKR reported it on the last day of each month on or before the
   month-end (`backend.history.ibkr`), from the month the account opened. Deposits are in that value
   as they are in any balance; the Stocks page tells them apart from profit.
-- Bitget: not rebuilt. Bitget serves only 90 days of activity, so before the app first recorded it the
-  balance is a gap, said as such.
+- Bitget: the coins the app read when its account statement was recorded (`backend.history.bitget`, recorded by
+  `python -m backend.bitget_history`, which checks that they fit the statement's total and the first deposit), held in
+  the same quantities at every month-end from the day of that deposit until the app first recorded Bitget, valued at
+  Bitget's own month-end close of each coin (`BitgetPrices`; in a month Bitget has none, like the Binance coins). The
+  coins are worked out, not recorded, and those months are said to be partly unexplained. Before the deposit the balance
+  is a gap, said as such. With no statement recorded, Bitget's API serves only 90 days of activity, so before the app
+  first recorded it the balance is a gap.
 - Bybit: not rebuilt either, and said as a gap before the app first recorded it: Bybit has no history of
   balances to rebuild one from.
 - KuCoin: each coin's balance in each account at each month-end, replayed from the empty account through its ledger
@@ -85,6 +90,7 @@ from backend.database import LIQUIDITY_BUCKET, PARTLY_UNEXPLAINED, UNKNOWN, SQLi
 from backend.fx.service import FrankfurterClient
 from backend.history import binance_export
 from backend.history import bitcoin as bitcoin_history
+from backend.history import bitget as bitget_history
 from backend.history import capital_com as capital_com_history
 from backend.history import coinex as coinex_history
 from backend.history import ibkr as ibkr_history
@@ -129,6 +135,10 @@ WISE_GAP = ("Wise's activity feed does not say which transfers were paid from th
             "balance cannot be followed from here until the first sync.")
 BITGET_GAP = ("Bitget serves only the last 90 days of its activity, so its balance before the app first read it "
               "is unknown.")
+BITGET_BEFORE_DEPOSIT = "Bitget's first known deposit was on {day}, so its balance before that day is unknown."
+BITGET_WORKED_OUT = ("Bitget's balance from {day} is worked out, not recorded: it counts the coins held when its "
+                     "statement of {report} was recorded, which fit that statement and its first deposit, but no "
+                     "record shows the days between.")
 BYBIT_GAP = ("Bybit offers no past balances, so its balance before the app first read "
              "it is unknown.")
 KUCOIN_GAP = ("KuCoin's ledger is not loaded (python -m backend.kucoin_history), so its balance before the app first "
@@ -717,8 +727,28 @@ def unrebuildable_reconstruction(source: str, gap: str, read: bool, horizon: Hor
     return result
 
 
-def bitget_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
-    return unrebuildable_reconstruction("bitget", BITGET_GAP, read, horizon)
+def _long_date(day: str) -> str:
+    moment = _day(day)
+    return f"{moment.day} {moment:%B %Y}"
+
+
+def bitget_reconstruction(statement: Optional[bitget_history.Statement], read: bool, prices: PriceBook,
+                          horizon: Horizon) -> Reconstruction:
+    """Each month-end's coins as the statement was recorded with them, from the day of the deposit they were bought
+    with, said to be worked out; a gap when no statement is recorded."""
+    if statement is None:
+        return unrebuildable_reconstruction(bitget_history.SOURCE, BITGET_GAP, read, horizon)
+    result = Reconstruction(bitget_history.SOURCE)
+    first_day = _day(statement.start)
+    result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()),
+                   BITGET_BEFORE_DEPOSIT.format(day=_long_date(statement.start)))
+    result.add_gap(statement.start, horizon.last_unknown_day,
+                   BITGET_WORKED_OUT.format(day=_long_date(statement.start), report=_long_date(statement.report_date)),
+                   PARTLY_UNEXPLAINED)
+    coins = {coin: float(quantity) for coin, quantity in statement.coins.items()}
+    for day in month_ends(first_day, horizon.stop):
+        _value_coins(result, coins, day, prices)
+    return result
 
 
 def bybit_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
@@ -730,11 +760,6 @@ def blofin_reconstruction(read: bool, horizon: Horizon) -> Reconstruction:
 
 
 # --- MEXC -----------------------------------------------------------------------------------
-
-def _long_date(day: str) -> str:
-    moment = _day(day)
-    return f"{moment.day} {moment:%B %Y}"
-
 
 def mexc_reconstruction(statement: Optional[mexc_history.Statement], read: bool, prices: PriceBook,
                         horizon: Horizon) -> Reconstruction:
@@ -957,6 +982,12 @@ def _kucoin_month_closes(coin: str) -> dict[str, float]:
     return kucoin_api.get_month_closes(coin)
 
 
+def _bitget_month_closes(coin: str) -> dict[str, float]:
+    from backend.sources import bitget as bitget_api  # it rebuilds Bitget's past with this module: imported late
+
+    return bitget_api.get_month_closes(coin)
+
+
 def _mexc_month_closes(coin: str) -> dict[str, float]:
     from backend.sources import mexc as mexc_api  # it rebuilds MEXC's past with this module, so it is imported late
 
@@ -1001,6 +1032,14 @@ class KucoinPrices(ExchangePrices):
         super().__init__(market, closes)
 
 
+class BitgetPrices(ExchangePrices):
+    """Bitget's own close of each coin in USDT at the end of each month, counted as USD as the sync counts Bitget's
+    USDT prices."""
+
+    def __init__(self, market: PriceBook, closes: Callable[[str], dict[str, float]] = _bitget_month_closes) -> None:
+        super().__init__(market, closes)
+
+
 class MexcPrices(ExchangePrices):
     """MEXC's own close of each coin in USDT at the end of each month, counted as USD as the sync counts MEXC's USDT
     prices."""
@@ -1041,7 +1080,8 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
     rebuilt = [
         neon_reconstruction(repo.list_neon_transactions(), anchor_date, anchor_amount, horizons["neon"]),
         binance_reconstruction(binance_history(repo), prices, horizons["binance"], stored_export(repo)),
-        bitget_reconstruction("bitget" in repo.list_sources(), horizons["bitget"]),
+        bitget_reconstruction(bitget_history.stored_statement(repo), "bitget" in repo.list_sources(), BitgetPrices(prices),
+                              horizons[bitget_history.SOURCE]),
         bybit_reconstruction("bybit" in repo.list_sources(), horizons["bybit"]),
         kucoin_reconstruction(kucoin_history.stored_ledger(repo), "kucoin" in repo.list_sources(), KucoinPrices(prices),
                               horizons["kucoin"]),
@@ -1088,9 +1128,15 @@ def _rebuild_unrebuildable(repo: SQLiteRepository, source: str, gap: str, today:
     return rebuilt.line()
 
 
-def rebuild_bitget(repo: SQLiteRepository, today: Optional[date] = None) -> str:
-    """Replace only Bitget's note that its past is unknown. The sync runs it."""
-    return _rebuild_unrebuildable(repo, "bitget", BITGET_GAP, today)
+def rebuild_bitget(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
+    """Replace only Bitget's reconstructed past, from its stored statement, or its note that the past is unknown when
+    none is stored. Recording a statement and the sync run it."""
+    today = today or datetime.now(timezone.utc).date()
+    horizon = Horizon(repo.first_recorded_snapshot_dates().get(bitget_history.SOURCE), today)
+    rebuilt = bitget_reconstruction(bitget_history.stored_statement(repo), bitget_history.SOURCE in repo.list_sources(),
+                                    prices or BitgetPrices(MarketPrices(repo)), horizon)
+    repo.replace_reconstruction(list(_points(rebuilt)), [asdict(g) for g in rebuilt.gaps], source=rebuilt.source)
+    return rebuilt.line()
 
 
 def rebuild_bybit(repo: SQLiteRepository, today: Optional[date] = None) -> str:
