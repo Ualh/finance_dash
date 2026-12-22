@@ -22,10 +22,17 @@ from backend.history.reconstruct import PriceBook, rebuild_coinex
 from backend.sources import binance
 
 SOURCE = coinex_history.SOURCE
+
+
+def _shown_account(name: str) -> str:
+    """CoinEx's account name as the page shows it: "Spot Account" is "Spot"."""
+    return name.removesuffix(" Account")
+
+
 ACCOUNT = ExportedAccount(
     source=SOURCE, label="CoinEx", ledger="balance history export", store=coinex_history.store,
     stored=coinex_history.stored_entries, rebuild=rebuild_coinex,
-    empty_account="Spot", shown_account=lambda name: name.removesuffix(" Account"),  # "Spot Account" is "Spot"
+    empty_account="Spot", shown_account=_shown_account,
 )
 
 

@@ -16,7 +16,7 @@ import requests
 from backend.assets import USD_STABLECOINS
 from backend.database import SQLiteRepository
 from backend.fx.service import FrankfurterClient, get_fx_rate
-from backend.history.balances import ROUNDING, Entry, held_on
+from backend.history.balances import ROUNDING, Entry, held_on, in_words
 from backend.history.reconstruct import PriceBook, PriceUnavailable
 from backend.snapshots import record_snapshot
 from backend.sources import binance
@@ -69,11 +69,14 @@ class ExportedAccount:
         lines, unpriced = [], []
         for (account, coin), quantity in held.items():
             usd = binance.usd_price(coin, tickers)
-            if usd is None:
+            if coin == "CHF":
+                value_chf = quantity
+            elif usd is None:
                 unpriced.append(coin)
+                continue
             else:
-                lines.append(_holding(f"{self.label} {self.shown_account(account)} {coin}",
-                                      quantity * usd * usd_to_chf, quantity, coin))
+                value_chf = quantity * usd * usd_to_chf
+            lines.append(_holding(f"{self.label} {self.shown_account(account)} {coin}", value_chf, quantity, coin))
         return lines, sorted(set(unpriced))
 
     def _nothing_held(self) -> dict:
@@ -112,8 +115,7 @@ class ExportedAccount:
         unpriced = sorted(held - counted)
         text = f"From {self.label}'s {self.ledger}."
         if unpriced:
-            names = ", ".join(unpriced[:-1]) + f" and {unpriced[-1]}" if len(unpriced) > 1 else unpriced[0]
             many = len(unpriced) > 1
-            text += (f" {names} {'have' if many else 'has'} no price on Binance, so "
+            text += (f" {in_words(unpriced)} {'have' if many else 'has'} no price on Binance, so "
                      f"{'they count' if many else 'it counts'} as zero.")
         return text + " Its past counts a coin only in the months Binance priced it."

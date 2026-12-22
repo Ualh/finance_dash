@@ -34,12 +34,12 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from itertools import groupby
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from openpyxl import load_workbook
 
 from backend.database import SQLiteRepository
-from backend.history.balances import ROUNDING, Entry, entries_of, records_of
+from backend.history.balances import ROUNDING, Entry, in_words, store_ledger, stored_ledger
 
 SOURCE = "swissborg"
 DATASET = "account_statement"
@@ -55,8 +55,8 @@ INVESTED = re.compile(r"^Investment into ([0-9]+) Shares\b")
 EXCHANGED = re.compile(r"^Exchanged (?:to|from) ([0-9.]+) ([A-Za-z0-9]+)\b")
 # Shares bought through SwissBorg: held, with no market price.
 SHARES = "SHARES"
-# SwissBorg's name for a coin -> Binance's ticker, each proven by the CHF value SwissBorg gave a trade of it matching
-# Binance's price that hour.
+# SwissBorg's name for a coin -> Binance's ticker, each checked by comparing SwissBorg's own fiat value of a trade with
+# Binance's price at that hour. A name not proven that way keeps SwissBorg's name, and no price.
 NAMES = {"BITTENSOR": "TAO", "ETHENA": "ENA", "HYPERLIQUID": "HYPE"}
 
 
@@ -89,6 +89,11 @@ def _number(value: object, row: int, column: str) -> Decimal:
     return number
 
 
+class _Exchanged(NamedTuple):
+    amount: Decimal
+    coin: str
+
+
 @dataclass(frozen=True)
 class _Row:
     number: int
@@ -99,10 +104,10 @@ class _Row:
     net: Decimal
     note: str
 
-    def exchanged(self) -> Optional[tuple[Decimal, str]]:
-        """The amount and coin a Buy came from or a Sell went to, as its note gives them."""
+    def exchanged(self) -> Optional[_Exchanged]:
+        """What a Buy came from or a Sell went to, as its note gives it."""
         found = EXCHANGED.match(self.note)
-        return (Decimal(found[1]), ticker(found[2])) if found else None
+        return _Exchanged(Decimal(found[1]), ticker(found[2])) if found else None
 
     def refused(self, why: str) -> ValueError:
         return ValueError(f"row {self.number}: {why}")
@@ -118,23 +123,22 @@ class _Deals:
 
     def spends(self, row: _Row) -> bool:
         """True for the deal's own trade out of the coin, or its entry fee: the Subscription already took it."""
-        spent = row.fee if row.note == ENTRY_FEE else row.gross
-        if row.kind not in ("Sell", "Withdrawal") or spent > self.unspent + ROUNDING:
+        entry_fee = row.kind == "Withdrawal" and row.note == ENTRY_FEE
+        into = row.exchanged() if row.kind == "Sell" else None
+        spent = row.fee if entry_fee else row.gross
+        if not (entry_fee or into) or spent > self.unspent + ROUNDING:
             return False
-        if row.kind == "Sell":
-            into = row.exchanged()
-            if into is None:
-                return False
-            self.bought[into[1]] += into[0]
+        if into:
+            self.bought[into.coin] += into.amount
         self.unspent -= spent
         return True
 
     def earns(self, row: _Row) -> bool:
         """True for the deal's own trade back into the coin: its Redemption brings it."""
         source = row.exchanged() if row.kind == "Buy" else None
-        if source is None or source[0] > self.bought[source[1]] + ROUNDING:
+        if source is None or source.amount > self.bought[source.coin] + ROUNDING:
             return False
-        self.bought[source[1]] -= source[0]
+        self.bought[source.coin] -= source.amount
         self.proceeds += row.net
         return True
 
@@ -225,6 +229,9 @@ def _entries(rows: list[tuple], header: int) -> list[Entry]:
         if not _text(name):
             raise ValueError(f"row {number}: the currency is required")
         at = _time(at, number)
+        if entries and at < entries[-1].at:
+            raise ValueError(f"row {number}: {at} comes before the row above it; the statement lists its rows oldest "
+                             "first")
         row = _Row(number, _text(kind), ticker(_text(name)), _number(gross, number, "Gross amount"),
                    _number(fee, number, "Fee"), _number(net, number, "Net amount"), _text(note))
         for coin, change in ledger.changes(row):
@@ -240,10 +247,8 @@ def _refuse_a_late_start(entries: list[Entry]) -> None:
         ends_with = {entry.coin: entry.balance for entry in moment}
         short.update(coin for coin, balance in ends_with.items() if balance < -ROUNDING)
     if short:
-        coins = sorted(short)
-        names = ", ".join(coins[:-1]) + f" and {coins[-1]}" if len(coins) > 1 else coins[0]
         raise ValueError(f"the statement must start earlier: it starts on {entries[0].day}, when the account already "
-                         f"held {names}, whose rows here take them below zero. Export the account statement again "
+                         f"held {in_words(sorted(short))}, whose rows here take them below zero. Export the account statement again "
                          "from the account's first day and import that file.")
 
 
@@ -263,9 +268,9 @@ def read_export(path: Path) -> list[Entry]:
 
 def store(repo: SQLiteRepository, entries: list[Entry]) -> None:
     """Make `entries` the whole stored statement, dropping the one stored before."""
-    repo.replace_history_groups(SOURCE, DATASET, {"export": records_of(entries)})
+    store_ledger(repo, SOURCE, DATASET, entries)
 
 
 def stored_entries(repo: SQLiteRepository) -> list[Entry]:
     """The stored statement, oldest first."""
-    return entries_of(repo.list_history_records(SOURCE, DATASET))
+    return stored_ledger(repo, SOURCE, DATASET)

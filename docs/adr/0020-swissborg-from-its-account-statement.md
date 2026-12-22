@@ -29,10 +29,13 @@ price for listed and counted as zero; today's snapshot recorded; the past rebuil
   Redemption brings the coin back. The reader leaves out those trades and that fee. It recognises them by their shape:
   a Sell within what the deals left unspent, a Buy from a coin the deals bought, and a redemption whose gross matches
   what was left unspent, what was earned, or both. Anything else is refused.
+  The limit: an ordinary Sell of that coin made while a deal still holds unspent money, and that fits within it,
+  looks the same as the deal's own trade. It is taken for the deal's. If it was not, a later Redemption no longer
+  matches, and the statement is refused rather than stored wrong.
 - **A share purchase is paid once.** A "Withdrawal for investment" takes the cash; the later Buy noted "Investment
   into N Shares" of the same amount brings the shares, not the cash. The shares are listed as held, with no price.
 - **Coin names.** A coin SwissBorg names differently from Binance is read under Binance's ticker. Each mapping is kept
-  only after a trade's own fiat value in the statement matched Binance's price at that hour. Coins without such proof
+  only once SwissBorg's own fiat value of a trade matched Binance's price at that hour. Coins without such proof
   stay under SwissBorg's name, with no price. BORG, SwissBorg's own coin, is on none of the exchanges the app reads,
   so it counts as zero and the page says so.
 - **A check, not a second source.** `--check <file.json>` compares the statement with the end balances of the app's PDF

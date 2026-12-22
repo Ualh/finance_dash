@@ -48,7 +48,7 @@ UNKNOWN_INCOME = {
     "mexc": "MEXC's income cannot be worked out from what is stored.",
     "blofin": "BloFin's income cannot be worked out from what is stored.",
     coinex.SOURCE: "CoinEx's income cannot be worked out from its export.",
-    swissborg.SOURCE: "SwissBorg's income cannot be worked out from its statement yet.",
+    swissborg.SOURCE: "SwissBorg's income cannot be worked out from its statement.",
     "ibkr": "IBKR's income cannot be worked out from what is stored.",
     WALLETS: "Bitcoin in a wallet pays no income the app reads.",
     "capital_com": "A trading account: what its trading made is its profit, not income.",

@@ -233,6 +233,19 @@ class TestReadStatement:
         with pytest.raises(ValueError, match="row 15: Net amount 'Infinity' is not a number"):
             swissborg_history.read_export(statement(tmp_path, [endless]))
 
+    def test_withdrawals_and_fees_of_a_subscribed_coin_still_count_while_its_deal_is_open(self, tmp_path):
+        rows = [row("2025-01-05 09:00:00", "Deposit", "USDC", 100.0, 0.0, 100.0),
+                row("2025-01-06 09:00:00", "Subscription", "USDC", 50.0, 0.0, 50.0, "Alpha subscription"),
+                row("2025-01-07 09:00:00", "Withdrawal", "USDC", 0.0, 1.0, -1.0, "Periodic fee"),
+                row("2025-01-08 09:00:00", "Withdrawal", "USDC", 20.0, 1.0, 19.0)]
+        assert held(swissborg_history.read_export(statement(tmp_path, rows))) == {"USDC": Decimal("29")}
+
+    def test_rows_out_of_order_are_refused(self, tmp_path):
+        rows = [row("2025-01-05 09:00:00", "Deposit", "USDT", 10.0, 0.0, 10.0),
+                row("2025-01-04 09:00:00", "Deposit", "USDT", 10.0, 0.0, 10.0)]
+        with pytest.raises(ValueError, match="row 16: 2025-01-04 09:00:00 comes before the row above it"):
+            swissborg_history.read_export(statement(tmp_path, rows))
+
     def test_a_sell_of_a_subscribed_coin_into_nothing_named_is_an_ordinary_sell(self, tmp_path):
         rows = [row("2025-01-05 09:00:00", "Deposit", "USDC", 100.0, 0.0, 100.0),
                 row("2025-01-06 09:00:00", "Subscription", "USDC", 50.0, 0.0, 50.0, "Alpha subscription"),
@@ -293,6 +306,13 @@ class TestImport:
         assert {h["source_type"] for h in repo.list_holdings()} == {"statement"}
         recorded = [(s["snapshot_date"], s["reconstructed"]) for s in repo.list_snapshots() if s["source"] == "swissborg"]
         assert recorded == [("2025-01-31", True), ("2025-02-28", True), ("2025-03-31", True), ("2025-04-20", False)]
+
+    def test_swiss_francs_held_count_at_their_face_value(self, tmp_path, repo):
+        rows = [row("2025-01-05 09:00:00", "Deposit", "CHF", 40.0, 0.0, 40.0)]
+        imported = swissborg.import_export(repo, statement(tmp_path, rows), FakeFX(), tickers({}), FakePrices())
+
+        assert [(h["label"], h["value_chf"]) for h in repo.list_holdings()] == [("SwissBorg Wallet CHF", 40.0)]
+        assert imported.unpriced == []
 
     def test_a_later_statement_replaces_the_one_before_whole(self, tmp_path, repo):
         swissborg.import_export(repo, statement(tmp_path, MOVES), FakeFX(), tickers({}), FakePrices())

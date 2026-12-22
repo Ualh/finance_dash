@@ -18,7 +18,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from backend.database import SQLiteRepository
-from backend.history.balances import Entry, check_balances, entries_of, records_of
+from backend.history.balances import Entry, check_balances, store_ledger, stored_ledger
 
 SOURCE = "coinex"
 DATASET = "balance_history"
@@ -80,9 +80,9 @@ def read_export(path: Path) -> list[Entry]:
 
 def store(repo: SQLiteRepository, entries: list[Entry]) -> None:
     """Make `entries` the whole stored export, dropping the one stored before."""
-    repo.replace_history_groups(SOURCE, DATASET, {"export": records_of(entries)})
+    store_ledger(repo, SOURCE, DATASET, entries)
 
 
 def stored_entries(repo: SQLiteRepository) -> list[Entry]:
     """The stored export, oldest first."""
-    return entries_of(repo.list_history_records(SOURCE, DATASET))
+    return stored_ledger(repo, SOURCE, DATASET)

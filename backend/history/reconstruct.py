@@ -97,10 +97,10 @@ from backend.history import bitget as bitget_history
 from backend.history import capital_com as capital_com_history
 from backend.history import coinex as coinex_history
 from backend.history import ibkr as ibkr_history
-from backend.history import swissborg as swissborg_history
 from backend.history import kucoin as kucoin_history
 from backend.history import mexc as mexc_history
 from backend.history import okx as okx_history
+from backend.history import swissborg as swissborg_history
 from backend.history.balances import Entry, held_before_export, held_on
 from backend.history.earn import STABLECOINS, UndatedReward
 from backend.history.engine import date_to_ms, ms_to_iso

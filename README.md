@@ -479,7 +479,7 @@ after the import, as a reminder to export again. See
 ### SwissBorg (from its account statement)
 
 SwissBorg has no API, so SwissBorg is read from the account statement its mobile app exports: Profile › Account
-Statement, format "Excel File", **from the account's first day** to yesterday. Keep the file outside the repository
+Statement, format "Excel File", **from the account's first day** on. Keep the file outside the repository
 and import it on the machine that holds the database:
 
 ```bash
