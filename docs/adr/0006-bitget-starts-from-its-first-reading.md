@@ -2,7 +2,8 @@
 
 ## Status
 
-accepted
+accepted; amended by ADR 0019: a recorded account statement and deposit move the start of Bitget's past back to the
+deposit's day, said to be worked out
 
 ## Context & decision
 
