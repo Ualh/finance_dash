@@ -392,7 +392,7 @@ class TestCurve:
             {"month": "2026-10", "date": "2026-10-31", "total_chf": 2_350.0, "reconstructed": True, "missing": [], "partly_unexplained": []},
             {"month": "2026-11", "date": "2026-11-20", "total_chf": 3_000.0, "reconstructed": False, "missing": [], "partly_unexplained": []},
         ]
-        assert history["change_since_last_month"] == {"amount_chf": 650.0, "since": "2026-10-31", "pct": 27.66}
+        assert history["change_since_last_month"] == {"amount_chf": 650.0, "since": "2026-10-31", "pct": 27.66, "left_out": []}
 
     def test_a_recorded_total_with_no_source_rows_is_not_counted(self, repo):
         # Such a total cannot be told apart from a hidden source's figure.

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ACCOUNT_PAGE, classLabel, classShare, dashboardView } from "./assetClasses.ts";
+import { ACCOUNT_PAGE, classLabel, classShare, dashboardView, leftOutNames } from "./assetClasses.ts";
 import type { DashboardResponse, SourceInfo } from "./types.ts";
 
 const source = (name: string, assetClass: string, total: number): SourceInfo => ({
@@ -26,7 +26,7 @@ const gap = (name: string) => ({ source: name, label: name, start: null, end: "2
 const data: DashboardResponse = {
   total_chf: 3000,
   buckets: { available: 2000, invested: 1000, locked: 0 },
-  change_since_last_month: { amount_chf: 40, since: "2026-11-30", pct: 2.7 },
+  change_since_last_month: { amount_chf: 40, since: "2026-11-30", pct: 2.7, left_out: [] },
   history: [{ month: "2026-12", date: "2026-12-03", total_chf: 3000, reconstructed: false, missing: [] }],
   history_gaps: [gap("wise")],
   classes: [
@@ -40,7 +40,7 @@ const data: DashboardResponse = {
     {
       asset_class: "crypto",
       total_chf: 1000,
-      change_since_last_month: { amount_chf: -12, since: "2026-11-30", pct: -2.5 },
+      change_since_last_month: { amount_chf: -12, since: "2026-11-30", pct: -2.5, left_out: [] },
       history: [{ month: "2026-12", date: "2026-12-03", total_chf: 1000, reconstructed: false, missing: [] }],
       history_gaps: [],
     },
@@ -87,4 +87,15 @@ test("a share is a whole percent, and none when it means nothing", () => {
 
 test("an account opens the page of what it holds or made: a trading account its trading page", () => {
   assert.deepEqual(ACCOUNT_PAGE, { binance: "/crypto", ibkr: "/stocks", capital_com: "/trading" });
+});
+
+test("the change names the accounts it leaves out by their labels", () => {
+  const change = (leftOut: string[]) => ({ amount_chf: -5, since: "2026-11-30", pct: -1, left_out: leftOut });
+  const sources = { bitget: { ...source("bitget", "crypto", 40), label: "Bitget" }, mexc: { ...source("mexc", "crypto", 15), label: "MEXC" },
+    bybit: { ...source("bybit", "crypto", 30), label: "Bybit" } };
+  assert.equal(leftOutNames(change([]), sources), null);
+  assert.equal(leftOutNames(change(["mexc"]), sources), "MEXC");
+  assert.equal(leftOutNames(change(["bitget", "mexc"]), sources), "Bitget and MEXC");
+  assert.equal(leftOutNames(change(["bitget", "bybit", "mexc"]), sources), "Bitget, Bybit and MEXC");
+  assert.equal(leftOutNames(change(["kraken"]), sources), "kraken");
 });

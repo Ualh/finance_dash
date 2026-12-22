@@ -74,6 +74,11 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
     gap on that day; a month every source misses has no value (`total_chf` is None).
     `partly_unexplained` names the sources counted that day whose value the stored activity does not
     wholly explain.
+
+    The change since last month compares only the accounts that had a value at the end of last
+    month: an account first counted since then (read for the first time, or unknown on that day)
+    is taken out of the current total, so it never reads as new money, and `left_out` names it.
+    An account counted then and holding nothing now counts as zero now.
     """
     today = today or datetime.now(timezone.utc).date()
     current_month = today.strftime("%Y-%m")
@@ -86,6 +91,7 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
     hidden: dict[str, float] = defaultdict(float)
     covered: dict[str, set[str]] = defaultdict(set)
     in_class: dict[str, float] = defaultdict(float)
+    present: dict[str, set[str]] = defaultdict(set)
     rebuilt: dict[str, dict[str, dict]] = defaultdict(dict)
     for snap in repo.list_snapshots():  # ordered by date, so the last one of a month wins
         day = snap["snapshot_date"]
@@ -101,6 +107,7 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
             covered[day].add(snap["source"])
             if counted(snap["source"], snap["asset_class"]):
                 in_class[day] += snap["total_chf"]
+                present[day].add(snap["source"])
     recorded = {day[:7]: {**snap, "total_chf": round(snap["total_chf"] - hidden.get(day, 0.0)
                                                      if asset_class is None else in_class.get(day, 0.0), 2)}
                 for day, snap in totals.items() if day in covered}
@@ -108,6 +115,7 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
     gaps = _gaps_before_recording(shown_gaps, repo.first_recorded_snapshot_dates())
 
     months = []
+    valued_in: dict[str, set[str]] = {}
     first_held = {day[:7] for day in in_class} if asset_class else set(recorded)
     with_data = sorted(m for m in {*first_held, *rebuilt} if m < current_month)
     month = with_data[0] if with_data else current_month
@@ -119,6 +127,7 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
             day = max([s["snapshot_date"] for s in filled] + ([snap["snapshot_date"]] if snap else []))
             total = round((snap["total_chf"] if snap else 0.0) + sum(s["total_chf"] for s in filled), 2)
             months.append(_point(month, day, total, bool(filled), gaps))
+            valued_in[month] = (present[snap["snapshot_date"]] if snap else set()) | {s["source"] for s in filled}
         elif _unknown_on(month_end(month).isoformat(), gaps):
             months.append(_point(month, month_end(month).isoformat(), None, False, gaps))
         month = next_month(month)
@@ -128,10 +137,15 @@ def monthly_history(repo: SQLiteRepository, current_total: float, today: Optiona
 
     change = None
     if previous is not None:
+        now = {source: info["total_chf"] for source, info in repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES)["sources"].items()
+               if counted(source) and info["total_chf"]}
+        left_out = sorted(source for source in now if source not in valued_in[previous["month"]])
+        compared = current_total - sum(now[source] for source in left_out)
         change = {
-            "amount_chf": round(current_total - previous["total_chf"], 2),
+            "amount_chf": round(compared - previous["total_chf"], 2),
             "since": previous["date"],
-            "pct": round((current_total - previous["total_chf"]) / previous["total_chf"] * 100, 2)
+            "pct": round((compared - previous["total_chf"]) / previous["total_chf"] * 100, 2)
             if previous["total_chf"] else None,
+            "left_out": left_out,
         }
     return {"months": months, "change_since_last_month": change, "gaps": gaps}

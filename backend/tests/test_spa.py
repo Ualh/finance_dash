@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -29,12 +30,23 @@ def client(monkeypatch):
             yield c
 
 
-@pytest.mark.parametrize("path", ["/settings", "/update", "/crypto", "/trading", "/", "/settings/"])
+@pytest.mark.parametrize("path", ["/settings", "/update", "/crypto", "/trading", "/stocks", "/net-worth", "/", "/settings/"])
 def test_browser_navigation_to_a_client_route_gets_the_app(client, path):
     """Regression: refreshing or opening /settings directly returned {"detail":"Not Found"}."""
     resp = client.get(path, headers=BROWSER)
     assert resp.status_code == 200
     assert resp.text == "<html>spa</html>"
+
+
+APP_ROUTES = Path(__file__).resolve().parents[2] / "frontend" / "src" / "App.tsx"
+
+
+def test_no_page_shares_its_path_with_an_api_route():
+    """Regression: GET /stocks answered with JSON, so opening the Stocks page from a link showed raw data."""
+    pages = set(re.findall(r'<Route path="([^"]+)"', APP_ROUTES.read_text()))
+    assert {"/", "/crypto", "/stocks"} <= pages
+    api_gets = {route.path for route in api.app.routes if "GET" in getattr(route, "methods", ())}
+    assert pages & api_gets == set()
 
 
 def test_static_asset_is_served(client):

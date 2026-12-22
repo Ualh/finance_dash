@@ -103,15 +103,21 @@ def _today() -> date_type:
     return datetime.now(timezone.utc).date()
 
 
+def _class_totals(sources: dict[str, dict]) -> dict[str, float]:
+    """Each asset class the shown accounts hold, with its total: an account counts whole under its class."""
+    totals: dict[str, float] = {}
+    for info in sources.values():
+        totals[info["asset_class"]] = totals.get(info["asset_class"], 0.0) + (info["total_chf"] or 0.0)
+    return totals
+
+
 def _class_views(repo: SQLiteRepository, sources: dict[str, dict], today: date_type) -> list[dict]:
     """Each asset class the shown accounts hold: its total, change since last month, curve and gaps.
 
     An account counts whole under its class (`account_classes`), so a class's total is the sum of its
     accounts. Classes come in the fixed order of `LIQUIDITY_BUCKET`.
     """
-    totals: dict[str, float] = {}
-    for info in sources.values():
-        totals[info["asset_class"]] = totals.get(info["asset_class"], 0.0) + (info["total_chf"] or 0.0)
+    totals = _class_totals(sources)
     views = []
     for asset_class in sorted(totals, key=lambda c: (list(LIQUIDITY_BUCKET).index(c) if c in LIQUIDITY_BUCKET
                                                      else len(LIQUIDITY_BUCKET), c)):
@@ -218,10 +224,16 @@ def overview(repo: Annotated[SQLiteRepository, Depends(get_repository)], currenc
 
 @app.get("/coins")
 def coins(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
-    """Every Binance coin held now: quantity, worth and cost in CHF, and how it got there."""
+    """Every Binance coin held now: quantity, worth and cost in CHF, and how it got there.
+
+    `crypto_chf` is the whole of the crypto, Binance and every other account counted under crypto,
+    the same figure as the dashboard's crypto class.
+    """
     balances = repo.list_coin_balances()
     histories = repo.list_coin_history()
+    sources = _source_infos(repo, repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES), _today())
     return {
+        "crypto_chf": round(_class_totals(sources).get("crypto", 0.0), 2),
         "coins": coin_positions(balances, histories),
         "synced_at": max((b["synced_at"] for b in balances), default=None),
         "rebuilt_at": max((h["rebuilt_at"] for h in histories), default=None),
@@ -271,7 +283,7 @@ def _ibkr_worth(repo: SQLiteRepository) -> Optional[float]:
     return round(sum(values), 2) if values else None
 
 
-@app.get("/stocks")
+@app.get("/stocks/holdings")
 def stocks(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     """The IBKR account (worth, money put in, cash) and every stock in it: quantity, worth and cost in CHF."""
     positions = repo.list_stock_positions()

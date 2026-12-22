@@ -200,7 +200,9 @@ little early.
 
 ### Crypto page
 
-`/crypto` (tap Binance on the dashboard) lists every Binance coin held, largest first: what it
+`/crypto` (tap Binance on the dashboard) opens on the whole of the crypto (`crypto_chf` in
+`GET /coins`, the dashboard's crypto class: Binance, the wallets and the other exchanges). Under it,
+Binance's own worth, cost and change, then every Binance coin held, largest first: what it
 is worth now, what it cost in CHF, and how it got there (bought, converted, deposited,
 withdrawn, rewards, and what is not in the history). Coins worth under CHF 1 fold into one
 line. What is held comes from every sync (Spot and Earn, at the latest price); the story and
@@ -435,7 +437,8 @@ nothing is stored if any cost is invalid (a name is needed, and an amount above 
 
 ### Stocks page
 
-`/stocks` (tap IBKR on the dashboard, or *Stocks* in the stock view) shows the IBKR account the
+`/stocks` (tap IBKR on the dashboard, or *Stocks* in the stock view; its data is `GET /stocks/holdings`,
+since a page and an API route never share a path) shows the IBKR account the
 way the Crypto page shows coins. At the top: what the account is worth, what was **put in**
 (money deposited less money taken out, each in CHF at its day's rate) and the difference, with
 that difference drawn month by month since the account opened. A deposit raises the worth and
@@ -657,7 +660,10 @@ holding typed by hand or loaded from a statement (`kind` `statement`: Capital.co
 `stale` list means nothing needs attention.
 
 Every change (sync, manual value) rewrites today's snapshot, so the curve and
-"since last month" move with it.
+"since last month" move with it. "Since last month" compares only the accounts that had a value at
+the end of last month: an account with no value then (read for the first time since, or unknown on
+that day) is left out of the change and named under it ("Without Bitget and MEXC, unknown on 30 Nov"),
+so it never reads as new money. An account emptied since then counts as zero now.
 
 ## Configuration
 

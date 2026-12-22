@@ -162,7 +162,7 @@ class TestHiddenSources:
         with freeze_time("2026-12-01 06:00:00"):
             add_manual(client, 1_100)
             d = client.get("/dashboard").json()
-        assert d["change_since_last_month"] == {"amount_chf": 100.0, "since": "2026-11-30", "pct": 10.0}
+        assert d["change_since_last_month"] == {"amount_chf": 100.0, "since": "2026-11-30", "pct": 10.0, "left_out": []}
         assert [p["total_chf"] for p in d["history"]] == [1_000.0, 1_100.0]
 
     def test_a_month_that_only_they_recorded_is_not_on_the_curve(self, client):

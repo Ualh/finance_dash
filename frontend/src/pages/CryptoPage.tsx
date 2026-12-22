@@ -50,7 +50,7 @@ const CoinRow: React.FC<{ coin: CoinPosition }> = ({ coin }) => {
   );
 };
 
-/** Every Binance coin held: what it is worth, what it cost, and how it got there; then the wallets and the other exchanges. */
+/** All the crypto held, then every Binance coin: what it is worth, what it cost, and how it got there; then the wallets and the other exchanges. */
 const CryptoPage: React.FC = () => {
   const api = useApiClient();
   const [data, setData] = useState<CoinsResponse | null>(null);
@@ -67,39 +67,42 @@ const CryptoPage: React.FC = () => {
     <div className="mx-auto max-w-xl space-y-8">
       <h2 className="text-sm font-medium text-slate-500 dark:text-slate-400">Crypto</h2>
 
-      <DataState
-        loading={!data && !error}
-        error={error}
-        empty={data !== null && data.coins.length === 0}
-        emptyMessage="No coins yet: they appear after the next sync."
-      >
+      <DataState loading={!data && !error} error={error} empty={false}>
         {data && (
           <>
             <section>
               <p className="text-4xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-slate-50">
-                {formatMoney(totals.worth_chf)}
+                {formatMoney(data.crypto_chf)}
               </p>
-              <p className="mt-1 text-sm font-medium tabular-nums text-slate-500 dark:text-slate-400">
-                Cost {formatMoney(totals.cost_chf)} · <Change amount={totals.change_chf} />
-              </p>
-              {data.synced_at && (
-                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                  Synced {formatMoment(data.synced_at, new Date())}
-                </p>
-              )}
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Binance, the wallets and the other exchanges</p>
             </section>
 
             <section>
-              {shown.map((coin) => (
-                <CoinRow key={coin.asset} coin={coin} />
-              ))}
-              {small && (
-                <Row
-                  mark={<Mark icon={null} letter={String(small.count)} />}
-                  name="Small coins"
-                  detail={small.assets.join(", ")}
-                  worth={small.worth_chf}
-                />
+              <h3 className="mb-1 text-sm font-medium text-slate-500 dark:text-slate-400">Binance</h3>
+              {data.coins.length === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400">No coins yet: they appear after the next sync.</p>
+              ) : (
+                <>
+                  <p className="text-sm font-medium tabular-nums text-slate-700 dark:text-slate-200">
+                    {formatMoney(totals.worth_chf)} · Cost {formatMoney(totals.cost_chf)} · <Change amount={totals.change_chf} />
+                  </p>
+                  {data.synced_at && (
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Synced {formatMoment(data.synced_at, new Date())}</p>
+                  )}
+                  <div className="mt-2">
+                    {shown.map((coin) => (
+                      <CoinRow key={coin.asset} coin={coin} />
+                    ))}
+                    {small && (
+                      <Row
+                        mark={<Mark icon={null} letter={String(small.count)} />}
+                        name="Small coins"
+                        detail={small.assets.join(", ")}
+                        worth={small.worth_chf}
+                      />
+                    )}
+                  </div>
+                </>
               )}
             </section>
           </>

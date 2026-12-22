@@ -421,7 +421,23 @@ class TestCoinsEndpoint:
         assert body["synced_at"] is not None and body["rebuilt_at"] is not None
 
     def test_nothing_synced_yet_is_an_empty_list(self, client):
-        assert client.get("/coins").json() == {"coins": [], "synced_at": None, "rebuilt_at": None}
+        assert client.get("/coins").json() == {"crypto_chf": 0.0, "coins": [], "synced_at": None, "rebuilt_at": None}
+
+    def test_the_whole_of_the_crypto_counts_every_crypto_account_not_binance_alone(self, client):
+        """Regression: the Crypto page's headline showed Binance alone, a seventh of the crypto held."""
+        repo = app.state.repository
+        repo.replace_coin_balances([{"asset": "SOL", "quantity": 50.0, "value_chf": 400.0}])
+        repo.replace_source_holdings("binance", "api", [{"label": "Binance", "asset_class": "crypto", "value_chf": 400.0,
+                                                         "native_amount": 400.0, "native_currency": "CHF"}])
+        repo.replace_source_holdings("bitcoin_wallets", "api", [{"label": "Ledger", "asset_class": "crypto",
+                                                                 "value_chf": 2300.0, "native_amount": 0.03,
+                                                                 "native_currency": "BTC"}])
+        repo.replace_source_holdings("wise", "api", [{"label": "Wise", "asset_class": "cash", "value_chf": 900.0,
+                                                      "native_amount": 900.0, "native_currency": "CHF"}])
+        body = client.get("/coins").json()
+        assert body["crypto_chf"] == 2700.0
+        classes = {view["asset_class"]: view["total_chf"] for view in client.get("/dashboard").json()["classes"]}
+        assert classes["crypto"] == body["crypto_chf"]
 
     def test_one_coins_profit_and_loss_by_month_then_now(self, client):
         repo = app.state.repository
