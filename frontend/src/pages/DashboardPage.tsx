@@ -7,7 +7,7 @@ import { useApiClient } from "@/hooks/useApiClient";
 import { useDisplayCurrency } from "@/context/DisplayCurrencyContext";
 import { CurrencyToggle } from "@/components/CurrencyToggle";
 import { DataState } from "@/components/DataState";
-import { ACCOUNT_PAGE, classLabel, classShare, dashboardView } from "@/lib/assetClasses";
+import { ACCOUNT_PAGE, classLabel, classShare, dashboardView, leftOutNames } from "@/lib/assetClasses";
 import { curveAxis, gapsSince, missingLabels, partlyUnexplainedLabels, toCurvePoints, type CurvePoint } from "@/lib/curve";
 import {
   formatChange,
@@ -276,6 +276,7 @@ const DashboardPage: React.FC = () => {
   const cur = data?._fx?.currency ?? "CHF";
   const view = data ? dashboardView(data, params.get("class")) : null;
   const change = view?.change_since_last_month ?? null;
+  const leftOut = change && data ? leftOutNames(change, data.sources) : null;
   const classPage = view?.assetClass ? CLASS_PAGE[view.assetClass] : undefined;
   const year = new Date().getFullYear();
   const chooseClass = (assetClass: string | null) => setParams(assetClass ? { class: assetClass } : {}, { replace: true });
@@ -323,6 +324,11 @@ const DashboardPage: React.FC = () => {
                   )}
                 >
                   {formatChange(change.amount_chf, cur)} since last month
+                </p>
+              )}
+              {leftOut && change && (
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Without {leftOut}: no figure on {formatDay(change.since, year)}
                 </p>
               )}
               {data._fx?.stale && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Old exchange rate</p>}

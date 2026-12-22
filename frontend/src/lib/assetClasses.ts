@@ -1,4 +1,4 @@
-import type { ClassView, DashboardResponse, SourceInfo } from "./types";
+import type { ClassView, DashboardResponse, MonthChange, SourceInfo } from "./types";
 
 const LABELS: Record<string, string> = {
   cash: "Cash",
@@ -45,4 +45,11 @@ export function dashboardView(data: DashboardResponse, assetClass: string | null
 export function classShare(part: number, total: number): number | null {
   if (total <= 0 || part < 0) return null;
   return Math.round((part / total) * 100);
+}
+
+/** "Bitget, Bybit and MEXC": the accounts the change since last month leaves out; null when it leaves none. */
+export function leftOutNames(change: MonthChange, sources: Record<string, SourceInfo>): string | null {
+  const names = change.left_out.map((source) => sources[source]?.label ?? source);
+  if (names.length <= 1) return names[0] ?? null;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }

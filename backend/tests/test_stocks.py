@@ -181,7 +181,7 @@ class TestApi:
 
     @freeze_time("2026-04-15")
     def test_lists_the_account_and_every_stock(self, client, synced):
-        body = client.get("/stocks").json()
+        body = client.get("/stocks/holdings").json()
         assert body["account"] == {"worth_chf": 2300.0, "put_in_chf": 2000.0, "cash_chf": 300.0}
         (vti,) = body["stocks"]
         assert (vti["asset"], vti["name"], vti["category"], vti["quantity"]) == ("VTI", "VANGUARD TOTAL", "ETF", 15.0)
@@ -205,5 +205,5 @@ class TestApi:
 
     def test_no_account_yet(self, client):
         assert client.get("/stocks/pnl").status_code == 404
-        assert client.get("/stocks").json() == {
+        assert client.get("/stocks/holdings").json() == {
             "account": {"worth_chf": None, "put_in_chf": 0.0, "cash_chf": None}, "stocks": [], "synced_at": None}

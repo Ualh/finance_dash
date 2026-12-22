@@ -115,9 +115,39 @@ class TestClassHistory:
             d = client.get("/dashboard").json()
         crypto, cash = view(d, "crypto"), view(d, "cash")
         assert [(p["month"], p["total_chf"]) for p in crypto["history"]] == [("2026-10", 400.0), ("2026-11", 500.0)]
-        assert crypto["change_since_last_month"] == {"amount_chf": 100.0, "since": "2026-10-31", "pct": 25.0}
+        assert crypto["change_since_last_month"] == {"amount_chf": 100.0, "since": "2026-10-31", "pct": 25.0, "left_out": []}
         assert [p["total_chf"] for p in cash["history"]] == [1_000.0, 1_000.0]
         assert [p["total_chf"] for p in d["history"]] == [1_400.0, 1_500.0]
+
+    def test_an_account_with_no_value_last_month_is_left_out_of_the_change(self, client):
+        """Regression: four exchanges first read in December counted as new money since November."""
+        with freeze_time("2026-11-30 20:00:00"):
+            hold(client, "Ledger", "crypto", 400)
+            hold(client, "Savings", "cash", 1_000)
+        repo().replace_reconstruction([], [{"source": "kraken", "start": None, "end": None,
+                                            "reason": "not read before", "kind": "unknown"}])
+        with freeze_time("2026-12-02 08:00:00"):
+            hold(client, "Ledger", "crypto", 300)
+            hold(client, "Kraken", "crypto", 60)
+            d = client.get("/dashboard").json()
+        assert d["total_chf"] == 1_360.0
+        assert d["history"][0]["missing"] == ["kraken"]
+        assert d["change_since_last_month"] == {"amount_chf": -100.0, "since": "2026-11-30", "pct": -7.14,
+                                                "left_out": ["kraken"]}
+        assert view(d, "crypto")["change_since_last_month"] == {"amount_chf": -100.0, "since": "2026-11-30",
+                                                                "pct": -25.0, "left_out": ["kraken"]}
+        assert view(d, "cash")["change_since_last_month"]["left_out"] == []
+
+    def test_an_account_emptied_since_last_month_counts_as_a_loss(self, client):
+        with freeze_time("2026-11-30 20:00:00"):
+            hold(client, "Ledger", "crypto", 400)
+            hold(client, "Savings", "cash", 1_000)
+        with freeze_time("2026-12-02 08:00:00"):
+            repo().replace_source_holdings("ledger", "manual", [])
+            d = client.get("/dashboard").json()
+        assert d["total_chf"] == 1_000.0
+        assert d["change_since_last_month"] == {"amount_chf": -400.0, "since": "2026-11-30", "pct": -28.57,
+                                                "left_out": []}
 
     def test_a_class_curve_starts_when_the_class_is_first_held(self, client):
         with freeze_time("2026-09-30 20:00:00"):

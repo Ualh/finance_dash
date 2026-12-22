@@ -65,7 +65,7 @@ export class ApiClient {
   }
 
   async getStocks(): Promise<StocksResponse> {
-    const response = await fetch(this.url("stocks"));
+    const response = await fetch(this.url("stocks/holdings"));
     return handleResponse<StocksResponse>(response);
   }
 

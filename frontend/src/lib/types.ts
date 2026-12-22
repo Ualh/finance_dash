@@ -60,11 +60,21 @@ export interface MonthSpending {
   cash_chf: number;
 }
 
+/** The change since the end of last month, counting only the accounts that had a value then. */
+export interface MonthChange {
+  amount_chf: number;
+  /** The last month end with a value. */
+  since: string;
+  pct: number | null;
+  /** The accounts held now that had no value on `since`, left out of the change. */
+  left_out: string[];
+}
+
 /** One asset class on its own: its accounts' total, change, curve and gaps. */
 export interface ClassView {
   asset_class: string;
   total_chf: number;
-  change_since_last_month: { amount_chf: number; since: string; pct: number | null } | null;
+  change_since_last_month: MonthChange | null;
   history: MonthPoint[];
   history_gaps: HistoryGap[];
 }
@@ -76,7 +86,7 @@ export interface DashboardResponse {
     invested: number;
     locked: number;
   };
-  change_since_last_month: { amount_chf: number; since: string; pct: number | null } | null;
+  change_since_last_month: MonthChange | null;
   history: MonthPoint[];
   history_gaps: HistoryGap[];
   /** Every asset class the shown accounts hold, in a fixed order. */
@@ -189,6 +199,8 @@ export interface CoinPosition {
 }
 
 export interface CoinsResponse {
+  /** All the crypto held: Binance, the wallets and the other exchanges, as the dashboard's crypto class. */
+  crypto_chf: number;
   /** Largest first; coins no market prices last. */
   coins: CoinPosition[];
   /** When the coins held were last read (ISO, UTC). */
