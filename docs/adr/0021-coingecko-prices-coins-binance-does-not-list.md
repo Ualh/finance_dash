@@ -8,7 +8,7 @@ aggregator.
 ## Context & decision
 
 ADR 0014 priced every coin from Binance only, and left a coin Binance has no price for at zero. SwissBorg joined with
-coins (its own BORG, ATH, CARV, a gold token) that count as zero for that reason. The owner has chosen CoinGecko as a
+coins that count as zero for that reason. The owner has chosen CoinGecko as a
 second source, for the exported accounts (`backend.exported_account`: CoinEx, SwissBorg).
 
 - **Binance first.** CoinGecko is asked only for a held coin Binance has no price for, in one GET for all of them
@@ -37,7 +37,7 @@ second source, for the exported accounts (`backend.exported_account`: CoinEx, Sw
 ## Considered options
 
 - **Keep Binance only** (ADR 0014): the owner chose to count these coins instead.
-- **Match by ticker**: rejected; a wrong coin puts a false amount in the total (SwissBorg's MXNA matches only an
-  unrelated coin, and CoinEx's ASTRO, CROWN and HOPPY each match many).
+- **Match by ticker**: rejected; a wrong coin puts a false amount in the total. A ticker can match only an unrelated
+  coin, or many.
 - **A paid or demo key for older history**: rejected for now; keyless covers the year that matters, and older months
   stay without these coins.
