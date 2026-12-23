@@ -353,8 +353,8 @@ class TestThePage:
         assert {"label": "Wallet", "amount": 300.0, "currency": "FROG"} in asset["holdings"]
         assert asset["note"] == ("From SwissBorg's account statement. FROG and HYPE have no price on Binance or "
                                  "CoinGecko, so they count as zero. Its past counts a coin only in the months "
-                                 "Binance or CoinGecko priced it, and CoinGecko's free history reaches back about "
-                                 "one year.")
+                                 "Binance or CoinGecko priced it: CoinGecko's free history reaches back about one "
+                                 "year, so earlier months leave these coins out.")
         assert asset["income"] is None and "statement" in asset["income_note"]
         assert "SwissBorg" not in [n["label"] for n in page["not_connected"]]
         assert dashboard["sources"]["swissborg"]["note"] == asset["note"]
@@ -516,7 +516,7 @@ class TestPricedOnCoinGecko:
         assert swissborg.note(repo) == (
             "From SwissBorg's account statement. BORG counts at CoinGecko's price. FROG has no price on Binance or "
             "CoinGecko, so it counts as zero. Its past counts a coin only in the months Binance or CoinGecko priced "
-            "it, and CoinGecko's free history reaches back about one year.")
+            "it: CoinGecko's free history reaches back about one year, so earlier months leave these coins out.")
 
     def test_the_page_says_when_a_coin_counts_at_a_price_kept_from_an_earlier_day(self, tmp_path, repo):
         with freeze_time("2025-04-10 09:00:00"):
@@ -527,8 +527,8 @@ class TestPricedOnCoinGecko:
 
         assert swissborg.note(repo) == (
             "From SwissBorg's account statement. BORG counts at CoinGecko's last price, of 10 April 2025, as it "
-            "did not answer. Its past counts a coin only in the months Binance or CoinGecko priced it, and "
-            "CoinGecko's free history reaches back about one year.")
+            "did not answer. Its past counts a coin only in the months Binance or CoinGecko priced it: "
+            "CoinGecko's free history reaches back about one year, so earlier months leave these coins out.")
 
 
 class TestCommand:

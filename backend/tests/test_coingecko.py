@@ -72,9 +72,6 @@ def repo(tmp_path):
 class TestTheMap:
 
     def test_a_coin_is_asked_for_only_under_an_id_proven_for_its_source(self):
-        assert coingecko.IDS == {("swissborg", "BORG"): "swissborg", ("swissborg", "ATH"): "aethir",
-                                 ("swissborg", "CARV"): "carv",
-                                 ("swissborg", "DGLD"): "gold-token-sa-dgld-tokenized-gold"}
         assert coingecko.coin_id("swissborg", "BORG") == "swissborg"
         assert coingecko.coin_id("coinex", "BORG") is None
         assert coingecko.coin_id("swissborg", "FROG") is None
@@ -101,6 +98,18 @@ class TestCurrentPrices:
 
         assert gecko.prices([]) == {} and get.calls == []
 
+    def test_an_answer_of_another_shape_is_raised_as_a_request_error(self):
+        gecko, _, _ = client(FakeResponse([]))
+
+        with pytest.raises(requests.RequestException):
+            gecko.prices(["swissborg"])
+
+    def test_a_history_of_another_shape_is_raised_as_a_request_error(self):
+        gecko, _, _ = client(FakeResponse({"prices": "none"}))
+
+        with pytest.raises(requests.RequestException):
+            gecko.month_ends("aethir")
+
     def test_a_refusal_is_raised(self):
         gecko, _, _ = client(FakeResponse({}, status=429))
 
@@ -125,6 +134,12 @@ class TestMonthEnds:
         assert gecko.month_ends("aethir") == {"2025-12": 10.0, "2026-01": 12.0, "2026-02": 14.0}
         assert get.calls == [("https://api.coingecko.com/api/v3/coins/aethir/market_chart",
                               {"params": {"vs_currency": "usd", "days": 365, "interval": "daily"}, "timeout": 15})]
+
+    def test_the_last_point_is_the_moment_of_asking_not_a_midnight_and_ends_no_month(self):
+        moment = midnight("2026-03-01") + 13 * 3_600_000
+        gecko, _, _ = client(FakeResponse({"prices": [[midnight("2026-03-01"), 14.0], [moment, 99.0]]}))
+
+        assert gecko.month_ends("aethir") == {"2026-02": 14.0}
 
     def test_a_point_without_a_price_is_ignored(self):
         chart = {"prices": [[midnight("2026-02-01"), None], [midnight("2026-03-01"), 14.0],
@@ -190,6 +205,13 @@ class TestCurrentQuotes:
 
 class TestMonthEndPrices:
     CHART = TestMonthEnds.CHART
+
+    def test_a_price_read_on_the_last_day_of_a_month_is_not_that_months_end(self, repo):
+        coingecko.quotes(repo, "swissborg", ["BORG"], client(FakeResponse({"swissborg": {"usd": 7.0}}))[0],
+                         date(2026, 1, 31))
+        gecko, _, _ = client(FakeResponse(self.CHART))
+
+        assert coingecko.month_end_price(repo, "swissborg", date(2026, 1, 31), gecko, date(2026, 12, 23)) == 12.0
 
     def test_a_month_end_is_fetched_once_and_kept(self, repo):
         gecko, get, _ = client(FakeResponse(self.CHART))

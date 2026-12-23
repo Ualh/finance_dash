@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Iterable, Optional
 
 import requests
@@ -28,10 +28,10 @@ from backend.months import month_end
 logger = logging.getLogger(__name__)
 
 API = "https://api.coingecko.com/api/v3"
-# Keyless allows about 5 calls a minute; one every 13 seconds stays under it.
 PACE = 13.0
 TIMEOUT = 15
 HISTORY_DAYS = 365
+DAY_MS = 86_400_000
 CURRENT = "coingecko-spot"
 MONTH_END = "coingecko"
 HISTORY_READ = "coingecko-history-read"
@@ -58,6 +58,13 @@ def _stored_as(coin: str) -> str:
     return f"coingecko:{coin}"
 
 
+SPOT_QUOTE = "USD_SPOT"
+
+
+class BadAnswer(requests.RequestException):
+    """CoinGecko answered, but not in the shape its documentation gives."""
+
+
 def _usable(price: object) -> bool:
     return isinstance(price, (int, float)) and price > 0
 
@@ -78,7 +85,10 @@ class CoinGecko:
         self._last = self._clock()
         response = self._get(f"{API}{path}", params=params, timeout=TIMEOUT)
         response.raise_for_status()
-        return response.json()
+        answer = response.json()
+        if not isinstance(answer, dict):
+            raise BadAnswer(f"{path}: the answer is not an object")
+        return answer
 
     def prices(self, ids: Iterable[str]) -> dict[str, float]:
         """The latest USD price of each id CoinGecko answers for, in one request."""
@@ -92,16 +102,19 @@ class CoinGecko:
     def month_ends(self, coin: str) -> dict[str, float]:
         """Month ("2026-01") -> USD price at the end of its last day, for each month over within the year's history.
 
-        The history has one price at each midnight UTC; a month ends at the price of the next month's first midnight.
+        The history has one price at each midnight UTC, and a last point for the moment of asking, which is not a month
+        end: a month ends at the price of the next month's first midnight.
         """
         chart = self._ask(f"/coins/{coin}/market_chart",
                           {"vs_currency": "usd", "days": HISTORY_DAYS, "interval": "daily"})
         ends: dict[str, float] = {}
-        for at, price in chart.get("prices", []):
+        points = chart.get("prices", [])
+        if not isinstance(points, list) or not all(isinstance(point, list) and len(point) == 2 for point in points):
+            raise BadAnswer(f"{coin}: the history has no list of [time, price]")
+        for at, price in points:
             day = datetime.fromtimestamp(at / 1000, timezone.utc).date()
-            if day.day == 1 and _usable(price):
-                previous = date(day.year - (day.month == 1), (day.month - 2) % 12 + 1, 1)
-                ends[previous.strftime("%Y-%m")] = price
+            if at % DAY_MS == 0 and day.day == 1 and _usable(price):
+                ends[(day - timedelta(days=1)).strftime("%Y-%m")] = price
         return ends
 
 
@@ -127,16 +140,23 @@ def quotes(repo: SQLiteRepository, source: str, tickers: Iterable[str], gecko: C
     except requests.RequestException as exc:
         logger.warning("CoinGecko did not answer (%s); the last prices read stand", type(exc).__name__)
         fresh = {}
-    repo.put_fx_rates([(_stored_as(coin), "USD", today.isoformat(), price, CURRENT) for coin, price in fresh.items()])
+    repo.put_fx_rates([(_stored_as(coin), SPOT_QUOTE, today.isoformat(), price, CURRENT)
+                       for coin, price in fresh.items()])
     found = {}
     for ticker, coin in ids.items():
         if coin in fresh:
             found[ticker] = Quote(fresh[coin], today.isoformat())
         else:
-            last = repo.get_latest_dated_fx_rate(_stored_as(coin), "USD", CURRENT)
+            last = last_quote(repo, coin)
             if last:
-                found[ticker] = Quote(last[1], last[0])
+                found[ticker] = last
     return found
+
+
+def last_quote(repo: SQLiteRepository, coin: str) -> Optional[Quote]:
+    """The latest price read for `coin` and the day it was read, or None when none was."""
+    last = repo.get_latest_dated_fx_rate(_stored_as(coin), SPOT_QUOTE, CURRENT)
+    return Quote(last[1], last[0]) if last else None
 
 
 def month_end_price(repo: SQLiteRepository, coin: str, day: date, gecko: CoinGecko, today: date) -> Optional[float]:

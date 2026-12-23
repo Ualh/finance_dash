@@ -14,7 +14,8 @@ in a fiat currency, and a note. No row gives a balance.
 `python -m backend.swissborg <file.xlsx>` imports it (`backend.swissborg`, `backend.history.swissborg`). It is an
 exported account, like CoinEx (`backend.exported_account`, shared by both): stored whole, replacing the statement
 before; each coin held at its end valued at Binance's latest price and the ECB's USD/CHF rate; a coin Binance has no
-price for is asked of CoinGecko when proven (ADR 0021), else listed and counted as zero; today's snapshot recorded; the past rebuilt from the same rows.
+price for is asked of CoinGecko when proven (ADR 0021), else listed and counted as zero; today's snapshot recorded;
+the past rebuilt from the same rows.
 
 - **A balance is the sum of the rows, so the statement must start on the account's first day.** When a coin's
   balance falls below zero by the end of a second, the coin was held before the statement starts. The import is then

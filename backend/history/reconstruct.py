@@ -62,8 +62,8 @@ How each account is rebuilt:
   gap, said as such.
 - CoinEx: each coin's balance at each month-end as its balance history export gives it (`backend.history.coinex`),
   from the month of its first row, valued like the Binance coins, and a coin Binance has no close for at CoinGecko's
-  month end when an id was proven for it (`GeckoPrices`; its free history reaches back about a year). A coin no month
-  close prices counts as zero there. When the export starts with coins already held, the balance before its first row is a gap.
+  month end when an id was proven for it (`GeckoPrices`; its free history reaches back about a year). A coin no
+  month close prices counts as zero there. When the export starts with coins already held, the balance before its first row is a gap.
 - SwissBorg: each coin's balance at each month-end as its account statement adds it up (`backend.history.swissborg`),
   from the month of its first row, valued like the Binance coins, and a coin Binance has no close for at CoinGecko's
   month end when an id was proven for it (`GeckoPrices`; its free history reaches back about a year, so earlier months

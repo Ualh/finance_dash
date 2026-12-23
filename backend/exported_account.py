@@ -36,7 +36,7 @@ class Imported:
     past_rebuilt: bool
     quotes: dict[str, coingecko.Quote] = field(default_factory=dict)  # the coins CoinGecko priced
     today: str = ""
-    searched: str = "Binance"  # the markets that were asked for a price
+    searched: str = "Binance"
 
     def lines(self) -> list[str]:
         counted = ", ".join(f"{h['native_amount']:g} {h['native_currency']} (CHF {h['value_chf']:.2f})"
@@ -120,11 +120,11 @@ class ExportedAccount:
         record_snapshot(repo)
         try:
             book = GeckoPrices(repo, self.source, prices or MarketPrices(repo), gecko, today)
-            return Imported(len(entries), holdings, unpriced, self.rebuild(repo, book), True, stand, today.isoformat(),
-                            searched)
+            return Imported(len(entries), holdings, unpriced, self.rebuild(repo, book), past_rebuilt=True, quotes=stand, today=today.isoformat(), searched=searched)
         except (PriceUnavailable, requests.RequestException) as exc:  # the holdings are stored; only the past waits
             past = f"not rebuilt ({exc}); run python -m backend.history --reconstruct-only"
-            return Imported(len(entries), holdings, unpriced, past, False, stand, today.isoformat(), searched)
+            return Imported(len(entries), holdings, unpriced, past, False, quotes=stand, today=today.isoformat(),
+                            searched=searched)
 
     def coin_lines(self, repo: SQLiteRepository) -> list[dict]:
         """Every coin the stored ledger says is held, counted or not, with its amount."""
@@ -137,11 +137,11 @@ class ExportedAccount:
         current, kept = [], {}
         for coin, imported_on in sorted(counted.items()):
             coin_id = coingecko.coin_id(self.source, coin)
-            read = repo.get_latest_dated_fx_rate(f"coingecko:{coin_id}", "USD", coingecko.CURRENT) if coin_id else None
-            if read and read[0] >= imported_on:
+            read = coingecko.last_quote(repo, coin_id) if coin_id else None
+            if read and read.day >= imported_on:
                 current.append(coin)
             elif read:
-                kept.setdefault(read[0], []).append(coin)
+                kept.setdefault(read.day, []).append(coin)
         text = ""
         if current:
             text += f" {in_words(current)} {'count' if len(current) > 1 else 'counts'} at CoinGecko's price."
@@ -166,6 +166,6 @@ class ExportedAccount:
                      f"{'Binance or CoinGecko' if asks_coingecko else 'Binance'}, so "
                      f"{'they count' if many else 'it counts'} as zero.")
         if asks_coingecko:
-            return text + (" Its past counts a coin only in the months Binance or CoinGecko priced it, and "
-                           "CoinGecko's free history reaches back about one year.")
+            return text + (" Its past counts a coin only in the months Binance or CoinGecko priced it: CoinGecko's "
+                           "free history reaches back about one year, so earlier months leave these coins out.")
         return text + " Its past counts a coin only in the months Binance priced it."
