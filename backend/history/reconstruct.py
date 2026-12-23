@@ -61,10 +61,13 @@ How each account is rebuilt:
 - BloFin: not rebuilt. BloFin gives no balance history, so before the app first recorded it the balance is a
   gap, said as such.
 - CoinEx: each coin's balance at each month-end as its balance history export gives it (`backend.history.coinex`),
-  from the month of its first row, valued like the Binance coins. A coin no month close prices counts as zero there.
-  When the export starts with coins already held, the balance before its first row is a gap.
+  from the month of its first row, valued like the Binance coins, and a coin Binance has no close for at CoinGecko's
+  month end when an id was proven for it (`GeckoPrices`; its free history reaches back about a year). A coin no month
+  close prices counts as zero there. When the export starts with coins already held, the balance before its first row is a gap.
 - SwissBorg: each coin's balance at each month-end as its account statement adds it up (`backend.history.swissborg`),
-  from the month of its first row, valued like the Binance coins. A statement is only stored when it starts from the
+  from the month of its first row, valued like the Binance coins, and a coin Binance has no close for at CoinGecko's
+  month end when an id was proven for it (`GeckoPrices`; its free history reaches back about a year, so earlier months
+  leave that coin out). A statement is only stored when it starts from the
   account's first day, so there is no gap before it.
 - Bitcoin wallets: the sum of the confirmed movements the chain recorded for them up to each month-end
   (`backend.history.bitcoin`), from the month their first coins arrived, valued at Binance's monthly
@@ -106,6 +109,7 @@ from backend.history.earn import STABLECOINS, UndatedReward
 from backend.history.engine import date_to_ms, ms_to_iso
 from backend.months import last_day_of_month, month_end, month_ends
 from backend.sources import binance as binance_api
+from backend.sources import coingecko
 
 logger = logging.getLogger(__name__)
 
@@ -732,7 +736,7 @@ def unrebuildable_reconstruction(source: str, gap: str, read: bool, horizon: Hor
     return result
 
 
-def _long_date(day: str) -> str:
+def long_date(day: str) -> str:
     moment = _day(day)
     return f"{moment.day} {moment:%B %Y}"
 
@@ -746,9 +750,9 @@ def bitget_reconstruction(statement: Optional[bitget_history.Statement], read: b
     result = Reconstruction(bitget_history.SOURCE)
     first_day = _day(statement.start)
     result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()),
-                   BITGET_BEFORE_DEPOSIT.format(day=_long_date(statement.start)))
+                   BITGET_BEFORE_DEPOSIT.format(day=long_date(statement.start)))
     result.add_gap(statement.start, horizon.last_unknown_day,
-                   BITGET_WORKED_OUT.format(day=_long_date(statement.start), report=_long_date(statement.report_date)),
+                   BITGET_WORKED_OUT.format(day=long_date(statement.start), report=long_date(statement.report_date)),
                    PARTLY_UNEXPLAINED)
     coins = {coin: float(quantity) for coin, quantity in statement.coins.items()}
     for day in month_ends(first_day, horizon.stop):
@@ -774,11 +778,11 @@ def mexc_reconstruction(statement: Optional[mexc_history.Statement], read: bool,
     result = Reconstruction(mexc_history.SOURCE)
     first_day, last_day = _day(statement.start), _day(statement.end)
     result.add_gap(None, horizon.clip((first_day - timedelta(days=1)).isoformat()),
-                   MEXC_BEFORE_STATEMENT.format(day=_long_date(statement.start)))
+                   MEXC_BEFORE_STATEMENT.format(day=long_date(statement.start)))
     stop = horizon.stop
     if last_day < stop:
         stop = last_day + timedelta(days=1)
-        result.add_gap(stop.isoformat(), horizon.last_unknown_day, MEXC_AFTER_STATEMENT.format(day=_long_date(statement.end)))
+        result.add_gap(stop.isoformat(), horizon.last_unknown_day, MEXC_AFTER_STATEMENT.format(day=long_date(statement.end)))
     coins = {coin: float(quantity) for coin, quantity in statement.coins.items()}
     for day in month_ends(first_day, stop):
         _value_coins(result, coins, day, prices)
@@ -1036,6 +1040,28 @@ class ExchangePrices:
         return self._market.chf_rate(currency, day)
 
 
+class GeckoPrices:
+    """The market's month close of each coin, and for a coin of `source` it has none of, CoinGecko's month end under the
+    id proven for that source, as far back as CoinGecko's free history reaches. Raises when CoinGecko cannot be
+    read for a coin that needs it, so the past is left as it was rather than rebuilt without the coin."""
+
+    def __init__(self, repo: SQLiteRepository, source: str, market: PriceBook,
+                 gecko: Optional[coingecko.CoinGecko] = None, today: Optional[date] = None) -> None:
+        self._repo, self._source, self._market = repo, source, market
+        self._gecko = gecko or coingecko.CoinGecko()
+        self._today = today or datetime.now(timezone.utc).date()
+
+    def usd_price(self, asset: str, day: date) -> Optional[float]:
+        close = self._market.usd_price(asset, day)
+        coin = coingecko.coin_id(self._source, asset)
+        if close is not None or coin is None:
+            return close
+        return coingecko.month_end_price(self._repo, coin, day, self._gecko, self._today)
+
+    def chf_rate(self, currency: str, day: date) -> Optional[float]:
+        return self._market.chf_rate(currency, day)
+
+
 class OkxPrices(ExchangePrices):
     """OKX's own month-end index of each coin in USD, which keeps a renamed coin's past under its old ticker."""
 
@@ -1092,7 +1118,12 @@ def stored_export(repo: SQLiteRepository) -> Optional[binance_export.Ledger]:
 def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> list[str]:
     """Replace the reconstructed past with one rebuilt from the stored activity. Returns one line per account."""
     today = today or datetime.now(timezone.utc).date()
+    given = prices
     prices = prices or MarketPrices(repo)
+
+    def exported_prices(source: str) -> PriceBook:
+        return given or GeckoPrices(repo, source, prices, today=today)
+
     recorded = repo.first_recorded_snapshot_dates()
     horizons = {source: Horizon(recorded.get(source), today) for source in ASSET_CLASS}
     anchor_date, anchor_amount = repo.get_neon_anchor()
@@ -1108,8 +1139,10 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
         mexc_reconstruction(mexc_history.stored_statement(repo), "mexc" in repo.list_sources(), MexcPrices(prices),
                             horizons[mexc_history.SOURCE]),
         blofin_reconstruction("blofin" in repo.list_sources(), horizons["blofin"]),
-        coinex_reconstruction(coinex_history.stored_entries(repo), prices, horizons[coinex_history.SOURCE]),
-        swissborg_reconstruction(swissborg_history.stored_entries(repo), prices, horizons[swissborg_history.SOURCE]),
+        coinex_reconstruction(coinex_history.stored_entries(repo), exported_prices(coinex_history.SOURCE),
+                              horizons[coinex_history.SOURCE]),
+        swissborg_reconstruction(swissborg_history.stored_entries(repo), exported_prices(swissborg_history.SOURCE),
+                                 horizons[swissborg_history.SOURCE]),
         wise_reconstruction(repo.list_history_records("wise", "activities"), prices, horizons["wise"]),
         ibkr_reconstruction(ibkr_history.nav_days(ibkr_history.stored(repo, "nav")), prices, horizons["ibkr"]),
         bitcoin_wallets_reconstruction(bitcoin_history.stored_movements(repo), prices, horizons[bitcoin_history.SOURCE]),
@@ -1207,7 +1240,7 @@ def _rebuild_exported(repo: SQLiteRepository, source: str, entries: list[Entry],
                       prices: Optional[PriceBook], today: Optional[date]) -> str:
     today = today or datetime.now(timezone.utc).date()
     horizon = Horizon(repo.first_recorded_snapshot_dates().get(source), today)
-    rebuilt = reconstruction(entries, prices or MarketPrices(repo), horizon)
+    rebuilt = reconstruction(entries, prices or GeckoPrices(repo, source, MarketPrices(repo), today=today), horizon)
     repo.replace_reconstruction(list(_points(rebuilt)), [asdict(g) for g in rebuilt.gaps], source=rebuilt.source)
     return rebuilt.line()
 

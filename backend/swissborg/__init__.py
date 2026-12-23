@@ -2,11 +2,14 @@
 
     python -m backend.swissborg statement.xlsx
     python -m backend.swissborg statement.xlsx --check end_balances.json
+    python -m backend.swissborg --stored
 
 SwissBorg has no API, so its holdings are read from its account statement (`backend.history.swissborg`). It is an
 exported account (`backend.exported_account`): importing stores the statement whole, values each coin held at its end
 on Binance and rebuilds SwissBorg's past (`history.reconstruct.swissborg_reconstruction`). Binance has no price for
-BORG, SwissBorg's own coin, nor for the coins only SwissBorg lists: they are held but not counted.
+BORG, SwissBorg's own coin, nor for the coins only SwissBorg lists: CoinGecko is asked for the ones proven there
+(`sources.coingecko.IDS`), and the rest are held but not counted. `--stored` values the stored statement again at today's
+prices, without the file.
 
 The check compares the statement with the end balance of each coin the app's PDF Summary gives for the same period,
 kept by the owner in a JSON file outside the repository (`{"BTC": "0.5", ...}`, under SwissBorg's names), and names
@@ -29,6 +32,7 @@ from backend.history import swissborg as swissborg_history
 from backend.history.balances import ROUNDING, held_on
 from backend.history.reconstruct import PriceBook, rebuild_swissborg
 from backend.sources import binance
+from backend.sources.coingecko import CoinGecko
 
 SOURCE = swissborg_history.SOURCE
 ACCOUNT = ExportedAccount(
@@ -39,12 +43,22 @@ ACCOUNT = ExportedAccount(
 
 def import_export(repo: SQLiteRepository, path: Path, fx_client: Optional[FrankfurterClient] = None,
                   tickers: Callable[[], dict[str, float]] = binance.latest_tickers,
-                  prices: Optional[PriceBook] = None) -> Imported:
+                  prices: Optional[PriceBook] = None, gecko: Optional[CoinGecko] = None) -> Imported:
     """Store the statement at `path` as everything SwissBorg holds, value it and rebuild its past.
 
     Raises before storing anything when the file is refused (ValueError, OSError) or Binance cannot be reached.
     """
-    return ACCOUNT.import_entries(repo, swissborg_history.read_export(path), fx_client, tickers, prices)
+    return ACCOUNT.import_entries(repo, swissborg_history.read_export(path), fx_client, tickers, prices, gecko)
+
+
+def revalue(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = None,
+            tickers: Callable[[], dict[str, float]] = binance.latest_tickers,
+            prices: Optional[PriceBook] = None, gecko: Optional[CoinGecko] = None) -> Imported:
+    """Value the statement already stored again at today's prices, and rebuild the past, without the file."""
+    entries = ACCOUNT.stored(repo)
+    if not entries:
+        raise ValueError("no statement is stored")
+    return ACCOUNT.import_entries(repo, entries, fx_client, tickers, prices, gecko)
 
 
 coin_lines = ACCOUNT.coin_lines

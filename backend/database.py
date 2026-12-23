@@ -878,6 +878,13 @@ class SQLiteRepository:
         ).fetchone()
         return row["rate"] if row else None
 
+    def get_latest_dated_fx_rate(self, base: str, quote: str, source: str) -> Optional[tuple[str, float]]:
+        """The newest (day, rate) one source stored for a pair, or None."""
+        row = self._connection.execute(
+            "SELECT valuation_date, rate FROM fx_rates WHERE base = ? AND quote = ? AND source = ? "
+            "ORDER BY valuation_date DESC LIMIT 1", (base, quote, source)).fetchone()
+        return (row["valuation_date"], row["rate"]) if row else None
+
     def put_fx_rate(self, base: str, quote: str, valuation_date: str, rate: float, source: str = "frankfurter") -> None:
         self.put_fx_rates([(base, quote, valuation_date, rate, source)])
 

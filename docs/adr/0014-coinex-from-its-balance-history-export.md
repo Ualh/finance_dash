@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted. The rejection of a price aggregator below is replaced by [0021](0021-coingecko-prices-coins-binance-does-not-list.md).
 
 ## Context & decision
 

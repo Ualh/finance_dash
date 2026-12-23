@@ -24,7 +24,9 @@ from backend.history import reconstruct
 from backend.history import swissborg as swissborg_history
 from backend.history.balances import held_on
 from backend.history.reconstruct import Horizon
+from backend.sources import coingecko
 from backend.swissborg import __main__ as swissborg_command
+from backend.tests.test_coingecko import FakeResponse, client, midnight
 
 USD_CHF = 0.8
 HEADER = ("Local time", "Time in UTC", "Type", "Currency", "Gross amount", "Gross amount (CHF)", "Fee", "Fee (CHF)",
@@ -349,8 +351,10 @@ class TestThePage:
         asset = next(a for a in page["assets"] if a["source"] == "swissborg")
         assert asset["label"] == "SwissBorg" and asset["value_chf"] == pytest.approx((0.0099 * 60000 + 252 + 70) * USD_CHF)
         assert {"label": "Wallet", "amount": 300.0, "currency": "FROG"} in asset["holdings"]
-        assert asset["note"] == ("From SwissBorg's account statement. FROG and HYPE have no price on Binance, so they "
-                                 "count as zero. Its past counts a coin only in the months Binance priced it.")
+        assert asset["note"] == ("From SwissBorg's account statement. FROG and HYPE have no price on Binance or "
+                                 "CoinGecko, so they count as zero. Its past counts a coin only in the months "
+                                 "Binance or CoinGecko priced it, and CoinGecko's free history reaches back about "
+                                 "one year.")
         assert asset["income"] is None and "statement" in asset["income_note"]
         assert "SwissBorg" not in [n["label"] for n in page["not_connected"]]
         assert dashboard["sources"]["swissborg"]["note"] == asset["note"]
@@ -396,6 +400,137 @@ class TestCheck:
             swissborg.differences(statement(tmp_path, MOVES), balances)
 
 
+# 1,000 USDT in, 100 of it traded for 500 BORG, a coin Binance does not list and CoinGecko does.
+BORG_MOVES = [
+    row("2025-01-05 09:00:00", "Deposit", "USDT", 1000.0, 0.0, 1000.0),
+    row("2025-01-06 10:00:00", "Sell", "USDT", 100.0, 0.0, 100.0, "Exchanged to 500 BORG"),
+    row("2025-01-06 10:00:00", "Buy", "BORG", 500.0, 0.0, 500.0, "Exchanged from 100 USDT"),
+]
+BORG_CHART = {"prices": [[midnight("2025-02-01"), 0.10], [midnight("2025-03-01"), 0.20],
+                         [midnight("2025-04-01"), 0.30], [midnight("2025-04-20"), 0.40]]}
+
+
+def priced(borg: float) -> FakeResponse:
+    return FakeResponse({"swissborg": {"usd": borg}})
+
+
+def imported(repo, tmp_path, gecko, moves=BORG_MOVES, binance=None, prices=None):
+    return swissborg.import_export(repo, statement(tmp_path, moves), FakeFX(), tickers(binance or {}),
+                                   prices or FakePrices(), gecko)
+
+
+@freeze_time("2025-04-20 09:00:00")
+class TestPricedOnCoinGecko:
+
+    def test_a_coin_binance_has_no_price_for_counts_at_coingeckos(self, tmp_path, repo):
+        gecko, get, _ = client(priced(0.4), FakeResponse(BORG_CHART))
+
+        result = imported(repo, tmp_path, gecko)
+
+        counted = {h["label"]: (h["value_chf"], h["native_amount"]) for h in repo.list_holdings()}
+        assert counted == {"SwissBorg Wallet BORG": (round(500 * 0.4 * USD_CHF, 2), 500.0),
+                           "SwissBorg Wallet USDT": (round(900 * USD_CHF, 2), 900.0)}
+        assert result.unpriced == []
+        assert result.lines()[1] == "priced on CoinGecko: BORG"
+        assert get.calls[0][1]["params"] == {"ids": "swissborg", "vs_currencies": "usd"}
+
+    def test_binance_is_asked_first_and_coingecko_not_at_all_when_it_prices_every_coin(self, tmp_path, repo):
+        gecko, get, _ = client(FakeResponse(BORG_CHART))
+
+        imported(repo, tmp_path, gecko, binance={"BORGUSDT": 0.5})
+
+        assert get.calls[0][0].endswith("/market_chart")
+        assert {h["label"]: h["value_chf"] for h in repo.list_holdings()}["SwissBorg Wallet BORG"] == round(
+            500 * 0.5 * USD_CHF, 2)
+
+    def test_a_coin_without_a_proven_id_is_not_asked_for_and_stays_named_as_not_counted(self, tmp_path, repo):
+        gecko, get, _ = client()
+
+        result = imported(repo, tmp_path, gecko, moves=MOVES, binance={"BTCUSDT": 60000.0, "HYPEUSDT": 30.0})
+
+        assert result.unpriced == ["FROG"] and get.calls == []
+
+    def test_when_coingecko_does_not_answer_the_last_price_stands_with_its_day(self, tmp_path, repo):
+        with freeze_time("2025-04-10 09:00:00"):
+            first, _, _ = client(priced(0.25), FakeResponse(BORG_CHART))
+            imported(repo, tmp_path, first)
+        down, _, _ = client(FakeResponse({}, status=429), FakeResponse({}, status=429))
+
+        result = imported(repo, tmp_path, down)
+
+        counted = {h["label"]: h["value_chf"] for h in repo.list_holdings()}
+        assert counted["SwissBorg Wallet BORG"] == round(500 * 0.25 * USD_CHF, 2)
+        assert result.unpriced == []
+        assert result.lines()[1] == "priced on CoinGecko: BORG (not answered: its last price, of 2025-04-10)"
+
+    def test_when_coingecko_does_not_answer_a_coin_never_priced_is_named_not_counted(self, tmp_path, repo):
+        down, _, _ = client(FakeResponse({}, status=503), FakeResponse({}, status=503))
+
+        result = imported(repo, tmp_path, down)
+
+        assert result.unpriced == ["BORG"]
+        assert "no price on Binance or CoinGecko, held but not counted: BORG" in result.lines()
+        assert [h["label"] for h in repo.list_holdings()] == ["SwissBorg Wallet USDT"]
+        assert not result.past_rebuilt and result.past.startswith("not rebuilt")
+
+    def test_the_past_counts_a_coin_at_coingecko_month_ends_and_leaves_earlier_months_out(self, tmp_path, repo):
+        gecko, _, _ = client(priced(0.4), FakeResponse({"prices": [[midnight("2025-03-01"), 0.20],
+                                                                  [midnight("2025-04-01"), 0.30]]}))
+
+        result = imported(repo, tmp_path, gecko)
+
+        past = {s["snapshot_date"]: s["total_chf"] for s in repo.list_snapshots()
+                if s["source"] == "swissborg" and s["reconstructed"]}
+        assert result.past_rebuilt
+        assert past == {"2025-01-31": round(900 * USD_CHF, 2),
+                        "2025-02-28": round((900 + 500 * 0.2) * USD_CHF, 2),
+                        "2025-03-31": round((900 + 500 * 0.3) * USD_CHF, 2)}
+
+    def past_of_a_rebuild_with_the_market_alone(self, tmp_path, repo, monkeypatch, rebuild):
+        swissborg_history.store(repo, swissborg_history.read_export(statement(tmp_path, BORG_MOVES)))
+        monkeypatch.setattr(reconstruct, "MarketPrices", lambda repo: FakePrices())
+        gecko = client(FakeResponse(BORG_CHART))[0]
+        monkeypatch.setattr(coingecko, "CoinGecko", lambda: gecko)
+        rebuild(repo)
+        return {s["snapshot_date"]: s["total_chf"] for s in repo.list_snapshots()
+                if s["source"] == "swissborg" and s["reconstructed"]}
+
+    def test_rebuilding_the_past_of_swissborg_alone_reaches_coingecko_for_the_coin(self, tmp_path, repo, monkeypatch):
+        past = self.past_of_a_rebuild_with_the_market_alone(
+            tmp_path, repo, monkeypatch, lambda repo: reconstruct.rebuild_swissborg(repo, today=date(2025, 4, 20)))
+
+        assert past["2025-02-28"] == round((900 + 500 * 0.2) * USD_CHF, 2)
+
+    def test_rebuilding_every_past_reaches_coingecko_for_the_coin_too(self, tmp_path, repo, monkeypatch):
+        past = self.past_of_a_rebuild_with_the_market_alone(
+            tmp_path, repo, monkeypatch, lambda repo: reconstruct.rebuild(repo, today=date(2025, 4, 20)))
+
+        assert past["2025-02-28"] == round((900 + 500 * 0.2) * USD_CHF, 2)
+
+    def test_the_page_names_the_coins_counted_at_coingecko_and_those_still_at_zero(self, tmp_path, repo):
+        gecko, _, _ = client(priced(0.4), FakeResponse(BORG_CHART))
+        imported(repo, tmp_path, gecko, moves=[*BORG_MOVES,
+            row("2025-01-07 10:00:00", "Sell", "USDT", 50.0, 0.0, 50.0, "Exchanged to 80 FROG"),
+            row("2025-01-07 10:00:00", "Buy", "FROG", 80.0, 0.0, 80.0, "Exchanged from 50 USDT")])
+
+        assert swissborg.note(repo) == (
+            "From SwissBorg's account statement. BORG counts at CoinGecko's price. FROG has no price on Binance or "
+            "CoinGecko, so it counts as zero. Its past counts a coin only in the months Binance or CoinGecko priced "
+            "it, and CoinGecko's free history reaches back about one year.")
+
+    def test_the_page_says_when_a_coin_counts_at_a_price_kept_from_an_earlier_day(self, tmp_path, repo):
+        with freeze_time("2025-04-10 09:00:00"):
+            first, _, _ = client(priced(0.25), FakeResponse(BORG_CHART))
+            imported(repo, tmp_path, first)
+        down, _, _ = client(FakeResponse({}, status=429), FakeResponse({}, status=429))
+        imported(repo, tmp_path, down)
+
+        assert swissborg.note(repo) == (
+            "From SwissBorg's account statement. BORG counts at CoinGecko's last price, of 10 April 2025, as it "
+            "did not answer. Its past counts a coin only in the months Binance or CoinGecko priced it, and "
+            "CoinGecko's free history reaches back about one year.")
+
+
 class TestCommand:
 
     @freeze_time("2025-04-20 09:00:00")
@@ -410,6 +545,37 @@ class TestCommand:
         check = SQLiteRepository(database)
         assert "swissborg" in check.list_sources()
         check.close()
+
+    @freeze_time("2025-04-20 09:00:00")
+    def test_the_stored_statement_is_valued_again_without_the_file(self, tmp_path, monkeypatch, capsys):
+        database = tmp_path / "app.db"
+        monkeypatch.setattr(swissborg_command, "load_config", lambda: AppConfig(tmp_path, database))
+        stored = SQLiteRepository(database)
+        stored.initialise_schema()
+        imported(stored, tmp_path, client(FakeResponse({}, status=503), FakeResponse({}, status=503))[0])
+        assert [h["label"] for h in stored.list_holdings()] == ["SwissBorg Wallet USDT"]
+        stored.close()
+        gecko = client(priced(0.4), FakeResponse(BORG_CHART))[0]
+        monkeypatch.setattr(swissborg_command, "revalue",
+                            lambda repo: swissborg.revalue(repo, FakeFX(), tickers({}), FakePrices(), gecko))
+
+        assert swissborg_command.main(["--stored"]) == 0
+        assert "priced on CoinGecko: BORG" in capsys.readouterr().out
+        check = SQLiteRepository(database)
+        assert {h["label"] for h in check.list_holdings()} == {"SwissBorg Wallet BORG", "SwissBorg Wallet USDT"}
+        check.close()
+
+    def test_nothing_is_valued_again_when_no_statement_is_stored(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(swissborg_command, "load_config", lambda: AppConfig(tmp_path, tmp_path / "app.db"))
+
+        assert swissborg_command.main(["--stored"]) == 1
+        assert "not stored: no statement is stored" in capsys.readouterr().err
+
+    def test_the_command_wants_a_file_or_the_stored_statement(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(swissborg_command, "load_config", lambda: AppConfig(tmp_path, tmp_path / "app.db"))
+
+        with pytest.raises(SystemExit):
+            swissborg_command.main([])
 
     def test_the_command_stores_nothing_from_a_statement_that_starts_too_late(self, tmp_path, monkeypatch, capsys):
         database = tmp_path / "app.db"
