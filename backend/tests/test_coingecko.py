@@ -77,7 +77,7 @@ class TestTheMap:
                                  ("swissborg", "DGLD"): "gold-token-sa-dgld-tokenized-gold"}
         assert coingecko.coin_id("swissborg", "BORG") == "swissborg"
         assert coingecko.coin_id("coinex", "BORG") is None
-        assert coingecko.coin_id("swissborg", "MXNA") is None
+        assert coingecko.coin_id("swissborg", "FROG") is None
 
 
 class TestCurrentPrices:
