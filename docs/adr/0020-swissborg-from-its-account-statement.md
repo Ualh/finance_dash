@@ -14,7 +14,8 @@ in a fiat currency, and a note. No row gives a balance.
 `python -m backend.swissborg <file.xlsx>` imports it (`backend.swissborg`, `backend.history.swissborg`). It is an
 exported account, like CoinEx (`backend.exported_account`, shared by both): stored whole, replacing the statement
 before; each coin held at its end valued at Binance's latest price and the ECB's USD/CHF rate; a coin Binance has no
-price for listed and counted as zero; today's snapshot recorded; the past rebuilt from the same rows.
+price for is asked of CoinGecko when proven (ADR 0021), else listed and counted as zero; today's snapshot recorded;
+the past rebuilt from the same rows.
 
 - **A balance is the sum of the rows, so the statement must start on the account's first day.** When a coin's
   balance falls below zero by the end of a second, the coin was held before the statement starts. The import is then
@@ -37,7 +38,7 @@ price for listed and counted as zero; today's snapshot recorded; the past rebuil
 - **Coin names.** A coin SwissBorg names differently from Binance is read under Binance's ticker. Each mapping is kept
   only once SwissBorg's own fiat value of a trade matched Binance's price at that hour. Coins without such proof
   stay under SwissBorg's name, with no price. BORG, SwissBorg's own coin, is on none of the exchanges the app reads,
-  so it counts as zero and the page says so.
+  so it is priced by CoinGecko (ADR 0021).
 - **A check, not a second source.** `--check <file.json>` compares the statement with the end balances of the app's PDF
   Summary, kept by the owner outside the repository, and names each coin that differs. It stores nothing.
 
@@ -47,6 +48,6 @@ price for listed and counted as zero; today's snapshot recorded; the past rebuil
   balance after it, so a late start is still right from its first row. A SwissBorg row gives only the change, so every
   balance of a coin held before the start would be wrong from then on.
 - **Count every row as written**: rejected. Alpha deals would count their coins twice and push USDC below zero.
-- **Price BORG from a price aggregator**: rejected for the reason in ADR 0014. A coin's value comes only from Binance.
+- **Price BORG from a price aggregator**: rejected for the reason in ADR 0014, since replaced by [0021](0021-coingecko-prices-coins-binance-does-not-list.md).
 - **Read the PDF Summary instead**: rejected. It gives balances at one date only, so it has no past and no row to
   check.

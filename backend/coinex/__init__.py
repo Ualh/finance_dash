@@ -20,6 +20,7 @@ from backend.fx.service import FrankfurterClient
 from backend.history import coinex as coinex_history
 from backend.history.reconstruct import PriceBook, rebuild_coinex
 from backend.sources import binance
+from backend.sources.coingecko import CoinGecko
 
 SOURCE = coinex_history.SOURCE
 
@@ -38,12 +39,12 @@ ACCOUNT = ExportedAccount(
 
 def import_export(repo: SQLiteRepository, path: Path, fx_client: Optional[FrankfurterClient] = None,
                   tickers: Callable[[], dict[str, float]] = binance.latest_tickers,
-                  prices: Optional[PriceBook] = None) -> Imported:
+                  prices: Optional[PriceBook] = None, gecko: Optional[CoinGecko] = None) -> Imported:
     """Store the export at `path` as everything CoinEx holds, value it and rebuild its past.
 
     Raises before storing anything when the file is refused (ValueError, OSError) or Binance cannot be reached.
     """
-    return ACCOUNT.import_entries(repo, coinex_history.read_export(path), fx_client, tickers, prices)
+    return ACCOUNT.import_entries(repo, coinex_history.read_export(path), fx_client, tickers, prices, gecko)
 
 
 coin_lines = ACCOUNT.coin_lines
