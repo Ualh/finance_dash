@@ -18,7 +18,7 @@ The main view the app opens on: the money laid out the Rich Dad Poor Dad way. A 
 ## How to get to it (user POV)
 
 - Open the app root `/`; it is the first page.
-- Choose `link "🏠 Overview"` in the bottom tab bar (phone width) or `link "Overview"` in the header (desktop width).
+- Choose `link "Overview"` in the bottom tab bar (phone width) or `link "Overview"` in the header (desktop width).
 - Choose a USD or CHF button next to the `Overview` heading.
 
 ## Driving it with control.sh
@@ -32,7 +32,7 @@ Preconditions:
 - **A hand-typed holding.** After the [Other holdings](./other-holdings.md) recipe saves `Frankly pillar 3a` (category Pension) at `18400`, reopen `/`. The Assets column lists `"Frankly pillar 3a"` with `CHF 18'400` and `"Income unknown."`; `"Frankly pillar 3a"` is no longer `Not connected`; the footer says `"2 holdings are not connected"`. Read back with `$S api $RUN GET /overview`: `assets_chf` is `18400.0` and `not_connected` holds two entries.
 - **A debt.** The Update page takes no negative amount, so this precondition goes through the API: `$S api $RUN POST /holdings '{"label":"Car loan","asset_class":"other","amount":-6500}'`. Reopen `/`: `"Car loan"` is under Liabilities in red with `CHF 6'500`, not under Assets, and `debts_chf` in `GET /overview` is `6500.0`.
 - **Currency.** Choose USD: the amounts show `$` and, with outbound HTTP blocked, the rate falls back to 1.0 (`"Old exchange rate"` appears). Choose CHF again once `$` shows.
-- **Navigation.** Choose `link "📊 Net worth"`: the net worth page opens at `/net-worth`. Choose `link "🏠 Overview"` to return.
+- **Navigation.** Choose `link "Net worth"`: the net worth page opens at `/net-worth`. Choose `link "Overview"` to return.
 - **Proof.** `$S browser $RUN screenshot <proof>/overview-phone.png` at 390 px and at 1280 px, plus the `GET /overview` read-back.
 
 ## Gotchas

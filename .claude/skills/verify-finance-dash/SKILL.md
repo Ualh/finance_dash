@@ -82,13 +82,13 @@ URL=$($S url $RUN)
 $S browser $RUN open "$URL/"
 $S browser $RUN resize 390 844              # phone width: the captain's view, with the bottom tab bar;
                                             # after the first open, which may move to a new tab
-$S browser $RUN click "$($S ref $RUN 'link "✏️ Update"')"
+$S browser $RUN click "$($S ref $RUN 'link "Update"')"
 $S browser $RUN fill "$($S ref $RUN 'textbox "Amount (CHF)"')" 200
 $S browser $RUN click "$($S ref $RUN 'button "Record cash"')"
 $S browser $RUN wait "cash recorded"
 ```
 
-- Every action prints a fresh accessibility snapshot. Refs like `@g7:4_5` are generation-tagged and go stale after the next action: look elements up with `ref` by role and accessible name, as the snapshot prints them (`button "Sync now"`, `textbox "Note"`, `link "⚙️ Settings"`).
+- Every action prints a fresh accessibility snapshot. Refs like `@g7:4_5` are generation-tagged and go stale after the next action: look elements up with `ref` by role and accessible name, as the snapshot prints them (`button "Sync now"`, `textbox "Note"`, `link "Settings"`).
 - Wait for text (`wait "<text>"`), never a fixed sleep.
 - Date fields: `fill` does not reach React. Click the field's month spinbutton (`spinbutton "Month Month"` on the Update page), then `type MMDDYYYY`.
 - Amounts render with a no-break space after the currency (`CHF\u00a01'350`). Never pass an amount inside a name to `ref`; match on the words, and read amounts back with `sql` or `api`.

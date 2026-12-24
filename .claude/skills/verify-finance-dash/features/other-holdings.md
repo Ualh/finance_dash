@@ -12,7 +12,7 @@ Any account without an API (a fund, a pillar 3a, a foreign account) is added by 
 
 ## How to get to it (user POV)
 
-- On the Update page (`link "✏️ Update"` or `/update`), the `Other holding` section: `textbox "Name"`, `combobox "Category"`, `textbox "Amount"`, `combobox "Currency"`, `button "Save holding"`.
+- On the Update page (`link "Update"` or `/update`), the `Other holding` section: `textbox "Name"`, `combobox "Category"`, `textbox "Amount"`, `combobox "Currency"`, `button "Save holding"`.
 - In Settings (`/settings`), `Manual Holdings`: `button "Edit"` next to a holding, then the value textbox, `button "Save"` or `button "Cancel"`.
 
 ## Driving it with control.sh
