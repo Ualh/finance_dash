@@ -1,13 +1,5 @@
 import React from "react";
 import { BrowserRouter, Routes, Route, NavLink } from "react-router";
-
-import CryptoPage from "@/pages/CryptoPage";
-import DashboardPage from "@/pages/DashboardPage";
-import OverviewPage from "@/pages/OverviewPage";
-import UpdatePage from "@/pages/UpdatePage";
-import SettingsPage from "@/pages/SettingsPage";
-import StocksPage from "@/pages/StocksPage";
-import TradingPage from "@/pages/TradingPage";
 import {
   ChartBarIcon,
   Cog6ToothIcon,
@@ -20,6 +12,14 @@ import {
   HomeIcon as HomeSolidIcon,
   PencilSquareIcon as PencilSquareSolidIcon,
 } from "@heroicons/react/24/solid";
+
+import CryptoPage from "@/pages/CryptoPage";
+import DashboardPage from "@/pages/DashboardPage";
+import OverviewPage from "@/pages/OverviewPage";
+import UpdatePage from "@/pages/UpdatePage";
+import SettingsPage from "@/pages/SettingsPage";
+import StocksPage from "@/pages/StocksPage";
+import TradingPage from "@/pages/TradingPage";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { TRADING_PAGE } from "@/lib/assetClasses";
 
