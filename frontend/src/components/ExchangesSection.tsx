@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { useApiClient } from "@/hooks/useApiClient";
 import { TRADING_PAGE } from "@/lib/assetClasses";
 import { Change, Mark, Row } from "@/components/PnlList";
-import { formatQuantity, knownChange, placeCoinsDetail, type CoinChange } from "@/lib/coins";
+import { formatQuantity, knownChange, placeCoinsDetail, placeCostLine, withPlacesOfFlows, type CoinChange } from "@/lib/coins";
 import { formatChange, formatDay, formatMoney, formatMoneyExact, formatMonthYear } from "@/lib/format";
 import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows } from "@/lib/places";
 import type { CryptoPlace, PlaceProfit, PlacesProfitResponse } from "@/lib/types";
@@ -90,7 +90,7 @@ const ExchangeRow: React.FC<{ place: CryptoPlace; profit: PlaceProfit | undefine
         ))}
         {!profit && place.cost && (
           <p className="pt-2">
-            {place.cost.whole ? "Cost" : "Known cost"} {formatMoney(place.cost.cost_chf)} ·{" "}
+            {placeCostLine(place.cost, formatMoney)} ·{" "}
             <Change amount={place.cost.worth_chf - place.cost.cost_chf} />
           </p>
         )}
@@ -114,11 +114,12 @@ export const ExchangesSection: React.FC<{ places: CryptoPlace[] }> = ({ places }
     api.getPlacesProfit().then(setProfits, (e: Error) => setError(e.message));
   }, [api]);
 
-  if (places.length === 0) return <p className="text-sm text-slate-500 dark:text-slate-400">No exchange yet.</p>;
+  const shown = withPlacesOfFlows(places, profits?.places ?? []);
+  if (shown.length === 0) return <p className="text-sm text-slate-500 dark:text-slate-400">No exchange yet.</p>;
   const byKey = new Map((profits?.places ?? []).map((profit) => [profit.key, profit]));
   return (
     <section>
-      {places.map((place) => (
+      {shown.map((place) => (
         <ExchangeRow key={place.key} place={place} profit={byKey.get(place.key)} />
       ))}
       {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}

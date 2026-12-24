@@ -41,7 +41,7 @@ COIN_LINE_SOURCES = frozenset({"bitget", "bybit", "kucoin", "okx", "mexc", "blof
 # issuer's dollar token, and nothing else is listed under it. Proven per coin, never by the ticker alone (ADR 0022).
 SAME_COIN_EVERYWHERE = frozenset({"BTC", "ETH", "SOL", "AVAX", "DOGE", "USDT", "USDC"})
 TOTAL_ONLY, BINANCE_REST = "total_only", "binance_rest"
-CENT = 0.005
+HALF_CENT = 0.005  # a worth below this rounds to nothing
 
 
 @dataclass
@@ -102,14 +102,15 @@ def _binance(repo: SQLiteRepository, rows: list[dict]) -> _Place:
     total = sum(h["value_chf"] or 0.0 for h in rows)
     lines = []
     for coin in coin_positions(repo.list_coin_balances(), repo.list_coin_history()):
-        line = _Line(_identity(BINANCE, coin["asset"], True), coin["asset"], BINANCE, LABELS[BINANCE], coin["quantity"],
-                     coin["worth_chf"], story={"flows": coin["flows"], "unrecorded": coin["unrecorded"]})
+        line = _Line(key=_identity(BINANCE, coin["asset"], True), ticker=coin["asset"], place=BINANCE,
+                     place_name=LABELS[BINANCE], quantity=coin["quantity"], worth_chf=coin["worth_chf"],
+                     story={"flows": coin["flows"], "unrecorded": coin["unrecorded"]})
         if coin["cost_chf"] is not None:
             line.cost_chf, line.costed_quantity, line.costed_worth_chf = coin["cost_chf"], coin["quantity"], coin["worth_chf"]
         lines.append(line)
     rest = total - sum(line.worth_chf or 0.0 for line in lines)
     return _Place(BINANCE, LABELS[BINANCE], "exchange", total, lines,
-                  not_split_chf=rest if abs(rest) >= CENT else None, why=BINANCE_REST)
+                  not_split_chf=rest if abs(rest) >= HALF_CENT else None, why=BINANCE_REST)
 
 
 def _wallets(repo: SQLiteRepository, rows: list[dict]) -> list[_Place]:
@@ -119,7 +120,8 @@ def _wallets(repo: SQLiteRepository, rows: list[dict]) -> list[_Place]:
     for row in rows:
         name, worth = row["label"], row["value_chf"] or 0.0
         key = keys.get(name, name)
-        line = _Line("BTC", "BTC", key, name, row["native_amount"] or 0.0, worth)
+        line = _Line(key="BTC", ticker="BTC", place=key, place_name=name, quantity=row["native_amount"] or 0.0,
+                     worth_chf=worth)
         cost = costs.get(name)
         if cost and cost["cost_chf"] is not None:
             line.cost_chf, line.costed_quantity, line.costed_worth_chf = (cost["cost_chf"], cost["costed_btc"],
@@ -136,7 +138,8 @@ def _unpriced(repo: SQLiteRepository, source: str, name: str, counted: set[str])
     for line in EXPORTED_ACCOUNTS[source].coin_lines(repo):
         if line["currency"] not in counted:
             held[line["currency"]] = held.get(line["currency"], 0.0) + line["amount"]
-    return [_Line(_identity(source, coin, False), coin, source, name, quantity, None) for coin, quantity in held.items()]
+    return [_Line(key=_identity(source, coin, False), ticker=coin, place=source, place_name=name, quantity=quantity,
+                  worth_chf=None) for coin, quantity in held.items()]
 
 
 def _exchange_or_other(repo: SQLiteRepository, source: str, rows: list[dict]) -> _Place:
@@ -146,7 +149,8 @@ def _exchange_or_other(repo: SQLiteRepository, source: str, rows: list[dict]) ->
     for row in rows:
         coin = row["native_currency"]
         if source in COIN_LINE_SOURCES and coin and (row["label"] or "").endswith(f" {coin}"):
-            line = lines.setdefault(coin, _Line(_identity(source, coin, True), coin, source, name, 0.0, 0.0))
+            line = lines.setdefault(coin, _Line(key=_identity(source, coin, True), ticker=coin, place=source,
+                                                place_name=name, quantity=0.0, worth_chf=0.0))
             line.quantity += row["native_amount"] or 0.0
             line.worth_chf = (line.worth_chf or 0.0) + (row["value_chf"] or 0.0)
         else:
@@ -156,7 +160,7 @@ def _exchange_or_other(repo: SQLiteRepository, source: str, rows: list[dict]) ->
     return _Place(source, name, "exchange" if source in LABELS else "other",
                   sum(row["value_chf"] or 0.0 for row in rows),
                   [*lines.values(), *_unpriced(repo, source, name, set(lines))],
-                  not_split_chf=not_split if abs(not_split) >= CENT else None, accounts=accounts)
+                  not_split_chf=not_split if abs(not_split) >= HALF_CENT else None, accounts=accounts)
 
 
 def _places(repo: SQLiteRepository) -> list[_Place]:

@@ -36,12 +36,13 @@ export class ApiClient {
     return handleResponse<OverviewResponse>(response);
   }
 
-  /** Put in, worth and profit of each exchange place with deposits and withdrawals. */
+  /** Every coin held once over every place, the worth not split by coin, and every place: they add up to the crypto total. */
   async getCryptoHoldings(): Promise<CryptoHoldingsResponse> {
     const response = await fetch(this.url("crypto/holdings"));
     return handleResponse<CryptoHoldingsResponse>(response);
   }
 
+  /** Put in, worth and profit of each exchange place with deposits and withdrawals. */
   async getPlacesProfit(): Promise<PlacesProfitResponse> {
     const response = await fetch(this.url("crypto/places/profit"));
     return handleResponse<PlacesProfitResponse>(response);

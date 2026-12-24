@@ -1,4 +1,4 @@
-import type { CoinAtPlace, CoinPosition, CryptoPlace, HeldCoin, KnownCost, NotSplit, PnlPoint } from "./types";
+import type { CoinAtPlace, CoinPosition, CryptoPlace, HeldCoin, KnownCost, NotSplit, PlaceProfit, PnlPoint } from "./types";
 
 const LOCALE = "de-CH";
 
@@ -223,4 +223,27 @@ export function placeCoinsDetail(place: CryptoPlace, money: (amount: number) => 
   if (place.coins.length === 0) return "Only its total";
   const coins = `${place.coins.length} ${place.coins.length === 1 ? "coin" : "coins"}`;
   return place.not_split_chf === null ? coins : `${coins} · ${money(place.not_split_chf)} not split by coin`;
+}
+
+/** "Cost CHF 1’062" when the cost covers every coin of the place, "Known cost CHF 1’062" when it covers some. */
+export function placeCostLine(cost: Omit<KnownCost, "quantity">, money: (amount: number) => string): string {
+  return `${cost.whole ? "Cost" : "Known cost"} ${money(cost.cost_chf)}`;
+}
+
+/** The places holding crypto, then each exchange whose flows are stored but that holds nothing now, so its put in and
+ * profit stay shown; such a place is worth what its holdings say, nothing when it has none. */
+export function withPlacesOfFlows(places: CryptoPlace[], profits: PlaceProfit[]): CryptoPlace[] {
+  const listed = new Set(places.map((place) => place.key));
+  const emptied = profits
+    .filter((profit) => !listed.has(profit.key))
+    .map((profit): CryptoPlace => ({
+      key: profit.key,
+      name: profit.name,
+      kind: "exchange",
+      worth_chf: profit.worth_chf ?? 0,
+      not_split_chf: null,
+      cost: null,
+      coins: [],
+    }));
+  return [...places, ...emptied];
 }

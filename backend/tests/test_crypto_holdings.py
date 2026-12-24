@@ -188,6 +188,14 @@ class TestTheListAddsUpToTheHeadline:
             ("Capital.com", 10.0, "total_only", []),
             ("Binance", 0.17, "binance_rest", [])]
 
+    def test_binance_valuing_its_wallets_below_its_coins_is_a_negative_line_so_the_list_still_adds_up(self, repo):
+        binance_coins(repo, ("SOL", 1.0, 50.0), ("TRX", 300.0, 90.0), wallets_chf=139.5)
+
+        result = crypto_holdings(repo)
+
+        assert [(p["name"], p["worth_chf"]) for p in result["not_split"]] == [("Binance", -0.5)]
+        assert adds_up(result) == result["crypto_chf"] == 139.5
+
     def test_binance_before_its_coins_are_read_is_its_whole_total_not_split(self, repo):
         held(repo, "binance", {"label": "Binance Spot", "asset_class": "crypto", "value_chf": 400.0,
                                "native_amount": 0.005, "native_currency": "BTC"})

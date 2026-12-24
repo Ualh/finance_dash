@@ -11,6 +11,8 @@ import {
   knownChange,
   notSplitDetail,
   placeCoinsDetail,
+  placeCostLine,
+  withPlacesOfFlows,
   readCryptoView,
   sameTickerNote,
   changeSinceCost,
@@ -26,7 +28,7 @@ import {
   zeroOffset,
 } from "./coins.ts";
 import { formatChange, formatMoney } from "./format.ts";
-import type { CoinAtPlace, CoinPosition, CryptoPlace, HeldCoin, NotSplit } from "./types.ts";
+import type { CoinAtPlace, CoinPosition, CryptoPlace, HeldCoin, NotSplit, PlaceProfit } from "./types.ts";
 
 const coin = (over: Partial<CoinPosition>): CoinPosition => ({
   asset: "BTC",
@@ -256,4 +258,19 @@ test("an exchange's line counts its coins, and says when it gives only a total",
   assert.equal(placeCoinsDetail(place({ coins: [at({})] }), formatMoney), "1 coin");
   assert.equal(placeCoinsDetail(place({ coins: [], not_split_chf: 10 }), formatMoney), "Only its total");
   assert.equal(placeCoinsDetail(place({ coins: [at({})], not_split_chf: 3 }), formatMoney), nb("1 coin · CHF 3 not split by coin"));
+});
+
+test("an exchange's cost line says whether it covers all its coins", () => {
+  assert.equal(placeCostLine({ cost_chf: 1062, worth_chf: 320, whole: true }, formatMoney), nb("Cost CHF 1'062"));
+  assert.equal(placeCostLine({ cost_chf: 1062, worth_chf: 320, whole: false }, formatMoney), nb("Known cost CHF 1'062"));
+});
+
+test("an exchange whose flows are stored stays listed after its holdings are gone, at what it is worth", () => {
+  const listed: CryptoPlace = { key: "okx", name: "OKX", kind: "exchange", worth_chf: 22, not_split_chf: null, cost: null, coins: [] };
+  const profit = (key: string, name: string, worth: number | null) => ({ key, name, worth_chf: worth }) as PlaceProfit;
+  const places = withPlacesOfFlows([listed], [profit("okx", "OKX", 22), profit("blofin", "BloFin", null)]);
+  assert.deepEqual(places.map((place) => [place.key, place.name, place.worth_chf, place.coins.length]), [
+    ["okx", "OKX", 22, 0],
+    ["blofin", "BloFin", 0, 0],
+  ]);
 });
