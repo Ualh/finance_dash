@@ -198,17 +198,6 @@ export interface CoinPosition {
   unrecorded: number;
 }
 
-export interface CoinsResponse {
-  /** All the crypto held: Binance, the wallets and the other exchanges, as the dashboard's crypto class. */
-  crypto_chf: number;
-  /** Largest first; coins no market prices last. */
-  coins: CoinPosition[];
-  /** When the coins held were last read (ISO, UTC). */
-  synced_at: string | null;
-  /** When the history behind each coin was last rebuilt (ISO, UTC). */
-  rebuilt_at: string | null;
-}
-
 export interface PnlPoint {
   /** A month end ("2025-10-31"), or the last sync's moment (ISO) for the point that is now. */
   date: string;
@@ -241,6 +230,79 @@ export interface PlaceExplanation {
   liquidated_positions: number;
   /** The profit those three do not explain: coins still held that moved in price, tokens withdrawn, exchange rates. */
   unexplained_chf: number | null;
+}
+
+/** One coin at one place: how much, its worth, and the cost of the part whose cost that place knows. */
+export interface CoinAtPlace {
+  /** The coin as the place names it. */
+  ticker: string;
+  /** The place's key: a source ("binance", "bitget") or a wallet's key. */
+  place: string;
+  place_name: string;
+  quantity: number;
+  /** Null when no market prices the coin. */
+  worth_chf: number | null;
+  /** What the costed part cost; null when the place knows no cost for it. */
+  cost_chf: number | null;
+  costed_quantity: number;
+  costed_worth_chf: number | null;
+}
+
+/** What the part of a coin with a known cost cost and is worth; `whole` when that part is all of the coin. */
+export interface KnownCost {
+  cost_chf: number;
+  worth_chf: number;
+  quantity: number;
+  whole: boolean;
+}
+
+/** One coin, once, over every place that holds it. */
+export interface HeldCoin {
+  /** Its identity: two coins with one ticker have two keys. */
+  key: string;
+  ticker: string;
+  quantity: number;
+  /** Null when no market prices it anywhere. */
+  worth_chf: number | null;
+  /** Null when no place knows a cost for any of it. */
+  cost: KnownCost | null;
+  /** Largest first. */
+  places: CoinAtPlace[];
+  /** How Binance's part got there, when Binance holds some. */
+  story: Pick<CoinPosition, "flows" | "unrecorded"> | null;
+  /** Places holding a coin under the same ticker that is not proven to be this coin. */
+  same_ticker_elsewhere: string[];
+}
+
+/** A place's worth that is not split by coin: a source that gives only its total, or Binance beyond its coins. */
+export interface NotSplit {
+  place: string;
+  name: string;
+  worth_chf: number;
+  why: "total_only" | "binance_rest";
+  /** The accounts that give only a total ("Futures"); empty when the place itself does. */
+  accounts: string[];
+}
+
+export interface CryptoPlace {
+  key: string;
+  name: string;
+  kind: "exchange" | "wallet" | "other";
+  worth_chf: number;
+  not_split_chf: number | null;
+  /** The cost known of its coins and their worth; null when it knows none. */
+  cost: Omit<KnownCost, "quantity"> | null;
+  coins: CoinAtPlace[];
+}
+
+export interface CryptoHoldingsResponse {
+  /** All the crypto held, as the dashboard's crypto class: the coins and `not_split` add up to it. */
+  crypto_chf: number;
+  /** Largest first; coins no market prices last. */
+  coins: HeldCoin[];
+  not_split: NotSplit[];
+  /** Largest first. */
+  places: CryptoPlace[];
 }
 
 /** An exchange place: what was put in (deposits less withdrawals at each day's value), what it is worth, the difference. */

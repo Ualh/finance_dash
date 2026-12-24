@@ -206,15 +206,25 @@ little early.
 ### Crypto page
 
 `/crypto` (tap Binance on the dashboard) opens on the whole of the crypto (`crypto_chf` in
-`GET /coins`, the dashboard's crypto class: Binance, the wallets and the other exchanges). Under it,
-Binance's own worth, cost and change, then every Binance coin held, largest first: what it
-is worth now, what it cost in CHF, and how it got there (bought, converted, deposited,
-withdrawn, rewards, and what is not in the history). Coins worth under CHF 1 fold into one
-line. What is held comes from every sync (Spot and Earn, at the latest price); the story and
-the cost come from the history, rebuilt with the reconstructed past, so run the backfill to
-bring them up to date. The cost is the average cost of the CHF that went in: a card buy at
-what it cost, a coin deposit at its month close, a swap passes its cost on, rewards are free.
-A coin mostly missing from the history has no cost.
+`GET /crypto/holdings`, the dashboard's crypto class: Binance, the wallets and the other exchanges). A switch under it
+shows the same crypto by **Coins**, **Exchanges** or **Wallets**; the page stays at `/crypto` and the browser keeps the
+choice, so a reload opens on it.
+
+**Coins** lists every coin held, once, over every exchange and wallet that holds it, largest first: what it is worth
+and what it made. Coins worth under CHF 1, and coins no market prices, fold into one line. Under the coins, each source
+that gives only a total (Capital.com, a whole Bitget account such as Futures, a holding typed by hand) is one line, and
+so is what Binance's wallet totals hold beyond its coins, so the coins and those lines add up to the total. A tap on a
+coin shows each place holding it with its quantity, worth and the cost known there, and Binance's part over time and
+how it got there. Lines merge only when they are the same coin ([ADR 0022](docs/adr/0022-crypto-page-lists-each-coin-once.md)):
+one ticker at two places with no proof of one coin stays two lines, each naming the other place.
+
+A coin's change is in percent when its whole cost is known, and in CHF for the part with a known cost otherwise
+("Part +CHF 40"), never a percentage over the whole. Binance knows its coins' cost from its history (below); a Bitcoin
+wallet knows the cost of the bitcoin Binance sent it (below); no other place keeps a coin's cost. Binance's cost is the
+average cost of the CHF that went in: a card buy at what it cost, a coin deposit at its month close, a swap passes its
+cost on, rewards are free. A coin mostly missing from Binance's history has no cost there. What Binance holds comes
+from every sync (Spot and Earn, at the latest price); the story and the cost come from the history, rebuilt with the
+reconstructed past, so run the backfill to bring them up to date.
 
 The rebuild needs no credentials, only Binance's public klines and Frankfurter. It runs at the
 end of every backfill; to run it alone (for instance after deploying a change to it):
@@ -227,7 +237,7 @@ It prints one line per account (months rebuilt, gaps, coins without a price) and
 previous reconstruction in one transaction; if it cannot fetch a price or the USD/CHF rate, it
 keeps the previous one and exits 1.
 
-Under the coins, **Wallets** lists each Bitcoin wallet that has been read (`GET /crypto/wallets`): what it is
+**Wallets** lists each Bitcoin wallet that has been read (`GET /crypto/wallets`): what it is
 worth, what its bitcoin cost and the profit. The cost is the one Binance's own cost already takes out with each
 withdrawal (fee included, at average cost): a BTC withdrawal whose address is one of the wallet's and whose
 transaction the wallet's confirmed movements hold brings that cost into the wallet, so it is counted once. A cost
@@ -237,8 +247,8 @@ worth now less what it cost. Coins the wallet sent on take their share of the co
 coins stores what every withdrawal took, so after deploying a change to it run `--reconstruct-only` (or wait for
 the next sync) before the wallet shows a cost.
 
-Under the coins, **Other exchanges** lists each exchange whose deposits and withdrawals are stored (BloFin,
-OKX, and Capital.com, marked as a trading account), as the Stocks page lists the IBKR account: what was **put in** (deposits less withdrawals, each at its
+**Exchanges** lists every exchange holding crypto, with its coins. For each exchange whose deposits and withdrawals
+are stored (BloFin, OKX, and Capital.com, marked as a trading account) it shows, as the Stocks page shows the IBKR account, what was **put in** (deposits less withdrawals, each at its
 day's CHF value: a stablecoin at 1 USD through the ECB rate, any other coin at its Binance month close), what the
 exchange is worth now, and the difference, its profit. A flow no rate reaches makes what was put in unknown, never
 zero, and the page names it; a withdrawn token no market prices makes the put in unknown, and the page then shows the least the profit

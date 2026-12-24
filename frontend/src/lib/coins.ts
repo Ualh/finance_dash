@@ -1,4 +1,4 @@
-import type { CoinPosition, PnlPoint } from "./types";
+import type { CoinAtPlace, CoinPosition, CryptoPlace, HeldCoin, KnownCost, NotSplit, PlaceProfit, PnlPoint } from "./types";
 
 const LOCALE = "de-CH";
 
@@ -34,7 +34,7 @@ function signed(quantity: number): string {
 }
 
 /** "Bought +0.25 · Converted +0.375 · Withdrawn −0.5 · Not in history +0.02". */
-export function storyLine(coin: CoinPosition): string {
+export function storyLine(coin: Pick<CoinPosition, "flows" | "unrecorded">): string {
   const parts = KINDS.filter(([kind]) => coin.flows[kind]).map(([kind, label]) => `${label} ${signed(coin.flows[kind]!)}`);
   if (coin.unrecorded !== 0) parts.push(`Not in history ${signed(coin.unrecorded)}`);
   return parts.join(" · ");
@@ -44,13 +44,12 @@ const cents = (amount: number): number => Math.round(amount * 100) / 100;
 
 export interface SmallCoins {
   count: number;
-  assets: string[];
+  tickers: string[];
   worth_chf: number;
-  cost_chf: number;
 }
 
 /** Coins worth at least {@link SMALL_COIN_CHF} one by one; the rest (and coins no market prices) as one line. */
-export function splitSmall(coins: CoinPosition[]): { shown: CoinPosition[]; small: SmallCoins | null } {
+export function splitSmall(coins: HeldCoin[]): { shown: HeldCoin[]; small: SmallCoins | null } {
   const shown = coins.filter((c) => c.worth_chf !== null && c.worth_chf >= SMALL_COIN_CHF);
   const rest = coins.filter((c) => !shown.includes(c));
   if (rest.length === 0) return { shown, small: null };
@@ -58,9 +57,8 @@ export function splitSmall(coins: CoinPosition[]): { shown: CoinPosition[]; smal
     shown,
     small: {
       count: rest.length,
-      assets: rest.map((c) => c.asset),
+      tickers: rest.map((c) => c.ticker),
       worth_chf: cents(rest.reduce((sum, c) => sum + (c.worth_chf ?? 0), 0)),
-      cost_chf: cents(rest.reduce((sum, c) => sum + (c.cost_chf ?? 0), 0)),
     },
   };
 }
@@ -111,19 +109,18 @@ export function changeSinceCost(worth: number | null, cost: number | null): Coin
 
 export interface CoinTotals {
   worth_chf: number;
-  /** What the coins with a known cost cost. */
+  /** What the parts with a known cost cost. */
   cost_chf: number;
-  /** Their worth minus that cost: coins whose cost is unknown are left out of both. */
+  /** Their worth minus that cost: what has no known cost is left out of both. */
   change_chf: number;
 }
 
-export function coinTotals(coins: CoinPosition[]): CoinTotals {
-  const costed = coins.filter((c) => c.cost_chf !== null);
-  const cost = costed.reduce((sum, c) => sum + c.cost_chf!, 0);
+export function coinTotals(coins: HeldCoin[]): CoinTotals {
+  const known = coins.map((c) => c.cost).filter((cost) => cost !== null);
   return {
     worth_chf: cents(coins.reduce((sum, c) => sum + (c.worth_chf ?? 0), 0)),
-    cost_chf: cents(cost),
-    change_chf: cents(costed.reduce((sum, c) => sum + (c.worth_chf ?? 0), 0) - cost),
+    cost_chf: cents(known.reduce((sum, cost) => sum + cost.cost_chf, 0)),
+    change_chf: cents(known.reduce((sum, cost) => sum + cost.worth_chf - cost.cost_chf, 0)),
   };
 }
 
@@ -147,4 +144,106 @@ export function zeroOffset(values: number[]): number {
   if (max <= 0) return 0;
   if (min >= 0) return 1;
   return max / (max - min);
+}
+
+export type CryptoView = "coins" | "exchanges" | "wallets";
+
+/** The switch at the top of the Crypto page, in its order; the first is where the page opens. */
+export const CRYPTO_VIEWS: { view: CryptoView; label: string }[] = [
+  { view: "coins", label: "Coins" },
+  { view: "exchanges", label: "Exchanges" },
+  { view: "wallets", label: "Wallets" },
+];
+
+/** Where the browser keeps the view last chosen, so a reload opens on it. */
+export const CRYPTO_VIEW_KEY = "finance-dash:crypto-view";
+
+/** The view kept in the browser, or the coins when none or an unknown one is kept. */
+export function readCryptoView(stored: string | null): CryptoView {
+  return CRYPTO_VIEWS.find((option) => option.view === stored)?.view ?? "coins";
+}
+
+function toneOf(amount: number): CoinChange["tone"] {
+  const rounded = Math.round(amount);
+  return rounded > 0 ? "up" : rounded < 0 ? "down" : "flat";
+}
+
+/** What the worth has done since the known cost: in percent when all of it has a cost, else that part's profit in CHF. */
+export function knownChange(
+  worth: number | null,
+  cost: Omit<KnownCost, "quantity"> | null,
+  change: (amount: number) => string
+): CoinChange {
+  if (worth === null || cost === null || cost.whole) return changeSinceCost(worth, cost?.cost_chf ?? null);
+  const profit = cost.worth_chf - cost.cost_chf;
+  return { text: `Part ${change(profit)}`, tone: toneOf(profit) };
+}
+
+/** "0.062 BTC · 3 places", "0.002 BTC · Binance". */
+export function heldDetail(coin: HeldCoin): string {
+  const where = coin.places.length === 1 ? coin.places[0].place_name : `${coin.places.length} places`;
+  return `${formatQuantity(coin.quantity)} ${coin.ticker} · ${where}`;
+}
+
+/** "Binance · 0.002 BTC · CHF 80 · Cost CHF 40"; the cost names its part when it covers only some of the coin. */
+export function coinAtPlaceLine(line: CoinAtPlace, money: (amount: number) => string): string {
+  const worth = line.worth_chf === null ? "No price" : money(line.worth_chf);
+  let cost = "Cost unknown";
+  if (line.cost_chf !== null) {
+    cost = `Cost ${money(line.cost_chf)}`;
+    if (line.costed_quantity < line.quantity) cost += ` of ${formatQuantity(line.costed_quantity)} ${line.ticker}`;
+  }
+  return `${line.place_name} · ${formatQuantity(line.quantity)} ${line.ticker} · ${worth} · ${cost}`;
+}
+
+/** The cost behind the change: of the whole coin, or of the part it is known for; null with no known cost. */
+export function costedPartLine(coin: HeldCoin, money: (amount: number) => string): string | null {
+  if (coin.cost === null) return null;
+  if (coin.cost.whole) return `Cost ${money(coin.cost.cost_chf)}`;
+  return (
+    `Cost known for ${formatQuantity(coin.cost.quantity)} of ${formatQuantity(coin.quantity)} ${coin.ticker}: ` +
+    `Cost ${money(coin.cost.cost_chf)} · Worth ${money(coin.cost.worth_chf)}`
+  );
+}
+
+/** Why a coin under the same ticker elsewhere is a line of its own; null when there is none. */
+export function sameTickerNote(coin: HeldCoin): string | null {
+  if (coin.same_ticker_elsewhere.length === 0) return null;
+  return `Not merged with ${coin.ticker} at ${coin.same_ticker_elsewhere.join(", ")}: one ticker can name two coins.`;
+}
+
+/** Why a worth is not split by coin. */
+export function notSplitDetail(line: NotSplit): string {
+  if (line.why === "binance_rest") return "Not split by coin";
+  return line.accounts.length === 0 ? "Only its total" : `${line.accounts.join(", ")}: only their total`;
+}
+
+/** "2 coins", "1 coin · CHF 3 not split by coin", "Only its total". */
+export function placeCoinsDetail(place: CryptoPlace, money: (amount: number) => string): string {
+  if (place.coins.length === 0) return "Only its total";
+  const coins = `${place.coins.length} ${place.coins.length === 1 ? "coin" : "coins"}`;
+  return place.not_split_chf === null ? coins : `${coins} · ${money(place.not_split_chf)} not split by coin`;
+}
+
+/** "Cost CHF 1’062" when the cost covers every coin of the place, "Known cost CHF 1’062" when it covers some. */
+export function placeCostLine(cost: Omit<KnownCost, "quantity">, money: (amount: number) => string): string {
+  return `${cost.whole ? "Cost" : "Known cost"} ${money(cost.cost_chf)}`;
+}
+
+/** The places holding crypto, then each exchange whose flows are stored but that holds nothing now, so its put in and
+ * profit stay shown; such a place is worth what its holdings say, nothing when it has none. */
+export function withPlacesOfFlows(places: CryptoPlace[], profits: PlaceProfit[]): CryptoPlace[] {
+  const listed = new Set(places.map((place) => place.key));
+  const emptied = profits
+    .filter((profit) => !listed.has(profit.key))
+    .map((profit): CryptoPlace => ({
+      key: profit.key,
+      name: profit.name,
+      kind: "exchange",
+      worth_chf: profit.worth_chf ?? 0,
+      not_split_chf: null,
+      cost: null,
+      coins: [],
+    }));
+  return [...places, ...emptied];
 }

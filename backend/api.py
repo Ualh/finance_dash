@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from .coins import coin_pnl, coin_positions
 from .config import load_config
+from .crypto_holdings import crypto_holdings
 from .csv_source.neon import archive_csv, parse_neon_csv
 from .database import HIDDEN_SOURCES, LIQUIDITY_BUCKET, SQLiteRepository
 from .freshness import LABELS, NOTES, STALE_AFTER_DAYS, source_freshness
@@ -237,6 +238,13 @@ def coins(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
         "synced_at": max((b["synced_at"] for b in balances), default=None),
         "rebuilt_at": max((h["rebuilt_at"] for h in histories), default=None),
     }
+
+
+@app.get("/crypto/holdings")
+def crypto_holdings_view(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
+    """Every coin held once, over every exchange and wallet that holds it, with its worth and the cost known of it;
+    the lines not split by coin; and every place. The coins and those lines add up to `crypto_chf`."""
+    return crypto_holdings(repo)
 
 
 @app.get("/crypto/places")

@@ -70,10 +70,10 @@ export const WalletsSection: React.FC = () => {
   }, [api]);
 
   if (error) return <p className="text-xs text-red-600 dark:text-red-400">{error}</p>;
-  if (!data || data.wallets.length === 0) return null;
+  if (!data) return null;
+  if (data.wallets.length === 0) return <p className="text-sm text-slate-500 dark:text-slate-400">No wallet read yet.</p>;
   return (
     <section>
-      <h3 className="mb-1 text-sm font-medium text-slate-500 dark:text-slate-400">Wallets</h3>
       {data.wallets.map((wallet) => (
         <WalletRow key={wallet.key} wallet={wallet} />
       ))}
