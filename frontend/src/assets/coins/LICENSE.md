@@ -1,8 +1,9 @@
 # Coin icons
 
 The `.svg` files are `svg/color` from the npm package `cryptocurrency-icons` 0.18.1
-(https://github.com/spothq/cryptocurrency-icons), unchanged. `names.json` maps each symbol to its name,
-taken from that package's `manifest.json`. Both are dedicated to the public domain under CC0 1.0,
+(https://github.com/spothq/cryptocurrency-icons), unchanged but for a `width` and `height` of 32 added to each
+root `<svg>` that had only a `viewBox`, so every browser gives the icon a size (a phone drew Bitcoin's as an empty
+disc). `names.json` maps each symbol to its name, taken from that package's `manifest.json`. Both are dedicated to the public domain under CC0 1.0,
 reproduced below. The coin logos they draw may be trademarks of their projects.
 
 ```text

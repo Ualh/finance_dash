@@ -1,8 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 
 import {
   SMALL_COIN_CHF,
+  CRYPTO_VIEWS,
+  coinAtPlaceLine,
+  costedPartLine,
+  heldDetail,
+  knownChange,
+  notSplitDetail,
+  placeCoinsDetail,
+  readCryptoView,
+  sameTickerNote,
   changeSinceCost,
   coinLook,
   coinTotals,
@@ -15,7 +25,8 @@ import {
   toPnlCurve,
   zeroOffset,
 } from "./coins.ts";
-import type { CoinPosition } from "./types.ts";
+import { formatChange, formatMoney } from "./format.ts";
+import type { CoinAtPlace, CoinPosition, CryptoPlace, HeldCoin, NotSplit } from "./types.ts";
 
 const coin = (over: Partial<CoinPosition>): CoinPosition => ({
   asset: "BTC",
@@ -24,6 +35,33 @@ const coin = (over: Partial<CoinPosition>): CoinPosition => ({
   cost_chf: 80,
   flows: {},
   unrecorded: 0,
+  ...over,
+});
+
+/** Amounts as the page prints them: a no-break space after the currency. */
+const nb = (text: string): string => text.replace(/CHF /g, "CHF\u00a0");
+
+const at = (over: Partial<CoinAtPlace>): CoinAtPlace => ({
+  ticker: "BTC",
+  place: "binance",
+  place_name: "Binance",
+  quantity: 0.002,
+  worth_chf: 80,
+  cost_chf: null,
+  costed_quantity: 0,
+  costed_worth_chf: null,
+  ...over,
+});
+
+const held = (over: Partial<HeldCoin>): HeldCoin => ({
+  key: "BTC",
+  ticker: "BTC",
+  quantity: 0.002,
+  worth_chf: 80,
+  cost: null,
+  places: [at({})],
+  story: null,
+  same_ticker_elsewhere: [],
   ...over,
 });
 
@@ -50,27 +88,37 @@ test("the story tells each way a coin moved, in order, then what the history mis
 
 test("coins under the threshold and coins without a price fold into one line", () => {
   const coins = [
-    coin({ asset: "AAA", worth_chf: 120.5, cost_chf: 40 }),
-    coin({ asset: "BBB", worth_chf: SMALL_COIN_CHF, cost_chf: 12 }),
-    coin({ asset: "CCC", worth_chf: 0.5, cost_chf: null }),
-    coin({ asset: "DDD", worth_chf: 0.25, cost_chf: 30.5 }),
-    coin({ asset: "EEE", worth_chf: null, cost_chf: null }),
+    held({ ticker: "AAA", worth_chf: 120.5 }),
+    held({ ticker: "BBB", worth_chf: SMALL_COIN_CHF }),
+    held({ ticker: "CCC", worth_chf: 0.5 }),
+    held({ ticker: "DDD", worth_chf: 0.25 }),
+    held({ ticker: "EEE", worth_chf: null }),
   ];
   const { shown, small } = splitSmall(coins);
-  assert.deepEqual(shown.map((c) => c.asset), ["AAA", "BBB"]);
-  assert.deepEqual(small, { count: 3, assets: ["CCC", "DDD", "EEE"], worth_chf: 0.75, cost_chf: 30.5 });
+  assert.deepEqual(shown.map((c) => c.ticker), ["AAA", "BBB"]);
+  assert.deepEqual(small, { count: 3, tickers: ["CCC", "DDD", "EEE"], worth_chf: 0.75 });
   assert.equal(splitSmall(coins.slice(0, 2)).small, null);
 });
 
-test("totals compare worth and cost only over coins whose cost is known", () => {
+test("totals compare worth and cost only over the parts whose cost is known", () => {
   const totals = coinTotals([
-    coin({ worth_chf: 120.5, cost_chf: 40.25 }),
-    coin({ worth_chf: 60.1, cost_chf: null }),
-    coin({ worth_chf: null, cost_chf: 0 }),
+    held({ worth_chf: 120.5, cost: { cost_chf: 40.25, worth_chf: 120.5, quantity: 1, whole: true } }),
+    held({ worth_chf: 2480, cost: { cost_chf: 200, worth_chf: 240, quantity: 0.0039, whole: false } }),
+    held({ worth_chf: 60.1, cost: null }),
   ]);
-  assert.equal(totals.worth_chf, 180.6);
-  assert.equal(totals.cost_chf, 40.25);
-  assert.equal(totals.change_chf, 80.25);
+  assert.equal(totals.worth_chf, 2660.6);
+  assert.equal(totals.cost_chf, 240.25);
+  assert.equal(totals.change_chf, 120.25);
+});
+
+test("every bundled icon declares its size, so a phone browser draws it rather than an empty disc", () => {
+  // Regression: Bitcoin's icon, the one shown without a width and height, drew as an empty disc on the phone.
+  const folder = new URL("../assets/coins/", import.meta.url);
+  const root = (file: string): string => /^<svg\b[^>]*>/.exec(readFileSync(new URL(file, folder), "utf8"))?.[0] ?? "";
+  const unsized = readdirSync(folder)
+    .filter((file) => file.endsWith(".svg"))
+    .filter((file) => !/\swidth="\d/.test(root(file)) || !/\sheight="\d/.test(root(file)));
+  assert.deepEqual(unsized, []);
 });
 
 test("bundled icons are found by lowercase symbol, whatever folder they sit in", () => {
@@ -128,4 +176,84 @@ test("an IBKR stock says how many shares and what kind", () => {
   assert.equal(stockDetail(29.7572, "ETF"), "29.76 shares · ETF");
   assert.equal(stockDetail(1, "Stock"), "1 share · Stock");
   assert.equal(stockDetail(0.3102, ""), "0.3102 shares");
+});
+
+test("the page opens on the coins, and on the view chosen last when one was kept", () => {
+  assert.deepEqual(CRYPTO_VIEWS.map((view) => view.label), ["Coins", "Exchanges", "Wallets"]);
+  assert.equal(readCryptoView(null), "coins");
+  assert.equal(readCryptoView("wallets"), "wallets");
+  assert.equal(readCryptoView("exchanges"), "exchanges");
+  assert.equal(readCryptoView("binance"), "coins");
+});
+
+test("a coin whose whole cost is known changes in percent since that cost", () => {
+  const change = knownChange(125, { cost_chf: 100, worth_chf: 125, quantity: 1, whole: true }, formatChange);
+  assert.deepEqual(change, { text: "+25%", tone: "up" });
+});
+
+test("a coin whose cost is known for part of it shows that part's profit in CHF, never a percentage", () => {
+  assert.deepEqual(knownChange(2480, { cost_chf: 200, worth_chf: 240, quantity: 0.0039, whole: false }, formatChange), {
+    text: nb("Part +CHF 40"),
+    tone: "up",
+  });
+  assert.deepEqual(knownChange(150, { cost_chf: 60, worth_chf: 50, quantity: 1, whole: false }, formatChange), {
+    text: nb("Part −CHF 10"),
+    tone: "down",
+  });
+});
+
+test("a coin with no known cost or no price says so", () => {
+  assert.deepEqual(knownChange(80, null, formatChange), { text: "Cost unknown", tone: "flat" });
+  assert.deepEqual(knownChange(null, null, formatChange), { text: "No price", tone: "flat" });
+});
+
+test("a coin's line says how much is held and where: the place, or how many places", () => {
+  assert.equal(heldDetail(held({})), "0.002 BTC · Binance");
+  const three = held({ quantity: 0.062, places: [at({}), at({ place_name: "SwissBorg" }), at({ place_name: "Ledger" })] });
+  assert.equal(heldDetail(three), "0.062 BTC · 3 places");
+});
+
+test("an opened coin lists each place with its quantity, worth and the cost known there", () => {
+  assert.equal(coinAtPlaceLine(at({ cost_chf: 40, costed_quantity: 0.002, costed_worth_chf: 80 }), formatMoney), nb("Binance · 0.002 BTC · CHF 80 · Cost CHF 40"));
+  assert.equal(coinAtPlaceLine(at({ place_name: "SwissBorg", worth_chf: null }), formatMoney), "SwissBorg · 0.002 BTC · No price · Cost unknown");
+  assert.equal(
+    coinAtPlaceLine(at({ place_name: "Ledger", quantity: 0.05, worth_chf: 2000, cost_chf: 50, costed_quantity: 0.0009, costed_worth_chf: 36 }), formatMoney),
+    nb("Ledger · 0.05 BTC · CHF 2'000 · Cost CHF 50 of 0.0009 BTC")
+  );
+});
+
+test("an opened coin with a partly known cost says which part it is", () => {
+  const coin = held({ quantity: 0.062, cost: { cost_chf: 200, worth_chf: 240, quantity: 0.0039, whole: false } });
+  assert.equal(costedPartLine(coin, formatMoney), nb("Cost known for 0.0039 of 0.062 BTC: Cost CHF 200 · Worth CHF 240"));
+  assert.equal(costedPartLine(held({ cost: { cost_chf: 40, worth_chf: 80, quantity: 0.002, whole: true } }), formatMoney), nb("Cost CHF 40"));
+  assert.equal(costedPartLine(held({}), formatMoney), null);
+});
+
+test("a ticker kept apart names where the other coin under it is held", () => {
+  assert.equal(sameTickerNote(held({ ticker: "SUI", same_ticker_elsewhere: ["KuCoin"] })), "Not merged with SUI at KuCoin: one ticker can name two coins.");
+  assert.equal(sameTickerNote(held({})), null);
+});
+
+test("a worth not split by coin says why", () => {
+  const line = (over: Partial<NotSplit>): NotSplit => ({ place: "capital_com", name: "Capital.com", worth_chf: 10, why: "total_only", accounts: [], ...over });
+  assert.equal(notSplitDetail(line({})), "Only its total");
+  assert.equal(notSplitDetail(line({ accounts: ["Futures", "Earn"] })), "Futures, Earn: only their total");
+  assert.equal(notSplitDetail(line({ why: "binance_rest" })), "Not split by coin");
+});
+
+test("an exchange's line counts its coins, and says when it gives only a total", () => {
+  const place = (over: Partial<CryptoPlace>): CryptoPlace => ({
+    key: "kucoin",
+    name: "KuCoin",
+    kind: "exchange",
+    worth_chf: 10,
+    not_split_chf: null,
+    cost: null,
+    coins: [at({ ticker: "ORCA" }), at({ ticker: "AKT" })],
+    ...over,
+  });
+  assert.equal(placeCoinsDetail(place({}), formatMoney), "2 coins");
+  assert.equal(placeCoinsDetail(place({ coins: [at({})] }), formatMoney), "1 coin");
+  assert.equal(placeCoinsDetail(place({ coins: [], not_split_chf: 10 }), formatMoney), "Only its total");
+  assert.equal(placeCoinsDetail(place({ coins: [at({})], not_split_chf: 3 }), formatMoney), nb("1 coin · CHF 3 not split by coin"));
 });

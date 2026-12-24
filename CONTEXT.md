@@ -81,8 +81,9 @@ _Avoid_: estimate, approximate.
 ### Crypto
 
 **Coin**:
-One Binance asset, whatever wallet or ticker it shows under: an Earn position (`LDSOL`) is SOL,
-a renamed ticker (`RNDR`) is its new one (`RENDER`).
+One crypto asset, whatever place, wallet or ticker it shows under: at Binance an Earn position (`LDSOL`) is SOL and
+a renamed ticker (`RNDR`) is its new one (`RENDER`). Lines at two places are one coin only when proven the same coin
+(ADR 0022), never by their ticker alone; a staked or forked version (BETH, ETHW) is a coin of its own.
 
 **Cost**:
 What the coins held took in CHF, at average cost: money in at its value that day, passed on
