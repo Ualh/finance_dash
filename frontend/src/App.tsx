@@ -8,18 +8,37 @@ import UpdatePage from "@/pages/UpdatePage";
 import SettingsPage from "@/pages/SettingsPage";
 import StocksPage from "@/pages/StocksPage";
 import TradingPage from "@/pages/TradingPage";
+import {
+  ChartBarIcon,
+  Cog6ToothIcon,
+  HomeIcon,
+  PencilSquareIcon,
+} from "@heroicons/react/24/outline";
+import {
+  ChartBarIcon as ChartBarSolidIcon,
+  Cog6ToothIcon as Cog6ToothSolidIcon,
+  HomeIcon as HomeSolidIcon,
+  PencilSquareIcon as PencilSquareSolidIcon,
+} from "@heroicons/react/24/solid";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { TRADING_PAGE } from "@/lib/assetClasses";
 
 const tabs = [
-  { name: "Overview", to: "/", icon: "🏠" },
-  { name: "Net worth", to: "/net-worth", icon: "📊" },
-  { name: "Update", to: "/update", icon: "✏️" },
-  { name: "Settings", to: "/settings", icon: "⚙️" },
+  { name: "Overview", to: "/", icon: HomeIcon, activeIcon: HomeSolidIcon },
+  { name: "Net worth", to: "/net-worth", icon: ChartBarIcon, activeIcon: ChartBarSolidIcon },
+  { name: "Update", to: "/update", icon: PencilSquareIcon, activeIcon: PencilSquareSolidIcon },
+  { name: "Settings", to: "/settings", icon: Cog6ToothIcon, activeIcon: Cog6ToothSolidIcon },
 ];
 
+type Tab = (typeof tabs)[number];
+
+const TabIcon: React.FC<{ tab: Tab; isActive: boolean; className: string }> = ({ tab, isActive, className }) => {
+  const Icon = isActive ? tab.activeIcon : tab.icon;
+  return <Icon aria-hidden="true" className={className} />;
+};
+
 const desktopLinkClass = ({ isActive }: { isActive: boolean }) =>
-  `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+  `flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
     isActive
       ? "bg-slate-100 text-brand-600 dark:bg-slate-800 dark:text-brand-400"
       : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
@@ -35,7 +54,12 @@ const App: React.FC = () => {
             <nav aria-label="Pages" className="hidden gap-1 md:flex">
               {tabs.map((tab) => (
                 <NavLink key={tab.to} to={tab.to} end={tab.to === "/"} className={desktopLinkClass}>
-                  {tab.name}
+                  {({ isActive }) => (
+                    <>
+                      <TabIcon tab={tab} isActive={isActive} className="h-5 w-5" />
+                      {tab.name}
+                    </>
+                  )}
                 </NavLink>
               ))}
             </nav>
@@ -68,8 +92,12 @@ const App: React.FC = () => {
                   }`
                 }
               >
-                <span className="text-lg">{tab.icon}</span>
-                <span>{tab.name}</span>
+                {({ isActive }) => (
+                  <>
+                    <TabIcon tab={tab} isActive={isActive} className="h-6 w-6" />
+                    <span>{tab.name}</span>
+                  </>
+                )}
               </NavLink>
             ))}
           </div>

@@ -14,11 +14,11 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - Start every recipe from the baseline unless its preconditions say otherwise. A recipe that needs data says how to create it, through the UI where a user path exists.
 - Find elements with `$S ref $RUN '<role> "<name>"'` exactly as the snapshot prints them, then pass the printed `@ref` to `click`, `fill` or `upload`. Never reuse a ref after another action.
-- Pages: Overview `/`, Dashboard (net worth) `/net-worth`, Update `/update`, Settings `/settings`. At phone width the bottom tab bar has `link "🏠 Overview"`, `link "📊 Net worth"`, `link "✏️ Update"` and `link "⚙️ Settings"`; from desktop width the header has the same four links.
+- Pages: Overview `/`, Dashboard (net worth) `/net-worth`, Update `/update`, Settings `/settings`. At phone width the bottom tab bar has `link "Overview"`, `link "Net worth"`, `link "Update"` and `link "Settings"`; from desktop width the header has the same four links.
 - Date fields (`Date` group): `fill` does not reach React. Click the `spinbutton "Month Month"`, then `$S browser $RUN type MMDDYYYY`.
 - Amounts are typed plain (`42000`). The page prints them Swiss-style with a no-break space after the currency (`CHF 42'000`, `CHF 1'350.00` as written in this map). Assert on the words around the number and on the stored value via `sql`; never pass an amount to `ref`.
 - Never click `button "Note"` and never type in `textbox "Observation"`: that widget posts to the captain's real notes service.
-- Treat every command as literal. Keep quoted names unchanged, including the emoji in tab names.
+- Treat every command as literal. Keep quoted names unchanged.
 
 ## Proof and skip reporting
 

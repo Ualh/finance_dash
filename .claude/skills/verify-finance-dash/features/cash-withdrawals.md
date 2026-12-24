@@ -12,7 +12,7 @@ When the captain takes cash out, they record the amount, the date and an optiona
 
 ## How to get to it (user POV)
 
-- On the Update page (`link "✏️ Update"` or `/update`), the `Cash withdrawal` section: `textbox "Amount (CHF)"`, the `Date` field (today by default), `textbox "Note"`, `button "Record cash"`.
+- On the Update page (`link "Update"` or `/update`), the `Cash withdrawal` section: `textbox "Amount (CHF)"`, the `Date` field (today by default), `textbox "Note"`, `button "Record cash"`.
 - Delete with `button "Delete <YYYY-MM-DD> withdrawal"` next to a listed record.
 
 ## Driving it with control.sh
