@@ -12,10 +12,25 @@ as the IBKR account's is (`backend.stocks`). A deposit is never profit.
   at one and a deposit at the other. Each is tagged with the other as its **counterparty** (`link_transfers`):
   per place it is money in or out like any, but it is not money from outside, so `external` leaves it out of
   any figure for the portfolio as a whole. The transfer is matched by coin, amount (within the withdrawal fee)
-  and day (within one).
+  and day (within one), and only when one place could have received it. The deposit is valued on the day the
+  withdrawal left, so both sides count the same amount even across a month end.
 - What the account's trading made (**realised profit and loss**, **trading fees**, **funding fees**) is only
   ever explanation (`blofin_explanation`, `capital_com_explanation`): it is already inside worth less put in, so it
   is shown beside the profit and never added to it.
+
+Beside the exchange places, `account_flows` reads every other account whose deposits and withdrawals are all stored:
+
+- **Binance**, from its Transaction History export (every movement since the account opened): a deposit, a card's
+  money arriving, a P2P trade and a withdrawal; after the export's last day, the API's records. When the API also
+  records a deposit or a withdrawal (same coin, same amount, within a day), the flow carries its transaction; a
+  withdrawal in the export includes its fee, so with the API's record it is what was sent and the fee is a cost. Without an export
+  Binance is not such an account: its API leaves out recurring card buys and P2P.
+- **KuCoin**, from its ledger proven whole (ADR 0017): its deposits, and its withdrawals less their fee.
+- **CoinEx**, from its exported balance history: its deposits and withdrawals; a withdrawal fee is a cost.
+- **The Bitcoin wallets**, from their confirmed movements: each one into or out of a wallet, with its transaction.
+
+A transfer whose transaction both sides record (a Binance withdrawal and the wallet movement it became) is linked by
+it, whatever the amounts; the others by coin, amount and day as above.
 """
 from __future__ import annotations
 
@@ -25,10 +40,16 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Iterable, Optional
 
+from backend.assets import RENAMED
 from backend.database import SQLiteRepository
+from backend.history import binance_export as binance_export_history
+from backend.history import bitcoin as bitcoin_history
 from backend.history import blofin as blofin_history
 from backend.history import capital_com as capital_com_history
-from backend.history.reconstruct import PriceBook, _crypto_deposit, _crypto_withdrawal
+from backend.history import coinex as coinex_history
+from backend.history import kucoin as kucoin_history
+from backend.history.balances import stored_ledger
+from backend.history.reconstruct import PriceBook, _crypto_deposit, _crypto_withdrawal, _paid_from_balance, stored_export
 
 DEPOSITS, WITHDRAWALS = "deposits", "withdrawals"
 BINANCE = "binance"
@@ -73,6 +94,13 @@ FIELDS: dict[tuple[str, str], Fields] = {
         kind=("Type", capital_com_history.WITHDRAWAL), **_CAPITAL_COM),
 }
 PLACES = tuple(sorted({place for place, _ in FIELDS}))
+# The rows of Binance's export that are money from or to outside the account: a deposit, a card's money arriving
+# (the card buy itself then spends it), a P2P trade and a withdrawal.
+# A coin's deposit and withdrawal, which the API also records, with its transaction.
+EXPORT_TRANSFERS = frozenset({"Deposit", "Withdraw"})
+EXPORT_FLOWS = EXPORT_TRANSFERS | {"Fiat OCBS - Add Fiat and Fees", "Deposit Fiat OCBS", "P2P Trading"}
+KUCOIN_DEPOSIT, KUCOIN_WITHDRAWAL = "Deposit", "Withdrawal"
+COINEX_FLOWS = frozenset({"Deposit", "Withdrawal"})
 
 
 @dataclass(frozen=True)
@@ -83,10 +111,16 @@ class Flow:
     amount: float  # positive in, negative out
     fee: float = 0.0
     counterparty: Optional[str] = None
+    transaction: Optional[str] = None  # the chain transaction, where the record gives it
+    priced_on: Optional[str] = None  # a deposit matched to a withdrawal: valued on the day it left, as that one is
 
 
 def _is_flow(row: dict, fields: Fields) -> bool:
     return str(row.get(fields.state)) in fields.done and (fields.kind is None or row.get(fields.kind[0]) == fields.kind[1])
+
+
+def _in_order(flows: Iterable[Flow]) -> list[Flow]:
+    return sorted(flows, key=lambda f: (f.day, f.coin, f.amount))
 
 
 def _flows(repo: SQLiteRepository, place: str) -> list[Flow]:
@@ -99,21 +133,99 @@ def _flows(repo: SQLiteRepository, place: str) -> list[Flow]:
                 fee = float(row.get(fields.fee) or 0) if fields.fee else 0.0
                 flows.append(Flow(place, record["occurred_at"][:10], str(row[fields.coin]).upper(),
                                   fields.sign * abs(float(row[fields.amount])), fee))
-    return sorted(flows, key=lambda f: (f.day, f.coin, f.amount))
+    return _in_order(flows)
 
 
-def _binance_flows(repo: SQLiteRepository) -> list[Flow]:
-    """Binance's crypto deposits and withdrawals: only to find which of them an exchange credited."""
+def _records(repo: SQLiteRepository, source: str, dataset: str) -> list[tuple[str, dict]]:
+    """Each dated record of a dataset: its day and its row."""
+    return [(record["occurred_at"][:10], json.loads(record["payload"]))
+            for record in repo.list_history_records(source, dataset) if record["occurred_at"]]
+
+
+def _binance_api_flows(repo: SQLiteRepository) -> list[Flow]:
+    """Binance's deposits and withdrawals as its API records them: coins, fiat, and card buys and sells."""
     flows = []
-    for record in repo.list_history_records(BINANCE, DEPOSITS):
-        row = json.loads(record["payload"])
-        if _crypto_deposit(row) and record["occurred_at"]:
-            flows.append(Flow(BINANCE, record["occurred_at"][:10], row["coin"].upper(), float(row["amount"])))
-    for record in repo.list_history_records(BINANCE, WITHDRAWALS):
-        row = json.loads(record["payload"])
-        if _crypto_withdrawal(row) and record["occurred_at"]:
-            flows.append(Flow(BINANCE, record["occurred_at"][:10], row["coin"].upper(), -float(row["amount"]),
-                              float(row.get("transactionFee") or 0)))
+    for day, row in _records(repo, BINANCE, DEPOSITS):
+        if _crypto_deposit(row):
+            flows.append(Flow(BINANCE, day, row["coin"].upper(), float(row["amount"]), transaction=row.get("txId")))
+    for day, row in _records(repo, BINANCE, WITHDRAWALS):
+        if _crypto_withdrawal(row):
+            flows.append(Flow(BINANCE, day, row["coin"].upper(), -float(row["amount"]),
+                              float(row.get("transactionFee") or 0), transaction=row.get("txId")))
+    for day, row in _records(repo, BINANCE, "fiat_deposits"):
+        if row.get("status") == "Successful":
+            flows.append(Flow(BINANCE, day, row["fiatCurrency"], float(row["amount"]) - float(row.get("totalFee") or 0)))
+    for day, row in _records(repo, BINANCE, "fiat_withdrawals"):
+        if row.get("status") == "Successful":
+            flows.append(Flow(BINANCE, day, row["fiatCurrency"], -float(row["amount"])))
+    # A card buy or sell paid from the cash balance is a swap inside the account; one with a card is money in or out.
+    for dataset, sign, amount in (("fiat_buys", +1, "sourceAmount"), ("fiat_sells", -1, "obtainAmount")):
+        for day, row in _records(repo, BINANCE, dataset):
+            if row.get("status") == "Completed" and not _paid_from_balance(row):
+                flows.append(Flow(BINANCE, day, row["fiatCurrency"], sign * float(row[amount])))
+    return _in_order(flows)
+
+
+def _api_record(flow: Flow, api: list[Flow]) -> Optional[Flow]:
+    """The API's record of a deposit or withdrawal of the export: the same coin within a day, and the same amount (a
+    withdrawal's amount and fee adding up to the export's change, which includes the fee)."""
+    day = date.fromisoformat(flow.day)
+
+    def change(f: Flow) -> float:
+        return f.amount - f.fee if f.amount < 0 else f.amount
+
+    return next((f for f in api if (f.amount < 0) == (flow.amount < 0) and f.coin == flow.coin
+                 and abs(change(f) - flow.amount) <= TRANSFER_TOLERANCE
+                 and abs((date.fromisoformat(f.day) - day).days) <= TRANSFER_DAYS), None)
+
+
+def _binance_flows(repo: SQLiteRepository) -> tuple[list[Flow], bool]:
+    """Binance's flows, and whether they are all of them: from the export with the API after it, else the API alone."""
+    api = _binance_api_flows(repo)
+    export = stored_export(repo)
+    if export is None or export.last_day is None:
+        return api, False
+    unmatched = list(api)
+    flows = []
+    for row in binance_export_history.stored_rows(repo):
+        if row.operation not in EXPORT_FLOWS:
+            continue
+        flow = Flow(BINANCE, row.day, row.coin.upper(), float(row.change))
+        recorded = _api_record(flow, unmatched) if row.operation in EXPORT_TRANSFERS else None
+        if recorded is not None:
+            unmatched.remove(recorded)
+            flow = replace(recorded, day=row.day)
+        flows.append(flow)
+    return flows + [f for f in unmatched if f.day > export.last_day], True
+
+
+def _kucoin_flows(repo: SQLiteRepository) -> list[Flow]:
+    """KuCoin's deposits, and its withdrawals as what they sent: its ledger's amount includes the fee."""
+    flows = []
+    for day, row in _records(repo, kucoin_history.SOURCE, kucoin_history.DATASET):
+        coin = RENAMED.get(row["currency"].upper(), row["currency"].upper())
+        if row.get("bizType") == KUCOIN_DEPOSIT and row.get("direction") == "in":
+            flows.append(Flow(kucoin_history.SOURCE, day, coin, float(row["amount"])))
+        elif row.get("bizType") == KUCOIN_WITHDRAWAL and row.get("direction") == "out":
+            fee = float(row.get("fee") or 0)
+            flows.append(Flow(kucoin_history.SOURCE, day, coin, -(float(row["amount"]) - fee), fee))
+    return flows
+
+
+def _coinex_flows(repo: SQLiteRepository) -> list[Flow]:
+    """CoinEx's deposits and withdrawals, from its balance history; its withdrawal fee, a row of its own, is a cost."""
+    return [Flow(coinex_history.SOURCE, entry.day, entry.coin.upper(), float(entry.change))
+            for entry in stored_ledger(repo, coinex_history.SOURCE, coinex_history.DATASET)
+            if entry.operation in COINEX_FLOWS]
+
+
+def _wallet_flows(repo: SQLiteRepository) -> list[Flow]:
+    """Each confirmed movement into or out of a Bitcoin wallet, with its transaction."""
+    flows = []
+    for record in repo.list_history_records(bitcoin_history.SOURCE, bitcoin_history.MOVEMENTS):
+        sats = int(json.loads(record["payload"])["sats"])
+        flows.append(Flow(bitcoin_history.SOURCE, record["occurred_at"][:10], "BTC", sats / bitcoin_history.SATS_PER_BTC,
+                          transaction=record["record_id"].split(":", 1)[-1]))
     return flows
 
 
@@ -125,34 +237,70 @@ def _matches(out: Flow, into: Flow) -> bool:
             and abs((date.fromisoformat(out.day) - date.fromisoformat(into.day)).days) <= TRANSFER_DAYS)
 
 
+def _link_by_transaction(flows: list[Flow]) -> list[Flow]:
+    """Tag the withdrawals and deposits at two places that record the same transaction with the other's place."""
+    outs: dict[str, list[Flow]] = defaultdict(list)
+    ins: dict[str, list[Flow]] = defaultdict(list)
+    for flow in flows:
+        if flow.transaction:
+            (outs if flow.amount < 0 else ins)[flow.transaction].append(flow)
+    linked = []
+    for flow in flows:
+        sent, received = outs.get(flow.transaction or "", []), ins.get(flow.transaction or "", [])
+        others = {f.place for f in (received if flow.amount < 0 else sent)} - {flow.place}
+        if len(others) != 1:
+            linked.append(flow)
+        elif flow.amount < 0:
+            linked.append(replace(flow, counterparty=others.pop()))
+        else:
+            linked.append(replace(flow, counterparty=others.pop(), priced_on=min(f.day for f in sent)))
+    return linked
+
+
 def link_transfers(flows: list[Flow]) -> list[Flow]:
-    """Tag each withdrawal and the deposit it became with the other's place. A flow with no match stays external."""
-    outs = sorted((i for i, f in enumerate(flows) if f.amount < 0), key=lambda i: flows[i].day)
-    free = {i for i, f in enumerate(flows) if f.amount > 0}
+    """Tag each withdrawal and the deposit it became with the other's place, the deposit valued on the day the
+    withdrawal left. A flow with no match stays external, and so does a withdrawal more than one place could have
+    received: which one did is not chosen."""
+    flows = _link_by_transaction(flows)
+    outs = sorted((i for i, f in enumerate(flows) if f.amount < 0 and f.counterparty is None), key=lambda i: flows[i].day)
+    free = {i for i, f in enumerate(flows) if f.amount > 0 and f.counterparty is None}
     linked = list(flows)
     for out in outs:
         candidates = [i for i in free if _matches(flows[out], flows[i])]
-        if not candidates:
+        if len({flows[i].place for i in candidates}) != 1:
             continue
         # The closest amount first, then the closest day, so two transfers of one size pair up in order.
         into = min(candidates, key=lambda i: (abs(flows[i].amount + flows[out].amount),
                                               abs((date.fromisoformat(flows[i].day) - date.fromisoformat(flows[out].day)).days), i))
         free.discard(into)
         linked[out] = replace(flows[out], counterparty=flows[into].place)
-        linked[into] = replace(flows[into], counterparty=flows[out].place)
+        linked[into] = replace(flows[into], counterparty=flows[out].place, priced_on=flows[out].day)
     return linked
 
 
-def place_flows(repo: SQLiteRepository) -> dict[str, list[Flow]]:
-    """The flows of each place with a stored history, the transfers between the owner's places tagged."""
+def account_flows(repo: SQLiteRepository) -> dict[str, list[Flow]]:
+    """The flows of every account whose deposits and withdrawals are all stored, the transfers between them tagged.
+
+    Binance's flows without an export still find the transfers an exchange credited, but Binance is not listed.
+    """
+    binance, whole = _binance_flows(repo)
     own = {place: _flows(repo, place) for place in PLACES}
+    own |= {kucoin_history.SOURCE: _kucoin_flows(repo), coinex_history.SOURCE: _coinex_flows(repo),
+            bitcoin_history.SOURCE: _wallet_flows(repo)}
+    if whole:
+        own[BINANCE] = binance
     own = {place: flows for place, flows in own.items() if flows}
-    everything = link_transfers([f for flows in own.values() for f in flows] + _binance_flows(repo))
+    everything = link_transfers([f for flows in own.values() for f in flows] + ([] if whole else binance))
     by_place: dict[str, list[Flow]] = defaultdict(list)
     for flow in everything:
         if flow.place in own:
             by_place[flow.place].append(flow)
-    return dict(by_place)
+    return {place: _in_order(flows) for place, flows in by_place.items()}
+
+
+def place_flows(repo: SQLiteRepository) -> dict[str, list[Flow]]:
+    """The flows of each exchange place with a stored history, the transfers between the owner's accounts tagged."""
+    return {place: flows for place, flows in account_flows(repo).items() if place in PLACES}
 
 
 def external(flows: Iterable[Flow]) -> list[Flow]:
@@ -171,7 +319,7 @@ class PutIn:
 
 
 def _chf(flow: Flow, prices: PriceBook) -> Optional[float]:
-    day = date.fromisoformat(flow.day)
+    day = date.fromisoformat(flow.priced_on or flow.day)
     usd, rate = prices.usd_price(flow.coin, day), prices.chf_rate("USD", day)
     return None if usd is None or rate is None else flow.amount * usd * rate
 

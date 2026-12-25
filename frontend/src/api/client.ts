@@ -1,4 +1,4 @@
-import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CryptoHoldingsResponse, DashboardResponse, FixedCost, FixedCostInput, HoldingUpdateResponse, HoldingsListResponse, OverviewResponse, PlacesProfitResponse, PnlResponse, SettingResponse, StocksResponse, SyncAllResponse, TradingResponse, WalletsResponse } from "@/lib/types";
+import type { AddHoldingInput, AddHoldingResponse, CashWithdrawal, CashWithdrawalInput, CryptoHoldingsResponse, DashboardResponse, FixedCost, FixedCostInput, HoldingUpdateResponse, HoldingsListResponse, OverviewResponse, PlacesProfitResponse, PnlResponse, ReturnsResponse, SettingResponse, StocksResponse, SyncAllResponse, TradingResponse, WalletsResponse } from "@/lib/types";
 
 function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -34,6 +34,12 @@ export class ApiClient {
   async getOverview(currency?: string): Promise<OverviewResponse> {
     const response = await fetch(this.url("overview", { currency }));
     return handleResponse<OverviewResponse>(response);
+  }
+
+  /** Each account's money put in, value, gain and return, and the return over the accounts whose put in is known. */
+  async getReturns(currency?: string): Promise<ReturnsResponse> {
+    const response = await fetch(this.url("returns", { currency }));
+    return handleResponse<ReturnsResponse>(response);
   }
 
   /** Every coin held once over every place, the worth not split by coin, and every place: they add up to the crypto total. */

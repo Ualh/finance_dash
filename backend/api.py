@@ -26,6 +26,7 @@ from .fx import convert_to_chf
 from .history.reconstruct import MarketPrices
 from .overview import build_overview, exported_note
 from .place_profit import place_profits
+from .returns import account_returns
 from .snapshots import account_classes, monthly_history, record_snapshot
 from .stocks import Account, account_pnl, load_account, put_in, stock_pnl, stock_positions
 from .spending import recent_spending
@@ -208,18 +209,30 @@ def _convert_chf_amounts(value, rate: float):
     return value
 
 
+def _in_currency(repo: SQLiteRepository, payload: dict, currency: str) -> dict:
+    """`payload` with its CHF amounts in `currency`, and the rate used, unless that is CHF."""
+    target = currency.upper()
+    if target == "CHF":
+        return payload
+    rate = fx_convert(repo, 1.0, target)
+    return {**_convert_chf_amounts(payload, rate["rate"]),
+            "_fx": {"rate": rate["rate"], "stale": rate["stale"], "currency": target}}
+
+
 @app.get("/overview")
 def overview(repo: Annotated[SQLiteRepository, Depends(get_repository)], currency: str = "CHF") -> dict:
     """The money the Rich Dad Poor Dad way: assets and what they pay, what goes out, how far one covers the other."""
     agg = repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES)
     today = _today()
-    payload = build_overview(repo, _source_infos(repo, agg, today), agg["total_chf"], today)
-    target = currency.upper()
-    if target != "CHF":
-        rate = fx_convert(repo, 1.0, target)
-        payload = {**_convert_chf_amounts(payload, rate["rate"]),
-                   "_fx": {"rate": rate["rate"], "stale": rate["stale"], "currency": target}}
-    return payload
+    return _in_currency(repo, build_overview(repo, _source_infos(repo, agg, today), agg["total_chf"], today), currency)
+
+
+@app.get("/returns")
+def returns(repo: Annotated[SQLiteRepository, Depends(get_repository)], currency: str = "CHF") -> dict:
+    """Each account's money put in, value, gain and return, and the return over the accounts whose put in is known."""
+    today = _today()
+    sources = _source_infos(repo, repo.get_aggregate_holdings(exclude=HIDDEN_SOURCES), today)
+    return _in_currency(repo, account_returns(repo, sources, MarketPrices(repo), today), currency)
 
 
 @app.get("/coins")

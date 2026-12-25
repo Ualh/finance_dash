@@ -74,22 +74,36 @@ def load_account(repo, prices: PriceBook) -> Account:
 
 # --- The account ----------------------------------------------------------------------------
 
-def put_in(account: Account, until: Optional[str] = None) -> Optional[float]:
-    """Money deposited less money taken out, up to the day `until` (all of it without), in CHF.
-
-    None when shares were transferred in or out, or a day's rate is unknown.
-    """
+def _moved(account: Account, until: Optional[str]) -> Optional[tuple[float, float]]:
     if account.transferred:
         return None
-    total = 0.0
+    deposited = withdrawn = 0.0
     for deposit in account.deposits:
         if until is not None and deposit.day > until:
             break
         amount = account.in_chf(deposit.amount, deposit.day)
         if amount is None:
             return None
-        total += amount
-    return round(total, 2)
+        if amount >= 0:
+            deposited += amount
+        else:
+            withdrawn -= amount
+    return deposited, withdrawn
+
+
+def moved(account: Account) -> Optional[tuple[float, float]]:
+    """All the money deposited and all taken out, each in CHF at its day's rate; None as `put_in`."""
+    money = _moved(account, None)
+    return None if money is None else (round(money[0], 2), round(money[1], 2))
+
+
+def put_in(account: Account, until: Optional[str] = None) -> Optional[float]:
+    """Money deposited less money taken out, up to the day `until` (all of it without), in CHF.
+
+    None when shares were transferred in or out, or a day's rate is unknown.
+    """
+    money = _moved(account, until)
+    return None if money is None else round(money[0] - money[1], 2)
 
 
 def account_months(account: Account, today: date) -> list[dict]:
