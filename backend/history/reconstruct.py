@@ -918,11 +918,17 @@ def capital_com_reconstruction(ledger: list[capital_com_history.Movement], price
 # --- Prices ---------------------------------------------------------------------------------
 
 KLINES_SINCE_MS = date_to_ms("2017-07-01")
+NO_BINANCE_PAIR = "binance-no-pair"
 FX_SINCE = "2011-01-01"
 
 
 class MarketPrices:
-    """Month closes from Binance's public klines and ECB rates from Frankfurter, cached in `fx_rates`."""
+    """Month closes from Binance's public klines and ECB rates from Frankfurter, cached in `fx_rates`.
+
+    A month that has ended is asked for once: its close is kept under the month's last day, and found there for any day
+    of the month. A month still open has no close, and is never kept. A source is asked once per instance, whether it
+    answered or not; a failure is remembered for the instance only, never stored.
+    """
 
     def __init__(self, repo: SQLiteRepository, klines: Optional[Callable[[str], list]] = None,
                  fx_series: Optional[Callable[[str, str, str], dict[str, float]]] = None,
@@ -931,8 +937,8 @@ class MarketPrices:
         self._klines = klines or self._fetch_klines
         self._fx_series = fx_series or (lambda base, start, end: FrankfurterClient().fetch_series(base, "CHF", start, end))
         self._now = now or datetime.now(timezone.utc)
-        self._closes: dict[str, dict[str, float]] = {}
-        self._fx: dict[str, dict[str, float]] = {}
+        self._this_month = self._now.strftime("%Y-%m")
+        self._answers: dict[tuple[str, str], tuple[Optional[dict], Optional[requests.RequestException]]] = {}
 
     @staticmethod
     def _fetch_klines(symbol: str) -> list:
@@ -944,20 +950,47 @@ class MarketPrices:
                 return []
             raise
 
-    def _monthly_closes(self, asset: str) -> dict[str, float]:
-        if asset not in self._closes:
-            now_ms = self._now.timestamp() * 1000
-            closes: dict[str, float] = {}
-            old_names = [old for old, new in RENAMED.items() if new == asset]
-            for ticker in [asset, *old_names]:
-                for kline in self._klines(f"{ticker}USDT"):
-                    month = ms_to_iso(int(kline[0]))[:7]
-                    if int(kline[6]) < now_ms and month not in closes:
-                        closes[month] = float(kline[4])
-            self._closes[asset] = closes
+    def _asked_once(self, kind: str, name: str, ask: Callable[[], dict]) -> dict:
+        """What `ask` answered the first time, or the failure it raised then: a source is not asked again."""
+        if (kind, name) not in self._answers:
+            try:
+                self._answers[kind, name] = (ask(), None)
+            except requests.RequestException as exc:
+                self._answers[kind, name] = (None, exc)
+        answer, failure = self._answers[kind, name]
+        if failure is not None:
+            raise failure
+        return answer
+
+    def _fetch_monthly_closes(self, asset: str) -> dict[str, float]:
+        """Every close of finished months Binance has for `asset`, kept in `fx_rates`; none is asked for again this month
+        once Binance has answered that it has no pair for it."""
+        marker_day = f"{self._this_month}-01"
+        if self._repo.get_cached_fx_rate(asset, NO_BINANCE_PAIR, marker_day) is not None:
+            return {}
+        now_ms = self._now.timestamp() * 1000
+        closes: dict[str, float] = {}
+        old_names = [old for old, new in RENAMED.items() if new == asset]
+        for ticker in [asset, *old_names]:
+            for kline in self._klines(f"{ticker}USDT"):
+                month = ms_to_iso(int(kline[0]))[:7]
+                if int(kline[6]) < now_ms and month not in closes:
+                    closes[month] = float(kline[4])
+        if closes:
             self._repo.put_fx_rates([(asset, "USD", month_end(m).isoformat(), rate, "binance")
                                      for m, rate in closes.items()])
-        return self._closes[asset]
+        else:
+            self._repo.put_fx_rate(asset, NO_BINANCE_PAIR, marker_day, 1.0, "binance")
+        return closes
+
+    def _monthly_closes(self, asset: str) -> dict[str, float]:
+        return self._asked_once("closes", asset, lambda: self._fetch_monthly_closes(asset))
+
+    def _known_to_have_no_close(self, asset: str, month: str) -> bool:
+        """Whether the closes kept of `asset` show Binance has none for `month`: it is still open, or it is before the
+        coin's first close (one request reads the whole history)."""
+        first_day = self._repo.get_first_fx_day(asset, "USD", "binance")
+        return first_day is not None and (month < first_day[:7] or month >= self._this_month)
 
     def usd_price(self, asset: str, day: date) -> Optional[float]:
         if asset in USD_STABLECOINS:
@@ -965,10 +998,15 @@ class MarketPrices:
         cached = self._repo.get_cached_fx_rate(asset, "USD", day.isoformat())
         if cached is not None:
             return cached
-        close = self._monthly_closes(asset).get(day.strftime("%Y-%m"))
-        if close is not None or self._closes[asset]:
-            return close
-        return self._fiat_in_usd(asset, day)
+        month = day.strftime("%Y-%m")
+        if month < self._this_month:
+            kept = self._repo.get_cached_fx_rate(asset, "USD", month_end(month).isoformat(), "binance")
+            if kept is not None:
+                return kept
+        if self._known_to_have_no_close(asset, month):
+            return None
+        closes = self._monthly_closes(asset)
+        return closes.get(month) if closes else self._fiat_in_usd(asset, day)
 
     def _fiat_in_usd(self, currency: str, day: date) -> Optional[float]:
         """A fiat balance on Binance (CHF, EUR, …) at the ECB rate, for currencies no USDT pair quotes."""
@@ -983,12 +1021,11 @@ class MarketPrices:
         cached = self._repo.get_cached_fx_rate(currency, "CHF", day.isoformat())
         if cached is not None:
             return cached
-        if currency not in self._fx:
-            self._fx[currency] = self._fx_series(currency, FX_SINCE, self._now.date().isoformat())
-        published = [d for d in self._fx[currency] if d <= day.isoformat()]
+        series = self._asked_once("fx", currency, lambda: self._fx_series(currency, FX_SINCE, self._now.date().isoformat()))
+        published = [d for d in series if d <= day.isoformat()]
         if not published:
             return None
-        rate = self._fx[currency][max(published)]
+        rate = series[max(published)]
         self._repo.put_fx_rates([(currency, "CHF", day.isoformat(), rate, "frankfurter")])
         return rate
 

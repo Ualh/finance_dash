@@ -891,10 +891,12 @@ class SQLiteRepository:
         self._connection.commit()
         return True
 
-    def get_cached_fx_rate(self, base: str, quote: str, valuation_date: str) -> Optional[float]:
+    def get_cached_fx_rate(self, base: str, quote: str, valuation_date: str, source: Optional[str] = None) -> Optional[float]:
+        """The newest rate stored for a pair on a day, from `source` only when one is given."""
         row = self._connection.execute(
-            "SELECT rate FROM fx_rates WHERE base = ? AND quote = ? AND valuation_date = ? ORDER BY id DESC LIMIT 1",
-            (base, quote, valuation_date),
+            "SELECT rate FROM fx_rates WHERE base = ? AND quote = ? AND valuation_date = ? "
+            "AND (? IS NULL OR source = ?) ORDER BY id DESC LIMIT 1",
+            (base, quote, valuation_date, source, source),
         ).fetchone()
         return row["rate"] if row else None
 
@@ -911,6 +913,13 @@ class SQLiteRepository:
             "SELECT valuation_date, rate FROM fx_rates WHERE base = ? AND quote = ? AND source = ? "
             "ORDER BY valuation_date DESC LIMIT 1", (base, quote, source)).fetchone()
         return (row["valuation_date"], row["rate"]) if row else None
+
+    def get_first_fx_day(self, base: str, quote: str, source: str) -> Optional[str]:
+        """The oldest day one source stored a rate for a pair, or None."""
+        row = self._connection.execute(
+            "SELECT MIN(valuation_date) AS day FROM fx_rates WHERE base = ? AND quote = ? AND source = ?",
+            (base, quote, source)).fetchone()
+        return row["day"]
 
     def put_fx_rate(self, base: str, quote: str, valuation_date: str, rate: float, source: str = "frankfurter") -> None:
         self.put_fx_rates([(base, quote, valuation_date, rate, source)])
