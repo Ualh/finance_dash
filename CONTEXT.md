@@ -132,7 +132,16 @@ What an exchange's trading made (realised profit and loss, trading fees, funding
 beside its profit, never added to it.
 On the Trading page, a **Trading account**'s put in is its deposits less withdrawals in the account's own currency, as
 its statement gives them, with no rate.
+Any other account whose deposits and withdrawals are all stored has a put in worked the same way: KuCoin and CoinEx,
+Binance from its Transaction History export, a Bitcoin wallet from its confirmed movements.
 _Avoid_: invested, contributions.
+
+**Gain** and **Return** (of an account):
+The gain is the account's value now less its **Put in**; the return is the gain divided by the put in, over the whole
+time held, never a yearly rate. More taken out than put in gives a gain and no return. An account whose put in is not
+known has neither, and says why. The **total return** is over the accounts whose put in is known only, saying how many
+and how much of the value they are: a move between two of them is neither put in nor gain.
+_Avoid_: yield, performance, ROI.
 
 **Trading**:
 A stored record flagged as trading (`history_records.trading`), so a page can pick trading out from the rest. Every

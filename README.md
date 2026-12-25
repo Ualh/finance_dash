@@ -253,7 +253,8 @@ day's CHF value: a stablecoin at 1 USD through the ECB rate, any other coin at i
 exchange is worth now, and the difference, its profit. A flow no rate reaches makes what was put in unknown, never
 zero, and the page names it; a withdrawn token no market prices makes the put in unknown, and the page then shows the least the profit
 can be. A transfer from Binance that an exchange credited (same coin, same
-amount within the fee, within a day) counts in that exchange's put in and is said to have come from your other
+amount within the fee, within a day, and no other place that could have received it; valued on the day it left)
+counts in that exchange's put in and is said to have come from your other
 accounts, but the money from outside all of them counts it once (`GET /crypto/places/profit`,
 `external_put_in_chf`). Under BloFin's and Capital.com's profit, the page lists what their trading made: realised profit
 and loss, trading fees, funding fees and what none of them explains (coins still held, tokens withdrawn, exchange
@@ -580,6 +581,20 @@ exchange account the owner confirmed under *Crypto places*), so the totals never
 they are not. The page reads `GET /overview` (`?currency=USD` converts every amount); the
 net-worth curve and sources moved to `/net-worth`, and the page needs no new data source.
 
+**Returns** (under the balance sheet, from `GET /returns`, which takes `?currency=` too): the return over every
+account whose money put in is known first, then one line per account; a tap opens what its return is made of. An
+account's **put in** is its deposits less its withdrawals, each at its own day's value in CHF (IBKR's at the ECB rate of
+its day; a stablecoin at 1 USD and any other coin at its Binance month close, through the ECB's USD/CHF rate of the
+day), its **gain** is its value now less what was put in, and its **return** the gain divided by the put in, over the
+whole time held, not a yearly rate. More taken out than put in gives a gain and no percent. The put in is known for
+IBKR, for every exchange whose deposits and withdrawals are stored (OKX, BloFin, Capital.com, KuCoin, CoinEx), for
+Binance once its Transaction History export is imported, and for the Bitcoin wallets (each confirmed movement at its
+day's value). Every other account says "put in: not known" and why (SwissBorg's stored statement does not tell
+withdrawals from fees; Bitget, MEXC and Bybit store no full record of deposits and withdrawals; a bank account's money
+in is income; a holding typed by hand has no movements), and is left out of the total, which says how many accounts
+and how much of the value it covers. A move between two of your accounts is out of one and into the other, so in the
+total it is neither put in nor gain (ADR 0023).
+
 ### Getting the keys
 
 - **OKX**: create an API key in OKX's API management with only the *Read* permission (no trading, no
@@ -804,6 +819,8 @@ finance_dash/
 │   ├── kucoin_history.py # Walk KuCoin's ledger and rebuild its past (python -m backend.kucoin_history)
 │   ├── mexc_history.py  # Import MEXC's Spot Statement and rebuild its past (python -m backend.mexc_history)
 │   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
+│   ├── flows.py         # Money put into each account: deposits and withdrawals, transfers between accounts
+│   ├── returns.py       # Overview page: the return of each account and of the total
 │   ├── income.py        # Passive income per source: Binance rewards, Wise interest, IBKR dividends
 │   ├── overview.py      # Overview page: income statement and balance sheet, passive income against costs
 │   ├── freshness.py     # Per-source age and stale list

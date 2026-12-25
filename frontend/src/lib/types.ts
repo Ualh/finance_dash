@@ -538,3 +538,59 @@ export interface TradingPlace {
 export interface TradingResponse {
   places: TradingPlace[];
 }
+
+/**
+ * One account's return: what was put in (deposits less withdrawals, each at its day's value in CHF), its value now,
+ * the gain, and the gain against the put in. Every figure is null, never zero, while the put in is not known.
+ */
+export interface AccountReturn {
+  key: string;
+  name: string;
+  value_chf: number | null;
+  put_in_chf: number | null;
+  deposited_chf: number | null;
+  withdrawn_chf: number | null;
+  /** The part of the put in that came from (or, negative, went to) the owner's other accounts. */
+  from_own_accounts_chf: number | null;
+  /** The first deposit's day. */
+  since: string | null;
+  gain_chf: number | null;
+  /** Null when the put in is not known, and when no more was put in than taken out. */
+  return_pct: number | null;
+  /** Why the put in is not known; null when it is. */
+  not_known: string | null;
+}
+
+/** The return over the accounts whose put in is known, and how much of what is held they are. */
+export interface TotalReturn {
+  put_in_chf: number | null;
+  value_chf: number | null;
+  gain_chf: number | null;
+  return_pct: number | null;
+  /** How many accounts are counted, of how many. */
+  counted: number;
+  accounts: number;
+  /** The value of every account, and the counted ones' share of it. */
+  all_value_chf: number;
+  value_share_pct: number | null;
+  /** The accounts whose put in is not known, by name. */
+  left_out: string[];
+}
+
+/** How the counted accounts' deposits and withdrawals stand to the owner's other accounts. */
+export interface ReturnMoves {
+  /** Matched moves from one counted account to another: neither put in nor gain. */
+  between_counted: number;
+  /** Matched moves to or from an account left out: money out of or into the counted ones. */
+  with_left_out: number;
+  /** Deposits and withdrawals no other account matches: money from or to outside. */
+  unmatched: number;
+}
+
+export interface ReturnsResponse {
+  /** The counted accounts first, the largest first. */
+  accounts: AccountReturn[];
+  total: TotalReturn;
+  moves: ReturnMoves;
+  _fx?: { rate: number; stale: boolean; currency: string };
+}

@@ -7,6 +7,7 @@ import { useDisplayCurrency } from "@/context/DisplayCurrencyContext";
 import { CurrencyToggle } from "@/components/CurrencyToggle";
 import { DataState } from "@/components/DataState";
 import { FixedCostsEditor } from "@/components/FixedCostsEditor";
+import { ReturnsSection } from "@/components/ReturnsSection";
 import { Button } from "@/components/ui/Button";
 import { ACCOUNT_PAGE, classLabel } from "@/lib/assetClasses";
 import { formatDay, formatMoney, formatMoneyExact, formatMonthLong } from "@/lib/format";
@@ -369,6 +370,7 @@ const OverviewPage: React.FC = () => {
                 <Liabilities data={data} currency={cur} />
               </div>
             </section>
+            <ReturnsSection currency={currency} />
             <footer className={clsx("space-y-1 border-t border-slate-200 pt-4 text-sm dark:border-slate-800", MUTED)}>
               <p>
                 Net worth read so far{" "}

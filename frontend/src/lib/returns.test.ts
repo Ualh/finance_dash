@@ -1,0 +1,70 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { accountParts, coverageLine, formatReturn, movesLine, returnFigure } from "./returns.ts";
+import type { AccountReturn, ReturnMoves, TotalReturn } from "./types.ts";
+
+const money = (amount: number) => `CHF ${amount}`;
+
+const SHOP: AccountReturn = {
+  key: "shop", name: "Shop", value_chf: 1200, put_in_chf: 1000, deposited_chf: 1500, withdrawn_chf: 500,
+  from_own_accounts_chf: 0, since: "2024-03-02", gain_chf: 200, return_pct: 20, not_known: null,
+};
+const TOTAL: TotalReturn = {
+  put_in_chf: 1000, value_chf: 1200, gain_chf: 200, return_pct: 20, counted: 2, accounts: 5, all_value_chf: 1600,
+  value_share_pct: 75, left_out: ["Vault", "Bank", "Fund"],
+};
+
+test("a return is signed to one decimal", () => {
+  assert.equal(formatReturn(20), "+20.0%");
+  assert.equal(formatReturn(-87.94), "−87.9%");
+  assert.equal(formatReturn(0), "±0.0%");
+});
+
+test("the figure is the percent, or why there is none: never a zero in its place", () => {
+  assert.deepEqual(returnFigure(SHOP), { kind: "return", text: "+20.0%", tone: "up" });
+  assert.deepEqual(returnFigure({ ...SHOP, gain_chf: -50, return_pct: -5 }), { kind: "return", text: "−5.0%", tone: "down" });
+  assert.deepEqual(returnFigure({ ...SHOP, gain_chf: 0, return_pct: 0 }), { kind: "return", text: "±0.0%", tone: "flat" });
+  assert.deepEqual(returnFigure({ ...SHOP, put_in_chf: -100, gain_chf: 1300, return_pct: null }), {
+    kind: "taken_out", text: "More taken out than put in", tone: "up",
+  });
+  assert.deepEqual(returnFigure({ ...SHOP, put_in_chf: null, gain_chf: null, return_pct: null, not_known: "no record" }), {
+    kind: "not_known", text: "Put in: not known", tone: "flat",
+  });
+});
+
+test("the total's figure follows the same rules", () => {
+  assert.deepEqual(returnFigure(TOTAL), { kind: "return", text: "+20.0%", tone: "up" });
+  assert.equal(returnFigure({ ...TOTAL, put_in_chf: null, gain_chf: null, return_pct: null }).kind, "not_known");
+});
+
+test("the total says how many accounts and how much of the value it covers", () => {
+  assert.equal(coverageLine(TOTAL, money), "Over 2 of 5 accounts: CHF 1200 of the CHF 1600 you hold (75%).");
+  assert.equal(coverageLine({ ...TOTAL, counted: 0, value_chf: null, value_share_pct: null }, money),
+    "No account has a known put in yet.");
+});
+
+test("an account opens on what its return is made of", () => {
+  assert.deepEqual(accountParts(SHOP), [
+    { label: "Deposited", amount: 1500, signed: false },
+    { label: "Taken out", amount: 500, signed: false },
+    { label: "Put in", amount: 1000, signed: false },
+    { label: "Value now", amount: 1200, signed: false },
+    { label: "Gain", amount: 200, signed: true },
+  ]);
+  assert.deepEqual(accountParts({ ...SHOP, put_in_chf: null, deposited_chf: null, withdrawn_chf: null, gain_chf: null }), [
+    { label: "Value now", amount: 1200, signed: false },
+  ]);
+});
+
+test("the moves between the owner's accounts are told apart, and nothing is said of none", () => {
+  const moves: ReturnMoves = { between_counted: 1, with_left_out: 2, unmatched: 3 };
+  assert.deepEqual(movesLine(moves), [
+    "1 move between these accounts counts once: neither put in nor gain.",
+    "2 moves to or from an account left out count as money taken out of or put into these.",
+    "3 other deposits and withdrawals match none of your other accounts, or more than one: money from or to outside these.",
+  ]);
+  assert.deepEqual(movesLine({ between_counted: 0, with_left_out: 0, unmatched: 1 }), [
+    "1 other deposit or withdrawal matches none of your other accounts, or more than one: money from or to outside these.",
+  ]);
+});
