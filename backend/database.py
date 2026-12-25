@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import functools
 import hashlib
+import inspect
 import sqlite3
 import json
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Collection
@@ -48,9 +51,33 @@ SOURCE_CLASS: dict[str, str] = {
 }
 
 
+def _one_call_at_a_time(cls: type) -> type:
+    """Make every method of `cls` hold the instance's `_lock` while it runs.
+
+    The app serves requests from several threads over one connection. Statements from two threads
+    interleaved on it fail or read each other's rows, and a read in the middle of another thread's
+    transaction sees that write half done. Holding the lock for the whole method makes each call
+    see the database before or after another call, never during it.
+    """
+    for name, member in list(vars(cls).items()):
+        if inspect.isfunction(member) and name != "__init__":
+            setattr(cls, name, _holding_lock(member))
+    return cls
+
+
+def _holding_lock(method):
+    @functools.wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return locked
+
+
+@_one_call_at_a_time
 class SQLiteRepository:
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
+        self._lock = threading.RLock()
         self._connection = sqlite3.connect(database_path, detect_types=sqlite3.PARSE_DECLTYPES, check_same_thread=False)
         self._connection.execute("PRAGMA foreign_keys = ON;")
         self._connection.row_factory = sqlite3.Row
