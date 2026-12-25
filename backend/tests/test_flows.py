@@ -132,18 +132,18 @@ class TestTransfersBetweenThePlaces:
         assert [f.counterparty for f in linked] == ["okx", None, "binance"]
 
     def test_a_withdrawal_two_places_could_have_received_is_matched_to_neither(self):
-        out = Flow("binance", "2024-04-03", "USDT", -50.0)
+        out = Flow("binance", "2018-04-03", "USDT", -50.0)
 
-        linked = flows.link_transfers([out, Flow("okx", "2024-04-03", "USDT", 50.0), Flow("blofin", "2024-04-03", "USDT", 50.0)])
+        linked = flows.link_transfers([out, Flow("okx", "2018-04-03", "USDT", 50.0), Flow("blofin", "2018-04-03", "USDT", 50.0)])
 
         assert [f.counterparty for f in linked] == [None, None, None]
 
     def test_what_arrived_is_priced_on_the_day_it_left_so_both_sides_count_the_same(self):
-        out = Flow("binance", "2024-03-31", "SOL", -1.0)
+        out = Flow("binance", "2018-03-31", "SOL", -1.0)
 
-        linked = flows.link_transfers([out, Flow("okx", "2024-04-01", "SOL", 1.0)])
+        linked = flows.link_transfers([out, Flow("okx", "2018-04-01", "SOL", 1.0)])
 
-        assert (linked[1].day, linked[1].priced_on) == ("2024-04-01", "2024-03-31")
+        assert (linked[1].day, linked[1].priced_on) == ("2018-04-01", "2018-03-31")
 
         class MonthCloses(FakePrices):
             def usd_price(self, asset, day):
@@ -202,102 +202,102 @@ class TestAccountsWithWholeRecords:
 
     def test_binance_counts_from_its_export_what_came_from_outside_and_what_went_out(self, repo):
         binance_export(repo, [
-            export_row("2022-01-28", "Deposit", "CHF", "100"),
-            export_row("2022-02-22", "Fiat OCBS - Add Fiat and Fees", "CHF", "50"),
-            export_row("2022-02-22", "Buy Crypto With Card", "CHF", "-50"),
-            export_row("2022-02-22", "Buy Crypto With Card", "BTC", "0.001"),
-            export_row("2022-04-07", "P2P Trading", "USDT", "40"),
-            export_row("2022-05-01", "Simple Earn Flexible Interest", "USDT", "0.5"),
-            export_row("2022-05-02", "Withdraw", "USDT", "-21"),
+            export_row("2019-01-09", "Deposit", "CHF", "120"),
+            export_row("2019-03-11", "Fiat OCBS - Add Fiat and Fees", "CHF", "70"),
+            export_row("2019-03-11", "Buy Crypto With Card", "CHF", "-70"),
+            export_row("2019-03-11", "Buy Crypto With Card", "BTC", "0.002"),
+            export_row("2019-04-07", "P2P Trading", "USDT", "40"),
+            export_row("2019-05-01", "Simple Earn Flexible Interest", "USDT", "0.5"),
+            export_row("2019-05-02", "Withdraw", "USDT", "-21"),
         ])
 
         assert flows.account_flows(repo)["binance"] == [
-            Flow("binance", "2022-01-28", "CHF", 100.0), Flow("binance", "2022-02-22", "CHF", 50.0),
-            Flow("binance", "2022-04-07", "USDT", 40.0), Flow("binance", "2022-05-02", "USDT", -21.0)]
+            Flow("binance", "2019-01-09", "CHF", 120.0), Flow("binance", "2019-03-11", "CHF", 70.0),
+            Flow("binance", "2019-04-07", "USDT", 40.0), Flow("binance", "2019-05-02", "USDT", -21.0)]
 
     def test_a_binance_withdrawal_is_what_was_sent_when_the_api_records_its_fee(self, repo):
-        binance_export(repo, [export_row("2022-05-02", "Withdraw", "BTC", "-0.0102")])
-        store(repo, "binance", "withdrawals", [{**binance_withdrawal("w1", "BTC", "0.01", "2022-05-02", fee="0.0002"),
+        binance_export(repo, [export_row("2019-05-13", "Withdraw", "BTC", "-0.0153")])
+        store(repo, "binance", "withdrawals", [{**binance_withdrawal("w1", "BTC", "0.015", "2019-05-13", fee="0.0003"),
                                                 "txId": "tx1"}], "id", "day")
 
         assert flows.account_flows(repo)["binance"] == [
-            Flow("binance", "2022-05-02", "BTC", -0.01, fee=0.0002, transaction="tx1")]
+            Flow("binance", "2019-05-13", "BTC", -0.015, fee=0.0003, transaction="tx1")]
 
     def test_after_the_exports_last_day_binance_counts_the_apis_records(self, repo):
-        binance_export(repo, [export_row("2022-05-02", "Deposit", "USDT", "10")])
-        store(repo, "binance", "deposits", [binance_deposit("d1", "USDT", "10", "2022-05-02"),
-                                            binance_deposit("d2", "USDT", "30", "2022-06-01")], "id", "day")
-        store(repo, "binance", "withdrawals", [binance_withdrawal("w1", "USDT", "5", "2022-06-02")], "id", "day")
+        binance_export(repo, [export_row("2019-05-02", "Deposit", "USDT", "10")])
+        store(repo, "binance", "deposits", [binance_deposit("d1", "USDT", "10", "2019-05-02"),
+                                            binance_deposit("d2", "USDT", "30", "2019-06-01")], "id", "day")
+        store(repo, "binance", "withdrawals", [binance_withdrawal("w1", "USDT", "5", "2019-06-02")], "id", "day")
 
         assert flows.account_flows(repo)["binance"] == [
-            Flow("binance", "2022-05-02", "USDT", 10.0), Flow("binance", "2022-06-01", "USDT", 30.0),
-            Flow("binance", "2022-06-02", "USDT", -5.0, fee=1.0)]
+            Flow("binance", "2019-05-02", "USDT", 10.0), Flow("binance", "2019-06-01", "USDT", 30.0),
+            Flow("binance", "2019-06-02", "USDT", -5.0, fee=1.0)]
 
     def test_after_the_export_a_card_buy_brings_what_it_took_a_fiat_deposit_its_amount_less_fees_a_withdrawal_its_amount(self, repo):
-        binance_export(repo, [export_row("2022-05-02", "Deposit", "USDT", "10")])
+        binance_export(repo, [export_row("2019-05-02", "Deposit", "USDT", "10")])
         store(repo, "binance", "fiat_buys", [
             {"orderNo": "c1", "fiatCurrency": "EUR", "sourceAmount": "50", "cryptoCurrency": "BTC", "obtainAmount": "0.001",
-             "status": "Completed", "paymentMethod": "Card", "day": "2022-06-03"},
+             "status": "Completed", "paymentMethod": "Card", "day": "2019-06-03"},
             {"orderNo": "c2", "fiatCurrency": "EUR", "sourceAmount": "20", "cryptoCurrency": "BTC", "obtainAmount": "0.0004",
-             "status": "Completed", "paymentMethod": "Cash Balance", "day": "2022-06-04"}], "orderNo", "day")
+             "status": "Completed", "paymentMethod": "Cash Balance", "day": "2019-06-04"}], "orderNo", "day")
         store(repo, "binance", "fiat_deposits", [
-            {"orderNo": "f1", "fiatCurrency": "CHF", "amount": "100", "totalFee": "1", "status": "Successful", "day": "2022-06-05"},
-            {"orderNo": "f2", "fiatCurrency": "CHF", "amount": "100", "totalFee": "0", "status": "Failed", "day": "2022-06-06"}],
+            {"orderNo": "f1", "fiatCurrency": "CHF", "amount": "100", "totalFee": "1", "status": "Successful", "day": "2019-06-05"},
+            {"orderNo": "f2", "fiatCurrency": "CHF", "amount": "100", "totalFee": "0", "status": "Failed", "day": "2019-06-06"}],
             "orderNo", "day")
         store(repo, "binance", "fiat_withdrawals", [
-            {"orderNo": "o1", "fiatCurrency": "CHF", "amount": "40", "status": "Successful", "day": "2022-06-07"}],
+            {"orderNo": "o1", "fiatCurrency": "CHF", "amount": "40", "status": "Successful", "day": "2019-06-07"}],
             "orderNo", "day")
 
         assert flows.account_flows(repo)["binance"][1:] == [
-            Flow("binance", "2022-06-03", "EUR", 50.0), Flow("binance", "2022-06-05", "CHF", 99.0),
-            Flow("binance", "2022-06-07", "CHF", -40.0)]
+            Flow("binance", "2019-06-03", "EUR", 50.0), Flow("binance", "2019-06-05", "CHF", 99.0),
+            Flow("binance", "2019-06-07", "CHF", -40.0)]
 
     def test_a_withdrawal_on_the_exports_last_day_recorded_by_the_api_the_next_day_counts_once(self, repo):
-        binance_export(repo, [export_row("2022-05-02", "Withdraw", "USDT", "-11", time="23:59:00")])
-        store(repo, "binance", "withdrawals", [binance_withdrawal("w1", "USDT", "10", "2022-05-03")], "id", "day")
+        binance_export(repo, [export_row("2019-05-02", "Withdraw", "USDT", "-11", time="23:59:00")])
+        store(repo, "binance", "withdrawals", [binance_withdrawal("w1", "USDT", "10", "2019-05-03")], "id", "day")
 
-        assert flows.account_flows(repo)["binance"] == [Flow("binance", "2022-05-02", "USDT", -10.0, fee=1.0)]
+        assert flows.account_flows(repo)["binance"] == [Flow("binance", "2019-05-02", "USDT", -10.0, fee=1.0)]
 
     def test_without_an_export_binance_is_not_an_account_with_whole_records(self, repo):
-        store(repo, "binance", "deposits", [binance_deposit("d1", "USDT", "10", "2022-05-02")], "id", "day")
+        store(repo, "binance", "deposits", [binance_deposit("d1", "USDT", "10", "2019-05-02")], "id", "day")
 
         assert "binance" not in flows.account_flows(repo)
 
     def test_kucoin_counts_its_deposits_and_what_its_withdrawals_sent_not_its_moves_inside(self, repo):
         store(repo, "kucoin", "ledgers", [
-            kucoin_row("a", "Deposit", "in", "USDT", "100", "2024-03-26"),
-            kucoin_row("b", "Transfer", "out", "USDT", "100", "2024-03-27"),
-            kucoin_row("c", "Transfer", "in", "USDT", "100", "2024-03-27"),
-            kucoin_row("d", "Withdrawal", "out", "USDT", "31", "2024-04-01", fee="1"),
+            kucoin_row("a", "Deposit", "in", "USDT", "100", "2018-03-26"),
+            kucoin_row("b", "Transfer", "out", "USDT", "100", "2018-03-27"),
+            kucoin_row("c", "Transfer", "in", "USDT", "100", "2018-03-27"),
+            kucoin_row("d", "Withdrawal", "out", "USDT", "31", "2018-04-01", fee="1"),
         ], "id", "day")
 
         assert flows.account_flows(repo)["kucoin"] == [
-            Flow("kucoin", "2024-03-26", "USDT", 100.0), Flow("kucoin", "2024-04-01", "USDT", -30.0, fee=1.0)]
+            Flow("kucoin", "2018-03-26", "USDT", 100.0), Flow("kucoin", "2018-04-01", "USDT", -30.0, fee=1.0)]
 
     def test_coinex_counts_its_deposits_and_withdrawals_and_its_withdrawal_fee_is_a_cost(self, repo):
-        ledger(repo, "coinex", "balance_history", [("2024-03-26", "Deposit", "USDT", "184"),
-                                                   ("2024-03-27", "Transaction", "USDT", "-60"),
-                                                   ("2024-05-01", "Withdrawal", "USDT", "-20"),
-                                                   ("2024-05-01", "Withdrawal fee", "USDT", "-1")])
+        ledger(repo, "coinex", "balance_history", [("2018-02-14", "Deposit", "USDT", "200"),
+                                                   ("2018-03-27", "Transaction", "USDT", "-60"),
+                                                   ("2018-05-01", "Withdrawal", "USDT", "-20"),
+                                                   ("2018-05-01", "Withdrawal fee", "USDT", "-1")])
 
         assert flows.account_flows(repo)["coinex"] == [
-            Flow("coinex", "2024-03-26", "USDT", 184.0), Flow("coinex", "2024-05-01", "USDT", -20.0)]
+            Flow("coinex", "2018-02-14", "USDT", 200.0), Flow("coinex", "2018-05-01", "USDT", -20.0)]
 
     def test_a_bitcoin_wallet_counts_each_confirmed_movement_in_bitcoin(self, repo):
-        wallet_movement(repo, "tx1", 1_000_000, "2023-01-15")
-        wallet_movement(repo, "tx2", -250_000, "2023-06-01")
+        wallet_movement(repo, "tx1", 1_000_000, "2020-01-15")
+        wallet_movement(repo, "tx2", -250_000, "2020-06-01")
 
         assert flows.account_flows(repo)["bitcoin_wallets"] == [
-            Flow("bitcoin_wallets", "2023-01-15", "BTC", 0.01, transaction="tx1"),
-            Flow("bitcoin_wallets", "2023-06-01", "BTC", -0.0025, transaction="tx2")]
+            Flow("bitcoin_wallets", "2020-01-15", "BTC", 0.01, transaction="tx1"),
+            Flow("bitcoin_wallets", "2020-06-01", "BTC", -0.0025, transaction="tx2")]
 
     def test_a_binance_withdrawal_and_the_wallet_movement_of_its_transaction_are_one_transfer(self, repo):
-        binance_export(repo, [export_row("2023-01-14", "Withdraw", "BTC", "-0.0061"),
-                              export_row("2023-01-14", "Withdraw", "BTC", "-0.0041", time="12:01:00")])
+        binance_export(repo, [export_row("2020-01-14", "Withdraw", "BTC", "-0.0061"),
+                              export_row("2020-01-14", "Withdraw", "BTC", "-0.0041", time="12:01:00")])
         store(repo, "binance", "withdrawals", [
-            {**binance_withdrawal("w1", "BTC", "0.006", "2023-01-14", fee="0.0001"), "txId": "tx1"},
-            {**binance_withdrawal("w2", "BTC", "0.004", "2023-01-14", fee="0.0001"), "txId": "tx1"}], "id", "day")
-        wallet_movement(repo, "tx1", 1_000_000, "2023-01-15")
+            {**binance_withdrawal("w1", "BTC", "0.006", "2020-01-14", fee="0.0001"), "txId": "tx1"},
+            {**binance_withdrawal("w2", "BTC", "0.004", "2020-01-14", fee="0.0001"), "txId": "tx1"}], "id", "day")
+        wallet_movement(repo, "tx1", 1_000_000, "2020-01-15")
 
         accounts = flows.account_flows(repo)
 
@@ -305,20 +305,20 @@ class TestAccountsWithWholeRecords:
         assert [f.counterparty for f in accounts["bitcoin_wallets"]] == ["binance"]
 
     def test_a_wallet_sending_to_binance_is_one_transfer_by_the_transaction_the_api_records(self, repo):
-        binance_export(repo, [export_row("2023-02-01", "Deposit", "BTC", "0.01")])
-        store(repo, "binance", "deposits", [{**binance_deposit("d1", "BTC", "0.01", "2023-02-01"), "txId": "tx1"}], "id", "day")
-        wallet_movement(repo, "tx1", -1_001_000, "2023-01-31")
+        binance_export(repo, [export_row("2020-03-01", "Deposit", "BTC", "0.02")])
+        store(repo, "binance", "deposits", [{**binance_deposit("d1", "BTC", "0.02", "2020-03-01"), "txId": "tx1"}], "id", "day")
+        wallet_movement(repo, "tx1", -2_001_000, "2020-02-29")
 
         accounts = flows.account_flows(repo)
 
-        assert accounts["binance"] == [Flow("binance", "2023-02-01", "BTC", 0.01, counterparty="bitcoin_wallets",
-                                            transaction="tx1", priced_on="2023-01-31")]
+        assert accounts["binance"] == [Flow("binance", "2020-03-01", "BTC", 0.02, counterparty="bitcoin_wallets",
+                                            transaction="tx1", priced_on="2020-02-29")]
         assert [f.counterparty for f in accounts["bitcoin_wallets"]] == ["binance"]
 
     def test_the_exchanges_are_accounts_with_whole_records_too(self, repo):
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2018-04-03")])
 
-        assert flows.account_flows(repo)["blofin"] == [Flow("blofin", "2024-04-03", "USDT", 100.0)]
+        assert flows.account_flows(repo)["blofin"] == [Flow("blofin", "2018-04-03", "USDT", 100.0)]
 
 
 class TestPutIn:

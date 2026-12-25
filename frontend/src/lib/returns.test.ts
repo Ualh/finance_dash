@@ -8,7 +8,7 @@ const money = (amount: number) => `CHF ${amount}`;
 
 const SHOP: AccountReturn = {
   key: "shop", name: "Shop", value_chf: 1200, put_in_chf: 1000, deposited_chf: 1500, withdrawn_chf: 500,
-  from_own_accounts_chf: 0, since: "2024-03-02", gain_chf: 200, return_pct: 20, not_known: null,
+  from_own_accounts_chf: 0, since: "2018-03-02", gain_chf: 200, return_pct: 20, not_known: null,
 };
 const TOTAL: TotalReturn = {
   put_in_chf: 1000, value_chf: 1200, gain_chf: 200, return_pct: 20, counted: 2, accounts: 5, all_value_chf: 1600,

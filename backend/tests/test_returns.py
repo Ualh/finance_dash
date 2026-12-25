@@ -75,30 +75,30 @@ def ibkr(repo, *rows: str) -> None:
 class TestAnAccount:
 
     def test_the_gain_is_the_value_less_the_money_put_in_and_the_return_is_it_against_the_put_in(self, client, repo):
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "400", "2024-04-03")],
-               withdrawals=[blofin_withdrawal("w1", "USDT", "100", "2024-05-01", fee="1")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "400", "2018-04-03")],
+               withdrawals=[blofin_withdrawal("w1", "USDT", "100", "2018-05-01", fee="1")])
         worth(repo, "blofin", 100.0)
         worth(repo, "blofin", 80.004, label="blofin futures")
 
         line = account(returns(client), "blofin")
 
-        assert (line["name"], line["since"]) == ("BloFin", "2024-04-03")
+        assert (line["name"], line["since"]) == ("BloFin", "2018-04-03")
         assert (line["deposited_chf"], line["withdrawn_chf"], line["put_in_chf"]) == (200.0, 50.0, 150.0)
         assert (line["value_chf"], line["gain_chf"], line["return_pct"]) == (180.0, 30.0, 20.0)
         assert line["not_known"] is None
 
     def test_ibkrs_put_in_is_its_deposits_less_withdrawals_at_each_days_rate(self, client, repo):
-        ibkr(repo, cash("2026-01-05", 1000.0), cash("2026-02-02", -200.0), nav("2026-02-27", 900.0))
+        ibkr(repo, cash("2017-01-05", 1000.0), cash("2017-02-02", -200.0), nav("2017-02-27", 900.0))
         worth(repo, "ibkr", 1000.0, asset_class="stock")
 
         line = account(returns(client), "ibkr")
 
         assert (line["deposited_chf"], line["withdrawn_chf"], line["put_in_chf"]) == (1000.0, 200.0, 800.0)
         assert (line["gain_chf"], line["return_pct"]) == (200.0, 25.0)
-        assert line["since"] == "2026-01-05"
+        assert line["since"] == "2017-01-05"
 
     def test_ibkr_with_shares_moved_in_has_no_known_put_in(self, client, repo):
-        ibkr(repo, cash("2026-01-05", 1000.0), transfer("2026-01-20"), nav("2026-02-27", 900.0))
+        ibkr(repo, cash("2017-01-05", 1000.0), transfer("2017-01-20"), nav("2017-02-27", 900.0))
         worth(repo, "ibkr", 1000.0, asset_class="stock")
 
         line = account(returns(client), "ibkr")
@@ -114,8 +114,8 @@ class TestAnAccount:
         assert (line["put_in_chf"], line["not_known"]) == (None, "no deposit or withdrawal is stored")
 
     def test_more_taken_out_than_put_in_gives_a_gain_but_no_percent(self, client, repo):
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")],
-               withdrawals=[blofin_withdrawal("w1", "USDT", "300", "2024-05-01")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2018-04-03")],
+               withdrawals=[blofin_withdrawal("w1", "USDT", "300", "2018-05-01")])
         worth(repo, "blofin", 10.0)
 
         line = account(returns(client), "blofin")
@@ -123,13 +123,13 @@ class TestAnAccount:
         assert (line["put_in_chf"], line["gain_chf"], line["return_pct"]) == (-100.0, 110.0, None)
 
     def test_a_movement_no_price_reaches_leaves_the_put_in_not_known_and_names_it(self, client, repo):
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03"), blofin_deposit("d2", "OBSCURE", "5", "2024-04-04")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2018-04-03"), blofin_deposit("d2", "OBSCURE", "5", "2018-04-04")])
         worth(repo, "blofin", 10.0)
 
         line = account(returns(client), "blofin")
 
         assert (line["put_in_chf"], line["gain_chf"], line["return_pct"]) == (None, None, None)
-        assert line["not_known"] == "no price for OBSCURE on 2024-04-04"
+        assert line["not_known"] == "no price for OBSCURE on 2018-04-04"
 
     def test_many_movements_of_a_coin_no_price_reaches_name_it_once(self, client, repo):
         blofin(repo, deposits=[blofin_deposit(f"d{i}", "OBSCURE", "5", f"2024-04-0{i}") for i in range(1, 4)])
@@ -140,12 +140,12 @@ class TestAnAccount:
     def test_a_movement_this_month_waits_for_its_months_close(self, client, repo):
         class NoCloseYet(Prices):
             def usd_price(self, asset, day):
-                return None if day >= date(2026, 12, 1) else super().usd_price(asset, day)
+                return None if day >= date(2018, 12, 1) else super().usd_price(asset, day)
 
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03"), blofin_deposit("d2", "SOL", "1", "2026-12-20")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2018-04-03"), blofin_deposit("d2", "SOL", "1", "2018-12-20")])
         worth(repo, "blofin", 10.0)
 
-        with freeze_time("2026-12-25"), patch("backend.api.MarketPrices", return_value=NoCloseYet()):
+        with freeze_time("2018-12-25"), patch("backend.api.MarketPrices", return_value=NoCloseYet()):
             body = client.get("/returns").json()
 
         assert account(body, "blofin")["not_known"] == "a movement this month waits for the month's Binance close"
@@ -157,8 +157,8 @@ class TestAnAccount:
                     raise requests.ConnectionError("no answer")
                 return super().usd_price(asset, day)
 
-        blofin(repo, deposits=[blofin_deposit("d1", "SOL", "1", "2024-04-03")])
-        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "USDT", "amt": "100", "state": "2", "day": "2024-04-03"}],
+        blofin(repo, deposits=[blofin_deposit("d1", "SOL", "1", "2018-04-03")])
+        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "USDT", "amt": "100", "state": "2", "day": "2018-04-03"}],
               "depId", "day")
         worth(repo, "blofin", 60.0)
         worth(repo, "okx", 60.0)
@@ -187,7 +187,7 @@ class TestAnAccount:
 
         assert "export" in account(returns(client), "binance")["not_known"]
 
-        binance_export(repo, [export_row("2022-01-28", "Deposit", "CHF", "30")])
+        binance_export(repo, [export_row("2019-01-09", "Deposit", "CHF", "30")])
 
         line = account(returns(client), "binance")
         assert (line["put_in_chf"], line["gain_chf"], line["not_known"]) == (30.0, 10.0, None)
@@ -196,9 +196,9 @@ class TestAnAccount:
 class TestTheTotal:
 
     def test_it_is_the_return_over_the_accounts_whose_put_in_is_known_and_names_the_others(self, client, repo):
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "400", "2024-04-03")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "400", "2018-04-03")])
         worth(repo, "blofin", 300.0)
-        ibkr(repo, cash("2026-01-05", 1000.0), nav("2026-02-27", 900.0))
+        ibkr(repo, cash("2017-01-05", 1000.0), nav("2017-02-27", 900.0))
         worth(repo, "ibkr", 1100.0, asset_class="stock")
         worth(repo, "swissborg", 600.0)
 
@@ -210,9 +210,9 @@ class TestTheTotal:
         assert total["left_out"] == ["SwissBorg"]
 
     def test_a_move_between_two_counted_accounts_is_neither_put_in_nor_gain(self, client, repo):
-        binance_export(repo, [export_row("2024-04-01", "Deposit", "USDT", "300"),
-                              export_row("2024-04-03", "Withdraw", "USDT", "-100")])
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")])
+        binance_export(repo, [export_row("2018-04-01", "Deposit", "USDT", "300"),
+                              export_row("2018-04-03", "Withdraw", "USDT", "-100")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2018-04-03")])
         worth(repo, "binance", 100.0)
         worth(repo, "blofin", 60.0)
 
@@ -225,10 +225,10 @@ class TestTheTotal:
         assert body["moves"] == {"between_counted": 1, "with_left_out": 0, "unmatched": 1}
 
     def test_a_move_to_an_account_left_out_counts_as_taken_out_of_the_counted_ones(self, client, repo):
-        binance_export(repo, [export_row("2024-04-01", "Deposit", "USDT", "300"),
-                              export_row("2024-04-03", "Withdraw", "USDT", "-100")])
-        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "USDT", "amt": "100", "state": "2", "day": "2024-04-03"},
-                                        {"depId": "b", "ccy": "OBSCURE", "amt": "5", "state": "2", "day": "2024-04-04"}],
+        binance_export(repo, [export_row("2018-04-01", "Deposit", "USDT", "300"),
+                              export_row("2018-04-03", "Withdraw", "USDT", "-100")])
+        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "USDT", "amt": "100", "state": "2", "day": "2018-04-03"},
+                                        {"depId": "b", "ccy": "OBSCURE", "amt": "5", "state": "2", "day": "2018-04-04"}],
               "depId", "day")
         worth(repo, "binance", 100.0)
         worth(repo, "okx", 60.0)
@@ -246,16 +246,16 @@ class TestTheTotal:
         assert (total["put_in_chf"], total["gain_chf"], total["return_pct"], total["counted"]) == (None, None, None, 0)
 
     def test_the_counted_accounts_come_first_the_largest_first(self, client, repo):
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "40", "2024-04-03")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "40", "2018-04-03")])
         worth(repo, "blofin", 30.0)
-        ibkr(repo, cash("2026-01-05", 1000.0), nav("2026-02-27", 900.0))
+        ibkr(repo, cash("2017-01-05", 1000.0), nav("2017-02-27", 900.0))
         worth(repo, "ibkr", 1100.0, asset_class="stock")
         worth(repo, "swissborg", 600.0)
 
         assert [a["key"] for a in returns(client)["accounts"]] == ["ibkr", "blofin", "swissborg"]
 
     def test_another_currency_converts_the_amounts_and_not_the_percent(self, client, repo):
-        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "400", "2024-04-03")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "400", "2018-04-03")])
         worth(repo, "blofin", 300.0)
         repo.put_fx_rates([("CHF", "EUR", date.today().isoformat(), 2.0, "test")])
 
