@@ -564,6 +564,13 @@ class TestMarketPrices:
         assert prices.usd_price("XYZW", date(2024, 3, 31)) is None
         assert prices.usd_price("ABC", date(2024, 3, 31)) is None
 
+    def test_a_rate_of_another_source_is_not_taken_for_a_months_close(self, repo):
+        repo.put_fx_rate("EUR", "USD", "2024-03-31", 9.0, "frankfurter")
+        series = {"EUR": {"2024-03-01": 0.9}, "USD": {"2024-03-01": 0.8}}
+        prices = MarketPrices(repo, klines=lambda s: [], fx_series=lambda base, *_: series.get(base, {}),
+                              now=datetime(2024, 5, 1, tzinfo=timezone.utc))
+        assert prices.usd_price("EUR", date(2024, 3, 10)) == pytest.approx(0.9 / 0.8)
+
     def test_a_coin_binance_does_not_list_has_no_price(self, repo):
         response = requests.Response()
         response.status_code = 400

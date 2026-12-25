@@ -263,3 +263,152 @@ class TestTheTotal:
 
         assert (body["total"]["put_in_chf"], body["total"]["return_pct"]) == (400.0, 50.0)
         assert body["_fx"]["currency"] == "EUR"
+
+
+MONTH_MS = {"2020-02": (1580515200000, 1583020799999), "2020-03": (1583020800000, 1585699199999),
+            "2020-04": (1585699200000, 1588291199999), "2020-05": (1588291200000, 1590969599999),
+            "2020-08": (1596240000000, 1598918399999), "2020-09": (1598918400000, 1601510399999)}
+STILL_OPEN = 4_102_444_800_000
+
+
+class Markets:
+    """Binance's monthly closes and the ECB's USD/CHF rate, served from invented prices, every ask written down."""
+
+    def __init__(self, closes: dict[str, dict[str, float]], open_month: str | None = None):
+        self.closes, self.open_month = closes, open_month
+        self.asked: list[str] = []
+        self.down = False
+        self.unknown_pair = requests.Response()
+        self.unknown_pair.status_code = 400
+
+    def klines(self, endpoint: str, params: dict | None = None) -> list:
+        self.asked.append(params["symbol"])
+        if self.down:
+            raise requests.ConnectionError("no answer")
+        if params["symbol"][:-4] not in self.closes:
+            raise requests.HTTPError(response=self.unknown_pair)
+        rows = [[MONTH_MS[month][0], "0", "0", "0", str(close), "0", MONTH_MS[month][1]]
+                for month, close in sorted(self.closes[params["symbol"][:-4]].items())]
+        if self.open_month:
+            rows.append([MONTH_MS[self.open_month][0], "0", "0", "0", "1.5", "0", STILL_OPEN])
+        return rows
+
+    def usd_chf(self, base: str, quote: str, start: str, end: str) -> dict[str, float]:
+        self.asked.append(f"{base}{quote}")
+        return {"2020-01-02": USD_CHF}
+
+    def drain_asked(self) -> list[str]:
+        asked, self.asked = sorted(self.asked), []
+        return asked
+
+
+@pytest.fixture
+def markets():
+    return Markets({"SOL": {"2020-02": 40.0, "2020-04": 60.0, "2020-08": 70.0}, "ADA": {"2020-03": 0.5},
+                    "BTC": {"2020-02": 8200.0}})
+
+
+def load_returns(client, markets: Markets, today: str) -> dict:
+    with freeze_time(today), patch("backend.history.reconstruct.binance_api._public_request", markets.klines), \
+            patch("backend.history.reconstruct.FrankfurterClient.fetch_series", markets.usd_chf):
+        response = client.get("/returns")
+    assert response.status_code == 200
+    return response.json()
+
+
+class TestPriceRequests:
+
+    def test_a_second_load_asks_no_price_source_for_a_month_that_has_ended(self, client, repo, markets):
+        blofin(repo, deposits=[blofin_deposit("d1", "SOL", "7.25", "2020-02-11"), blofin_deposit("d2", "ADA", "117", "2020-03-15"),
+                               blofin_deposit("d3", "SOL", "3.25", "2020-04-22")])
+        worth(repo, "blofin", 413.7)
+
+        first = load_returns(client, markets, "2020-09-15")
+        asked_first = markets.drain_asked()
+        second = load_returns(client, markets, "2020-09-15")
+
+        assert account(first, "blofin")["put_in_chf"] == 271.75
+        assert asked_first == ["ADAUSDT", "SOLUSDT", "USDCHF"]
+        assert markets.drain_asked() == []
+        assert second == first
+
+    def test_a_movement_this_month_is_not_priced_at_a_close_that_can_still_change(self, client, repo, markets):
+        markets.open_month = "2020-09"
+        blofin(repo, deposits=[blofin_deposit("d1", "SOL", "7.25", "2020-02-11"), blofin_deposit("d2", "SOL", "3.25", "2020-09-10")])
+        worth(repo, "blofin", 413.7)
+
+        first = load_returns(client, markets, "2020-09-15")
+        markets.drain_asked()
+        second = load_returns(client, markets, "2020-09-15")
+
+        assert account(first, "blofin")["not_known"] == "a movement this month waits for the month's Binance close"
+        assert second == first
+        assert markets.drain_asked() == []
+        assert repo.get_cached_fx_rate("SOL", "USD", "2020-09-30") is None
+
+    def test_a_month_that_ends_after_a_load_is_asked_for_once_and_then_kept(self, client, repo, markets):
+        markets.open_month = "2020-09"
+        blofin(repo, deposits=[blofin_deposit("d1", "SOL", "7.25", "2020-02-11"), blofin_deposit("d2", "SOL", "3.25", "2020-09-10")])
+        worth(repo, "blofin", 413.7)
+        load_returns(client, markets, "2020-09-15")
+        markets.closes["SOL"]["2020-09"], markets.open_month = 90.0, None
+        markets.drain_asked()
+
+        first = load_returns(client, markets, "2020-10-02")
+        asked_first = markets.drain_asked()
+        second = load_returns(client, markets, "2020-10-02")
+
+        assert account(first, "blofin")["put_in_chf"] == 291.25
+        assert asked_first == ["SOLUSDT"]
+        assert markets.drain_asked() == []
+        assert second == first
+
+    def test_a_coin_that_is_asked_for_and_fails_is_asked_once_in_a_load_and_again_in_the_next(self, client, repo, markets):
+        blofin(repo, deposits=[blofin_deposit("d1", "BTC", "0.46", "2020-02-11")])
+        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "BTC", "amt": "0.19", "state": "2", "day": "2020-02-12"}],
+              "depId", "day")
+        worth(repo, "blofin", 413.7)
+        worth(repo, "okx", 366.2)
+        markets.down = True
+
+        failed = load_returns(client, markets, "2020-09-15")
+        asked_failing = markets.drain_asked()
+        markets.down = False
+        recovered = load_returns(client, markets, "2020-09-15")
+
+        assert [account(failed, key)["not_known"] for key in ("blofin", "okx")] == ["a price source did not answer: try again later"] * 2
+        assert asked_failing == ["BTCUSDT"]
+        assert [account(recovered, key)["put_in_chf"] for key in ("blofin", "okx")] == [1886.0, 779.0]
+
+    def test_a_coin_binance_has_no_pair_for_is_asked_once_a_month(self, client, repo, markets):
+        blofin(repo, deposits=[blofin_deposit("d1", "OBSCURE", "5", "2020-02-11")])
+        worth(repo, "blofin", 413.7)
+
+        first = load_returns(client, markets, "2020-09-15")
+        asked_first = markets.drain_asked()
+        second = load_returns(client, markets, "2020-09-20")
+        asked_second = markets.drain_asked()
+        load_returns(client, markets, "2020-10-02")
+
+        assert account(first, "blofin")["not_known"] == "no price for OBSCURE on 2020-02-11"
+        assert (asked_first, asked_second, markets.drain_asked()) == (["OBSCUREUSDT", "USDCHF"], [], ["OBSCUREUSDT"])
+        assert second == first
+
+    def test_an_exchange_rate_that_cannot_be_read_is_asked_once_in_a_load_and_stores_nothing(self, client, repo, markets):
+        blofin(repo, deposits=[blofin_deposit("d1", "SOL", "7.25", "2020-02-11")])
+        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "SOL", "amt": "2.5", "state": "2", "day": "2020-04-22"}],
+              "depId", "day")
+        worth(repo, "blofin", 413.7)
+        worth(repo, "okx", 366.2)
+
+        def ecb_down(_client, base, quote, start, end):
+            markets.asked.append(f"{base}{quote}")
+            raise requests.ConnectionError("no answer")
+
+        with freeze_time("2020-09-15"), patch("backend.history.reconstruct.binance_api._public_request", markets.klines), \
+                patch("backend.history.reconstruct.FrankfurterClient.fetch_series", ecb_down):
+            body = client.get("/returns").json()
+
+        assert [account(body, key)["not_known"] for key in ("blofin", "okx")] == ["a price source did not answer: try again later"] * 2
+        assert markets.drain_asked() == ["SOLUSDT", "USDCHF"]
+        assert repo.get_cached_fx_rate("USD", "CHF", "2020-02-11") is None
