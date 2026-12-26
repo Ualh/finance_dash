@@ -1,11 +1,11 @@
 ---
 name: verify-finance-dash
-description: Drive finance_dash (the personal net-worth dashboard) through its real web UI in a private, disposable instance and capture proof (screenshots, accessibility snapshots, API and database reads). Use to prove a change to the dashboard, the Update page (cash, other holdings) or Settings actually works in the running app, not only in tests.
+description: Drive finance_dash (the personal net-worth dashboard) through its real web UI in a private, disposable instance and capture proof (screenshots, accessibility snapshots, API and database reads). Use to prove a change to any page (Overview, Net worth, Crypto, Stocks, Trading, Update, Settings) or to the way pages load together actually works in the running app, not only in tests.
 ---
 
 # Verify finance_dash
 
-finance_dash is a FastAPI app that serves the API and the built React frontend from one process. The captain uses the web UI, mostly on the phone over Tailscale: the Dashboard (net worth, sources, spending), the Update page for cash and hand-typed holdings, and Settings. That web UI is the surface this skill drives. Other surfaces, not driven here: the JSON API on its own (`/freshness` included), the history backfill CLI (`python -m backend.history`, real Binance and Wise accounts only) and the backup CLI (`python -m backend.backup`).
+finance_dash is a FastAPI app that serves the API and the built React frontend from one process. The captain uses the web UI, mostly on the phone over Tailscale: the Overview (income against costs, assets, liabilities, returns), the Dashboard (net worth, sources, spending), the Crypto, Stocks and Trading pages that open from an account, the Update page for cash and hand-typed holdings, and Settings. That web UI is the surface this skill drives. Other surfaces, not driven here: the JSON API on its own (`/freshness` included), the history backfill CLI (`python -m backend.history`, real exchange and Wise accounts only), the exchange statement imports and the backup CLI (`python -m backend.backup`).
 
 Verification means using the real app: build the frontend, start the server, click through the page in a browser, then read the result back from a second view. Tests passing is not proof.
 
@@ -13,8 +13,8 @@ Verification means using the real app: build the frontend, start the server, cli
 
 - The live app is `finance-dash.service` on stella, port **8001**, run from `~/Projects/finance_dash` with the captain's real database. Never open, restart, stop or write to it, and never run this skill from that checkout (`control.sh launch` refuses).
 - Ports 8000 (dev API) and 5173 (Vite) belong to the captain's dev setup. The helper picks a free port.
-- Never put real credentials in the instance. The helper blanks the Binance, Wise and IBKR variables, so a `.env` that `load_dotenv()` finds cannot fill them, and points outbound HTTP at a dead proxy (`127.0.0.1:9`).
-- Never click the floating `Note` button or send its form: it posts a note to the captain's real notes service on the tailnet. (The browser is proxied to nowhere as well, so a stray click fails instead of sending.)
+- Never put real credentials in the instance. The helper blanks every source variable the backend reads (every exchange's key, secret and passphrase, the Wise token, profile and key path, the IBKR token and query id: the `SOURCE_ENV_VARS` list in `backend/conftest.py`), so a `.env` that `load_dotenv()` finds cannot fill them, and points outbound HTTP at a dead proxy (`127.0.0.1:9`). When a source is added to that list, add it to `credentials` in `control.sh`.
+- Never click the floating `Note` button or send its form: it posts a note to the captain's real notes service on the tailnet. (The browser is proxied to nowhere, so the widget never loads here and a stray click could not send.)
 
 ## Helper
 
@@ -32,6 +32,8 @@ $S browser   $RUN <chrome-devtools-axi args...>   # browser in a session private
 $S ref       $RUN 'button "Sync now"'             # current @ref of an element, by role and name
 $S api       $RUN GET /holdings      # curl the instance (prints body, then "HTTP <code>")
 $S sql       $RUN "select * from holdings"        # read-only query on the instance's database
+$S seed      $RUN                    # write invented crypto, stock and exchange lines (no user path without an account)
+$S burst     $RUN [rounds]           # send a page load's requests all at once; every one must answer 200
 $S stop      $RUN                    # tear down; proof is kept
 ```
 
@@ -45,7 +47,7 @@ $S launch $RUN
 # ready: http://127.0.0.1:41234 (pid 12345, db /tmp/finance-dash-verify/<run>/finance_dash.db)
 ```
 
-What it does: runs `npm run build` with an empty `VITE_API_BASE_URL` (the production build, served by FastAPI from `frontend/dist`), then starts `uvicorn backend.api:app` on `127.0.0.1:<free port>` with `FINANCE_DASH_DB_FILE` in the scratch dir `${TMPDIR:-/tmp}/finance-dash-verify/<run>/`. The schema is created on startup from an empty file, so there is no seed: a fresh instance is a fresh install (net worth `CHF 0`, no source rows, no spending lines). Ready means `/dashboard` returns its JSON and `/` serves the built page, not only that the port answers. Startup takes about 6 s. Server log: `<scratch dir>/server.log`; build log: `build.log` next to it.
+What it does: runs `npm run build` with an empty `VITE_API_BASE_URL` (the production build, served by FastAPI from `frontend/dist`), then starts `uvicorn backend.api:app` on `127.0.0.1:<free port>` with `FINANCE_DASH_DB_FILE` in the scratch dir `${TMPDIR:-/tmp}/finance-dash-verify/<run>/`. The schema is created on startup from an empty file, so a fresh instance is a fresh install (net worth `CHF 0`, no source rows, no spending lines, empty Crypto, Stocks and Trading pages); `seed` adds invented lines on top when a recipe needs them. Ready means `/dashboard` returns its JSON and `/` serves the built page, not only that the port answers. Startup takes about 6 s. Server log: `<scratch dir>/server.log`; build log: `build.log` next to it.
 
 Options: `FD_VERIFY_PORT=<port>` to choose the port; `FD_VERIFY_ALLOW_FX=1` to let the backend reach the public FX service (`api.frankfurter.dev`, no account). Without it, every currency conversion falls back to rate 1.0 and the page says `Old exchange rate`.
 
@@ -60,7 +62,7 @@ $S doctor $RUN
 # ok    GET /health answers ok
 # ok    GET / serves the built frontend
 # ok    database is the scratch file /tmp/finance-dash-verify/<run>/finance_dash.db
-# ok    source credentials set and blank (Binance, Wise, IBKR)
+# ok    source credentials set and blank (every exchange, Wise, IBKR)
 # ok    outbound HTTP goes to the dead proxy
 # ok    built from this checkout as it is now (HEAD <sha>, no edits since launch)
 ```
@@ -92,9 +94,14 @@ $S browser $RUN wait "cash recorded"
 - Wait for text (`wait "<text>"`), never a fixed sleep.
 - Date fields: `fill` does not reach React. Click the field's month spinbutton (`spinbutton "Month Month"` on the Update page), then `type MMDDYYYY`.
 - Amounts render with a no-break space after the currency (`CHF\u00a01'350`). Never pass an amount inside a name to `ref`; match on the words, and read amounts back with `sql` or `api`.
-- At desktop width the bottom tab bar is hidden and the header carries the same links: click them (`link "Update"`). At phone width the `Note` pill sits inside the tab bar, right of the tabs, so the tabs are clickable.
+- At desktop width the bottom tab bar is hidden and the header carries the same links: click them (`link "Update"`). At phone width the fixed tab bar covers the bottom of the viewport: scroll a control there into view before clicking it.
+- A row that opens is a `DisclosureTriangle` whose name carries amounts: match its first word (`ref $RUN 'DisclosureTriangle "Bitcoin'`).
 
 The feature map in [`features/README.md`](features/README.md) has one recipe per user-facing feature. Read it before driving.
+
+## Several requests at once
+
+Every run includes the [Parallel requests](features/parallel-requests.md) recipe, after the pages have been driven on seeded data: `$S burst $RUN` sends the requests a page load makes all at once, over and over, and fails on any answer but 200 or any new traceback in the server log. The app once failed this way while each request passed alone, so single requests proving a page is not enough.
 
 ## Evidence
 
@@ -109,7 +116,7 @@ Standards:
 - Capture the action and the resulting state: the snapshot printed after the click (`… | tee <proof>/NN-step.aria.txt`) and a screenshot (`$S browser $RUN screenshot <proof>/NN-step.png`) with the `Finance Dash` header visible.
 - Verify side effects from a second view: reload the page or open another one, and read the stored row with `$S sql $RUN "…"` or `$S api $RUN GET …`. Save those outputs too.
 - Keep a transcript (`transcript.md` in the proof dir) with each command, its output and exit code, the run id, the feature ID and the entry point used.
-- The sync button is a dry run here: with blank credentials no source is called. Prove what it skipped by observing it (`select count(*) from sync_log` stays 0, `Synced never` stays), not by trusting it.
+- The sync button is a dry run here: with blank credentials no source is called. Prove what it skipped by observing it (on a fresh instance `select count(*) from sync_log` stays 0, `Synced never` stays), not by trusting it.
 - Report a journey you could not reach with the command tried and the missing precondition. Never report a feature as verified through a different entry point than the one named.
 
 ## Cleanup
@@ -126,7 +133,8 @@ $S stop $RUN
 
 ## What this stand-in does not cover
 
-- Real source syncs (Binance, Wise, IBKR) and the history backfill: they need the captain's accounts. Only the no-credential path is verified.
+- Real source syncs (every exchange, the Bitcoin explorer, Wise, IBKR) and the history backfill: they need the captain's accounts. Only the no-credential path is verified; the data of an exchange, wallet or IBKR page is the invented `seed`.
+- A coin's or an account's profit-and-loss line over time, and a Binance, IBKR or Wise put-in: they need rows only a real account's sync or export writes.
 - Live FX rates, unless `FD_VERIFY_ALLOW_FX=1`.
 - The phone itself and Tailscale: the browser emulates a 390 px viewport on 127.0.0.1.
 - The systemd unit and the `0.0.0.0:8001` bind of the live service.

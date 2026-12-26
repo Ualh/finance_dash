@@ -7,7 +7,7 @@ When the captain takes cash out, they record the amount, the date and an optiona
 - `cash-record` stores an amount, a date and a note.
 - `cash-list` shows the five records with the latest dates, latest first.
 - `cash-delete` removes a record.
-- `cash-invalid` refuses an empty, zero or non-numeric amount.
+- `cash-invalid` refuses an empty, zero or non-numeric amount (`Enter a number, for example 42500 or 1250.75.`, `Enter an amount greater than zero.`).
 - `cash-spending` adds the amount to a bank-fed month's spending and never changes net worth.
 
 ## How to get to it (user POV)
@@ -22,7 +22,7 @@ Preconditions:
 - Baseline instance, 390 px wide, no cash recorded.
 
 - **Open the Update page.** Run `$S browser $RUN open "$($S url $RUN)/update"`.
-- **Invalid amount.** Choose record with the amount empty. Run `$S browser $RUN click "$($S ref $RUN 'button "Record cash"')"`. The status reads `Enter the amount in CHF.` and `$S sql $RUN "select count(*) from cash_withdrawals"` prints `0`.
+- **Invalid amount.** Choose record with the amount empty. Run `$S browser $RUN click "$($S ref $RUN 'button "Record cash"')"`. The status reads `Enter a number, for example 42500 or 1250.75.` and `$S sql $RUN "select count(*) from cash_withdrawals"` prints `0`. Fill `0` and record: `Enter an amount greater than zero.`
 - **Record.** Run `$S browser $RUN fill "$($S ref $RUN 'textbox "Amount (CHF)"')" 200`, `$S browser $RUN fill "$($S ref $RUN 'textbox "Note"')" "ATM verify"`, `$S browser $RUN click "$($S ref $RUN 'button "Record cash"')"`, then `$S browser $RUN wait "cash recorded"`. The status reads `CHF 200 cash recorded.` and the list shows `"<today>"`, `" · ATM verify"`, `"CHF 200"` and `button "Delete <today> withdrawal"`.
 - **Stored.** `$S sql $RUN "select date, amount_chf, note from cash_withdrawals"` prints `<today>|200.0|ATM verify`.
 - **Not net worth.** Open `/net-worth`. The net worth total is unchanged from before the record, and no `Spent in` line appears (no bank feeds this instance).

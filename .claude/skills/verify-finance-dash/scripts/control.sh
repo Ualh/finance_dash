@@ -13,6 +13,8 @@
 #   control.sh ref       <run-id> '<role> "<name>"'   print the current @ref of the first element that matches
 #   control.sh api       <run-id> <METHOD> <path> [json-body]   curl the instance's API
 #   control.sh sql       <run-id> <query>    read-only query against the instance's database
+#   control.sh seed      <run-id>            write invented crypto, stock and exchange lines into the instance's database
+#   control.sh burst     <run-id> [rounds]   fire a page load's requests all at once and check each answers
 #   control.sh stop      <run-id>            stop what launch started, remove scratch state, keep proof
 set -uo pipefail
 
@@ -20,7 +22,7 @@ die() { echo "error: $*" >&2; exit 1; }
 
 cmd=${1:-}
 run=${2:-}
-[[ -n $cmd && -n $run ]] || die "usage: control.sh launch|doctor|url|proof-dir|browser|ref|api|sql|stop <run-id> [args]"
+[[ -n $cmd && -n $run ]] || die "usage: control.sh launch|doctor|url|proof-dir|browser|ref|api|sql|seed|burst|stop <run-id> [args]"
 [[ $run =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
   die "run-id must start with a letter or digit and contain only letters, digits, '.', '_' and '-'"
 shift 2
@@ -31,8 +33,19 @@ state=$runs/$run
 archive=$root/data/csv_archive/neon
 browser_session=fdverify-$run
 dead_proxy=http://127.0.0.1:9
-# Every variable that would let the instance reach a real account. All are set empty at launch.
-credentials=(BINANCE_API_KEY BINANCE_API_SECRET WISE_API_TOKEN WISE_PROFILE_ID IBKR_FLEX_TOKEN IBKR_FLEX_QUERY_ID)
+# Every variable that would let the instance reach a real account: the list in backend/conftest.py
+# (SOURCE_ENV_VARS). All are set empty at launch.
+credentials=(
+  BINANCE_API_KEY BINANCE_API_SECRET
+  BITGET_API_KEY BITGET_API_SECRET BITGET_API_PASSPHRASE
+  BYBIT_API_KEY BYBIT_API_SECRET
+  KUCOIN_API_KEY KUCOIN_API_SECRET KUCOIN_API_PASSPHRASE
+  OKX_API_KEY OKX_API_SECRET OKX_API_PASSPHRASE
+  MEXC_API_KEY MEXC_API_SECRET
+  BLOFIN_API_KEY BLOFIN_API_SECRET BLOFIN_API_PASSPHRASE
+  WISE_API_TOKEN WISE_PROFILE_ID WISE_PRIVATE_KEY_PATH
+  IBKR_FLEX_TOKEN IBKR_FLEX_QUERY_ID
+)
 
 # The state dir sits in a shared temp dir: only trust one this user owns.
 [[ ! -e $state || -O $state ]] || die "$state is not owned by $(id -un); refusing to use it"
@@ -159,7 +172,7 @@ doctor() {
   check "GET / serves the built frontend" serves_frontend "$url"
   environ=$(tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ")
   check "database is the scratch file $db" eval "has_env 'FINANCE_DASH_DB_FILE=$db' && [[ '$db' == '$state'/* ]]"
-  check "source credentials set and blank (Binance, Wise, IBKR)" creds_blank
+  check "source credentials set and blank (every exchange, Wise, IBKR)" creds_blank
   if [[ $(recorded outbound) == blocked ]]; then
     check "outbound HTTP goes to the dead proxy" has_env "HTTPS_PROXY=$dead_proxy"
   else
@@ -239,6 +252,60 @@ for row in cur:
 PY
 }
 
+seed() {
+  require_instance
+  # Made-up lines written through the app's own repository, because no user path loads them without a real
+  # account: Binance coins, a Bybit total, a Bitcoin wallet, an IBKR stock and a BloFin account with one deposit.
+  "$root/.venv/bin/python" - "$root" "$(recorded db)" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from backend.database import SQLiteRepository
+
+repo = SQLiteRepository(sys.argv[2])
+repo.initialise_schema()
+crypto = lambda label, coin, quantity, chf: {"label": label, "asset_class": "crypto", "value_chf": chf,
+                                             "native_amount": quantity, "native_currency": coin}
+repo.replace_coin_balances([{"asset": "BTC", "quantity": 0.004, "value_chf": 320.0},
+                            {"asset": "ETH", "quantity": 0.2, "value_chf": 540.0},
+                            {"asset": "DOGE", "quantity": 300.0, "value_chf": 40.0}])
+repo.replace_source_holdings("binance", "api", [crypto("Binance Spot", "BTC", 0.004, 900.0)])
+repo.replace_coin_history([{"asset": "BTC", "quantity": 0.004, "cost_chf": 280.0, "flows": {"bought": 0.004}}])
+repo.replace_source_holdings("bybit", "api", [crypto("Bybit Unified", "ETH", 0.1, 270.0)])
+repo.replace_source_holdings("blofin", "api", [crypto("BloFin Funding", "USDT", 1100.0, 1100.0)])
+repo.save_history_batch("blofin", "deposits", [{
+    "record_id": "demo-deposit", "occurred_at": "2025-03-03T12:00:00+00:00",
+    "payload": json.dumps({"depositId": "demo-deposit", "currency": "USDT", "amount": "1000", "state": "1", "day": "2025-03-03"})}])
+repo.replace_crypto_places([{"key": "demo-wallet", "kind": "wallet", "name": "Demo hardware wallet", "access": "open",
+                            "holding": "held_unmeasured",
+                            "addresses": [{"chain": "bitcoin", "address": "bc1qmadeupdemoaddress"}], "credits": []}])
+repo.replace_source_holdings("bitcoin_wallets", "api", [crypto("Demo hardware wallet", "BTC", 0.05, 4000.0)])
+repo.replace_stock_positions([{"conid": 1, "symbol": "DEMO", "name": "Demo Corp", "category": "STK", "currency": "USD",
+                               "quantity": 10.0, "worth_chf": 1200.0}])
+repo.replace_source_holdings("ibkr", "api", [{"label": "IBKR account", "asset_class": "stock", "value_chf": 1500.0,
+                                              "native_amount": 1500.0, "native_currency": "CHF"}])
+repo.close()
+print("seeded invented lines: Binance (BTC, ETH, DOGE), Bybit, BloFin (one USDT deposit), a Bitcoin wallet, IBKR (DEMO)")
+PY
+}
+
+burst() {
+  require_instance
+  # The requests one page load sends together. The app once answered a page load's parallel requests with
+  # errors while every single request passed, so this fires them all at once, `rounds` times over.
+  local rounds=${1:-8} url paths=(/returns /overview /crypto/holdings /settings/theme /dashboard) before codes failed
+  [[ $rounds =~ ^[0-9]+$ && $rounds -ge 1 && $rounds -le 20 ]] || die "rounds must be a whole number from 1 to 20"
+  url=$(recorded url)
+  before=$(grep -c Traceback "$state/server.log")
+  codes=$(for _ in $(seq "$rounds"); do printf '%s\n' "${paths[@]/#/$url}"; done |
+    xargs -P $((rounds * ${#paths[@]})) -n 1 curl -sS -o /dev/null -w '%{http_code} %{url_effective}\n' --max-time 60 |
+    sed "s#$url##" | sort | uniq -c)
+  echo "$codes"
+  failed=$(grep -vc ' 200 /' <<< "$codes")
+  [[ $failed -eq 0 ]] || { echo "FAIL  $failed request group(s) did not answer 200"; return 1; }
+  [[ $(grep -c Traceback "$state/server.log") -eq $before ]] || { echo "FAIL  server.log gained a traceback"; return 1; }
+  echo "ok    every request answered 200 and the server log gained no traceback"
+}
+
 stop() {
   local pid port i f
   if [[ -f $state/instance.env ]]; then
@@ -284,6 +351,8 @@ case $cmd in
   ref) ref "$@" ;;
   api) api "$@" ;;
   sql) sql "$@" ;;
+  seed) seed ;;
+  burst) burst "$@" ;;
   stop) stop ;;
   *) die "unknown command '$cmd'" ;;
 esac
