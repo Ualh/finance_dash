@@ -23,7 +23,7 @@ Preconditions:
 
 - **Open the Update page.** Run `$S browser $RUN open "$($S url $RUN)/update"`.
 - **Missing name.** Choose save with every field empty. Run `$S browser $RUN click "$($S ref $RUN 'button "Save holding"')"`. The status reads `Please enter a name for the holding.`
-- **Bad amount.** Run `$S browser $RUN fill "$($S ref $RUN 'textbox "Name"')" "Verify fund"`, `$S browser $RUN fill "$($S ref $RUN 'combobox "Category"')" "ETF / fund — invested"`, `$S browser $RUN fill "$($S ref $RUN 'textbox "Amount"')" abc` and save. The status reads `Please enter a valid amount.`
+- **Bad amount.** Run `$S browser $RUN fill "$($S ref $RUN 'textbox "Name"')" "Verify fund"`, `$S browser $RUN fill "$($S ref $RUN 'combobox "Category"')" "ETF / fund — invested"`, `$S browser $RUN fill "$($S ref $RUN 'textbox "Amount"')" abc` and save. The status reads `Enter a number, for example 42500 or 1250.75.`
 - **Add.** Run `$S browser $RUN fill "$($S ref $RUN 'textbox "Amount"')" 12000`, `$S browser $RUN click "$($S ref $RUN 'button "Save holding"')"`, then `$S browser $RUN wait "Saved"`. The status reads `Saved "Verify fund" — CHF 12'000.00.`
 - **Stored.** `$S sql $RUN "select source, asset_class, value_chf, native_currency from holdings where label='Verify fund'"` prints `verify_fund|etf|12000.0|CHF`.
 - **Dashboard.** Open `/net-worth`. A `"Verify fund"` row shows today's date and `CHF 12'000`, and the total includes it.
@@ -38,4 +38,4 @@ Preconditions:
 - `Manual Holdings` lists the most recently saved holding first. `ref` returns the first `button "Edit"`, which is Verify fund's only while it is the newest; after any later save of another holding, the first `Edit` belongs to that one.
 - The Settings edit changes the CHF value only: a holding saved in USD keeps its old USD amount in `native_amount`.
 - In Settings the edit textbox has no label; `ref` finds it by role and current value as the snapshot prints them (`textbox value="12000"`).
-- At phone width the Settings tab is reachable by click: the `Note` pill sits to its right.
+- At phone width the Settings tab is reachable by click in the bottom bar.
