@@ -34,7 +34,7 @@ $S api       $RUN GET /holdings      # curl the instance (prints body, then "HTT
 $S sql       $RUN "select * from holdings"        # read-only query on the instance's database
 $S seed      $RUN                    # write invented crypto, stock and exchange lines (no user path without an account)
 $S burst     $RUN [rounds]           # send a page load's requests all at once; every one must answer 200
-$S stop      $RUN                    # tear down; proof is kept
+$S stop      $RUN [--record <dir>]   # tear down; proof is kept; --record also writes <dir>/verify-run.json
 ```
 
 ## Launch
@@ -130,6 +130,8 @@ $S stop $RUN
 ```
 
 `stop` kills only the process group launch started (by recorded pid, never by name, and only while that pid is still this run's uvicorn), stops this run's browser session, and removes the scratch dir with the database. It never touches the proof dir. Run it after every failed attempt too, then check the proof dir still holds your files. `frontend/dist` is left built; it is gitignored build output.
+
+When the change is one somebody can see, stop with `--record <dir>` (a firstmate task: its `proof/` folder, after the last screenshot). Once everything is stopped and cleaned up, it copies this run's screenshots and videos into `<dir>` with their modification times and writes `<dir>/verify-run.json`: the commit the app was launched from, its address, when the run started and stopped, and the copied file names. A run with no picture writes no record, says so on stderr and exits 1. Never commit the record or the pictures.
 
 ## What this stand-in does not cover
 

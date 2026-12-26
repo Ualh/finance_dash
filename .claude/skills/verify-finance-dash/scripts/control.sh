@@ -15,7 +15,8 @@
 #   control.sh sql       <run-id> <query>    read-only query against the instance's database
 #   control.sh seed      <run-id>            write invented crypto, stock and exchange lines into the instance's database
 #   control.sh burst     <run-id> [rounds]   fire a page load's requests all at once and check each answers
-#   control.sh stop      <run-id>            stop what launch started, remove scratch state, keep proof
+#   control.sh stop      <run-id> [--record <dir>]   stop what launch started, remove scratch state, keep proof;
+#                                            with --record, copy the run's pictures into <dir> and write <dir>/verify-run.json
 set -uo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -101,6 +102,8 @@ launch() {
   refuse_live_checkout
   refuse_second_run
   [[ -e $state/instance.env ]] && die "run $run already has state in $state; run 'control.sh stop $run' first"
+  local started_at
+  started_at=$(date +%s)
   [[ -x $root/.venv/bin/python ]] ||
     die "no $root/.venv; create it: python3 -m venv $root/.venv && $root/.venv/bin/pip install -r $root/requirements.txt"
   [[ -d $root/frontend/node_modules ]] || die "no frontend/node_modules; run: npm --prefix $root/frontend ci"
@@ -139,6 +142,7 @@ launch() {
     echo "db=$state/finance_dash.db"
     echo "root=$root"
     echo "revision=$(git -C "$root" rev-parse HEAD)"
+    echo "started_at=$started_at"
     echo "tree=$(tree_state)"
     echo "outbound=$([[ ${#proxy_env[@]} -gt 0 ]] && echo blocked || echo fx-allowed)"
   } > "$state/instance.env"
@@ -306,8 +310,60 @@ burst() {
   echo "ok    every request answered 200 and the server log gained no traceback"
 }
 
+# write_record <dir> <started_at> <git_sha> <app_url>: copy this run's pictures from the proof folder into <dir>
+# and describe the run in <dir>/verify-run.json. A run with no picture gets no record.
+write_record() {
+  local dir=$1 started_at=$2 git_sha=$3 app_url=$4 proof stopped_at file modified rel names=()
+  if [[ -z $started_at || -z $git_sha || -z $app_url ]]; then
+    echo "no record was written: the run's launch state has no start time, commit or address" >&2
+    return 1
+  fi
+  proof=$(proof_path)
+  stopped_at=$(python3 -c 'import math, time; print(math.ceil(time.time()))')
+  while IFS= read -r -d '' file; do
+    [[ -s $file ]] || continue
+    modified=$(stat -c %Y "$file")
+    [[ $modified -ge $started_at && $modified -le $stopped_at ]] && names+=("${file#"$proof"/}")
+  done < <(find "$proof" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.gif' \
+    -o -iname '*.avif' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mov' \) -print0 2>/dev/null | sort -z)
+  if [[ ${#names[@]} -eq 0 ]]; then
+    echo "no record was written because no picture was taken during this run (none in $proof)" >&2
+    return 1
+  fi
+  for rel in "${names[@]}"; do
+    [[ $proof/$rel -ef $dir/$rel ]] && continue
+    { mkdir -p -- "$(dirname -- "$dir/$rel")" && cp -p -- "$proof/$rel" "$dir/$rel"; } ||
+      { echo "no record was written: could not copy $proof/$rel into $dir" >&2; return 1; }
+  done
+  python3 -I -c '
+import json, os, sys
+
+path, git_sha, app_url, started_at, stopped_at, *names = sys.argv[1:]
+record = {"schema": 1, "skill": "verify-finance-dash", "git_sha": git_sha, "app_url": app_url,
+          "started_at": int(started_at), "stopped_at": int(stopped_at), "screenshots": names}
+with open(path + ".partial", "w") as out:
+    json.dump(record, out, indent=2)
+    out.write("\n")
+os.replace(path + ".partial", path)
+' "$dir/verify-run.json" "$git_sha" "$app_url" "$started_at" "$stopped_at" "${names[@]}" ||
+    { echo "no record was written: could not write $dir/verify-run.json" >&2; return 1; }
+  echo "record written: $dir/verify-run.json (${#names[@]} picture(s))"
+}
+
 stop() {
-  local pid port i f
+  local record_dir=
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --record)
+        [[ -n ${2:-} ]] || die "--record needs a folder: control.sh stop <run-id> --record <dir>"
+        record_dir=$2
+        shift 2 ;;
+      *) die "unknown option '$1' for stop" ;;
+    esac
+  done
+  # What the record states about the launch, read before the scratch state goes.
+  local started_at git_sha app_url pid port i f
+  started_at=$(recorded started_at) git_sha=$(recorded revision) app_url=$(recorded url)
   if [[ -f $state/instance.env ]]; then
     pid=$(recorded pid) port=$(recorded port)
     # Only signal the pid if it is still the server launch started: after a crash the pid may
@@ -340,6 +396,7 @@ stop() {
 
   if [[ -d $state ]]; then rm -rf -- "$state" && echo "removed scratch state $state"; fi
   echo "proof kept in $(proof_path)"
+  [[ -z $record_dir ]] || write_record "$record_dir" "$started_at" "$git_sha" "$app_url"
 }
 
 case $cmd in
@@ -353,6 +410,6 @@ case $cmd in
   sql) sql "$@" ;;
   seed) seed ;;
   burst) burst "$@" ;;
-  stop) stop ;;
+  stop) stop "$@" ;;
   *) die "unknown command '$cmd'" ;;
 esac
