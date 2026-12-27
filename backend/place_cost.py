@@ -1,15 +1,16 @@
 """What the coins held at a place other than Binance cost: SwissBorg's, from its stored statement.
 
-The statement (`backend.history.swissborg`) keeps every movement since the account's first day, oldest first. The walk
-replays it once and keeps each coin at average cost, as Binance's coins are kept (`backend.coins`), with one difference:
-part of a coin can have no known cost. Each coin holds a quantity whose cost is known, a quantity whose cost is not,
-and the known cost in CHF. Whatever leaves takes the same share of both quantities and of the cost, so a coin bought
-from one that was half costed is half costed too. A cost is never guessed: what the statement does not prove stays
+The statement (`backend.history.swissborg`) keeps every movement since its first day at SwissBorg, oldest first. The
+walk replays it once and keeps each coin at average cost, as Binance's coins are kept (`backend.coins`), with one
+difference: part of a coin can have no known cost. Each coin holds a quantity whose cost is known, a quantity whose
+cost is not, and the known cost in CHF. Whatever leaves takes the same share of both quantities and of the cost, so
+a coin bought from one that was half costed is half costed too. A cost is never guessed: what the statement does not prove stays
 unknown, and the Crypto page names it ("Cost known for X of Y").
 
 - **A trade is a Sell row directly followed by its Buy row, in the same second, of another coin.** The statement writes
   each trade that way; time alone does not pair them, as several trades can share a second. The Buy takes over what
-  the Sell took out.
+  the Sell took out, except a currency: francs a sale brings in cost their amount (another currency the ECB rate of
+  its day), and the sold coin's cost leaves, as a sale's does at Binance.
 - A deposit of a currency costs its amount in CHF, at the ECB rate of its day. A deposit of a coin proven to be a
   Binance withdrawal (`backend.handover`) has the cost that withdrawal took out of Binance's. A currency no rate
   reaches, and a coin deposited from where no record says, has no known cost.
@@ -19,8 +20,9 @@ unknown, and the Crypto page names it ("Cost known for X of Y").
 - **Alpha deals** (ADR 0020). A Subscription takes its share of the cost into the coin's deals, and a Redemption brings
   it back in proportion to what was put in; what comes back beyond that was earned, at no cost. The deals' own trades
   and entry fee are stored with no amount: a coin a deal bought that way has no known cost, and a trade of it back into
-  the deal's coin hands its cost back to the deals. A Redemption with no amount, which releases coins already bought,
-  moves nothing.
+  the deal's coin hands its cost back to the deals. Once the deals hold none of what they bought, the next Redemption
+  brings back every cost left in them, so a deal that lost shows its loss. A Redemption with no amount, which releases
+  coins already bought, moves nothing.
 
 Every rebuild replaces the stored costs whole (`place_coin_costs`).
 """
@@ -81,6 +83,8 @@ class _Walk:
         self.prices, self.handed = prices, handed
         self.coins: dict[str, Part] = {}
         self.deals: dict[str, Part] = {}  # what each coin's Alpha deals hold of it: subscribed, not yet redeemed
+        # What each coin's deals bought with it and still hold, by the coin bought: while any is left, they are open.
+        self.bought_in_deals: dict[str, dict[str, float]] = {}
         self.sold: Optional[tuple[Entry, Part]] = None  # the Sell a Buy in the next row takes over
 
     def coin(self, name: str) -> Part:
@@ -89,30 +93,53 @@ class _Walk:
     def in_deals(self, name: str) -> Part:
         return self.deals.setdefault(name, Part())
 
+    def currency(self, entry: Entry, quantity: float) -> Part:
+        """Francs at their amount, another currency at the ECB rate of its day; unknown when no rate reaches it."""
+        rate = 1.0 if entry.coin == CHF else self.prices.chf_rate(entry.coin, date.fromisoformat(entry.day))
+        return Part(costed=quantity, cost_chf=quantity * rate) if rate is not None else Part(unknown=quantity)
+
     def deposit(self, index: int, entry: Entry, quantity: float) -> Part:
-        """A currency at its day's rate; a coin with what the Binance withdrawal it proven was took out; else unknown."""
+        """A currency at its value; a coin with the cost the Binance withdrawal it is proven to be took out of
+        Binance's; anything else with no known cost."""
         if entry.coin in CURRENCIES:
-            rate = 1.0 if entry.coin == CHF else self.prices.chf_rate(entry.coin, date.fromisoformat(entry.day))
-            return Part(costed=quantity, cost_chf=quantity * rate) if rate is not None else Part(unknown=quantity)
+            return self.currency(entry, quantity)
         handed = self.handed.get(str(index))
         if handed is None:
             return Part(unknown=quantity)
         return Part(costed=handed.costed, unknown=quantity - handed.costed, cost_chf=handed.cost_chf)
 
     def buy(self, entry: Entry, quantity: float) -> None:
-        """Take over what the Sell in the row before took out. A deal's own trade back into its coin has no amount:
-        the cost goes back to the deals, which its Redemption returns."""
+        """Take over what the Sell in the row before took out; a currency a sale brings in is worth its amount, and the
+        sold coin's cost leaves. A deal's own trades have no amount on their deal coin's side: what a deal buys has no
+        known cost, and what it sells hands its cost back to the deals, which their Redemption returns."""
         sold, self.sold = self.sold, None
         if not (sold and sold[0].at == entry.at and sold[0].coin != entry.coin):
             self.coin(entry.coin).add(Part(unknown=quantity))
-        elif quantity > DUST:
-            self.coin(entry.coin).add(sold[1].becoming(quantity))
+            return
+        sale, part = sold
+        if quantity <= DUST:
+            self.in_deals(entry.coin).cost_chf += part.cost_chf
+            held = self.bought_in_deals.setdefault(entry.coin, {})
+            held[sale.coin] = held.get(sale.coin, 0.0) + float(sale.change)
+        elif sale.change == 0:
+            held = self.bought_in_deals.setdefault(sale.coin, {})
+            held[entry.coin] = held.get(entry.coin, 0.0) + quantity
+            self.coin(entry.coin).add(Part(unknown=quantity))
+        elif entry.coin in CURRENCIES:
+            self.coin(entry.coin).add(self.currency(entry, quantity))
         else:
-            self.in_deals(entry.coin).cost_chf += sold[1].cost_chf
+            self.coin(entry.coin).add(part.becoming(quantity))
 
     def redeem(self, entry: Entry, quantity: float) -> None:
-        """Bring back from the deals what was put in, with its cost; what comes back beyond it was earned, at no cost."""
-        back = self.in_deals(entry.coin).take(quantity)
+        """Bring back from the deals what was put in, with its cost, in proportion; what comes back beyond it was
+        earned, at no cost. Once the deals hold nothing they bought, they are over: every cost still in them comes back,
+        so a deal that lost shows its loss."""
+        deals = self.in_deals(entry.coin)
+        if all(left <= DUST for left in self.bought_in_deals.get(entry.coin, {}).values()):
+            back = deals.becoming(min(quantity, deals.quantity))
+            self.deals[entry.coin] = Part()
+        else:
+            back = deals.take(quantity)
         self.coin(entry.coin).add(back)
         self.coin(entry.coin).add(Part(costed=quantity - back.quantity))
 
@@ -149,8 +176,8 @@ def swissborg_costs(repo: SQLiteRepository, prices: PriceBook) -> list[dict]:
     walk = _Walk(prices, handed_over(repo, _arrivals(entries)))
     for index, entry in enumerate(entries):
         walk.apply(index, entry)
-    return [{"coin": name, "quantity": part.quantity, "costed_quantity": part.costed, "cost_chf": round(part.cost_chf, 2)}
-            for name, part in sorted(walk.coins.items()) if part.quantity > DUST]
+    return [{"coin": name, "quantity": part.quantity, "costed_quantity": part.costed,
+             "cost_chf": round(part.cost_chf, 2)} for name, part in sorted(walk.coins.items()) if part.quantity > DUST]
 
 
 def rebuild_place_costs(repo: SQLiteRepository, prices: Optional[PriceBook] = None) -> str:

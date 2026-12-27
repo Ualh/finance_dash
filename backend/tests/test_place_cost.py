@@ -102,6 +102,28 @@ class TestTrades:
         assert coin(repo, "ADA")["cost"]["cost_chf"] == 100.0
         assert coin(repo, "DOT")["cost"]["cost_chf"] == 200.0
 
+    def test_francs_a_sale_brings_in_cost_their_amount_and_the_sold_coin_s_cost_leaves(self, repo):
+        statement(repo,
+                  ("2024-01-02 08:00:00", "Deposit", "CHF", "100"),
+                  ("2024-01-03 09:00:00", "Sell", "CHF", "-100"),
+                  ("2024-01-03 09:00:00", "Buy", "BTC", "0.002"),
+                  ("2024-06-03 09:00:00", "Sell", "BTC", "-0.002"),
+                  ("2024-06-03 09:00:00", "Buy", "CHF", "300"),
+                  ("2024-06-04 09:00:00", "Sell", "CHF", "-300"),
+                  ("2024-06-04 09:00:00", "Buy", "ETH", "0.1"))
+        worth(repo, ETH=(0.1, 320.0))
+
+        assert coin(repo, "ETH")["cost"]["cost_chf"] == 300.0
+
+    def test_euros_a_sale_brings_in_cost_the_ecb_rate_of_their_day(self, repo):
+        statement(repo,
+                  ("2024-01-02 08:00:00", "Deposit", "ETH", "0.1"),
+                  ("2024-01-03 09:00:00", "Sell", "ETH", "-0.1"),
+                  ("2024-01-03 09:00:00", "Buy", "EUR", "200"))
+        worth(repo, EUR=(200, 190.0))
+
+        assert coin(repo, "EUR")["cost"] == {"cost_chf": 190.0, "worth_chf": 190.0, "quantity": 200.0, "whole": True}
+
     def test_a_buy_with_no_sell_right_before_it_has_no_known_cost(self, repo):
         statement(repo,
                   ("2024-01-02 08:00:00", "Deposit", "CHF", "300"),
@@ -207,15 +229,24 @@ class TestAlphaDeals:
 
         assert coin(repo, "USDC")["cost"] == {"cost_chf": 80.0, "worth_chf": 88.0, "quantity": 110.0, "whole": True}
 
-    def test_a_redemption_of_part_of_what_was_put_in_brings_back_that_part_of_its_cost(self, repo):
-        statement(repo, *DEAL, *TOAD_SOLD,
-                  ("2025-03-02 08:00:00", "Redemption", "USDC", "60"),
+    def test_a_redemption_while_the_deal_still_holds_what_it_bought_brings_back_that_part_of_its_cost(self, repo):
+        statement(repo, *DEAL,
+                  ("2025-02-10 08:00:00", "Redemption", "USDC", "60"),
                   ("2025-03-03 08:00:00", "Deposit", "CHF", "20"),
                   ("2025-03-03 09:00:00", "Sell", "CHF", "-20"),
                   ("2025-03-03 09:00:00", "Buy", "USDC", "20"))
-        worth(repo, USDC=(80, 64.0))
+        worth(repo, USDC=(80, 64.0), TOAD=(49, 40.0))
 
         assert coin(repo, "USDC")["cost"]["cost_chf"] == 68.0
+
+    def test_a_deal_that_lost_shows_its_loss_once_it_holds_nothing_it_bought(self, repo):
+        statement(repo, *DEAL,
+                  ("2025-02-10 08:00:00", "Redemption", "USDC", "30"),
+                  *TOAD_SOLD,
+                  ("2025-03-02 08:00:00", "Redemption", "USDC", "30"))
+        worth(repo, USDC=(60, 48.0))
+
+        assert coin(repo, "USDC")["cost"] == {"cost_chf": 80.0, "worth_chf": 48.0, "quantity": 60.0, "whole": True}
 
     def test_a_coin_a_deal_bought_with_money_the_stored_row_no_longer_gives_has_no_known_cost(self, repo):
         statement(repo, *DEAL)
@@ -448,3 +479,19 @@ class TestRebuilt:
 
         printed = capsys.readouterr().out.splitlines()
         assert printed[-2:] == ["rebuilt coins: none", "rebuilt place costs: SwissBorg 0 of 0 coins with a known cost"]
+
+    def test_the_history_command_names_a_failed_cost_rebuild_apart_from_the_past(self, tmp_path, monkeypatch, capsys):
+        from backend.history import __main__ as history_command
+
+        def offline(repo):
+            raise ConnectionError("no network")
+
+        monkeypatch.setenv("FINANCE_DASH_DB_FILE", str(tmp_path / "command.db"))
+        monkeypatch.setattr(history_command, "rebuild", lambda repo: [])
+        monkeypatch.setattr(history_command, "rebuild_coins", lambda repo: "coins: none")
+        monkeypatch.setattr(history_command, "rebuild_place_costs", offline)
+
+        assert history_command.main(["--reconstruct-only"]) == 1
+
+        printed = capsys.readouterr().out.splitlines()
+        assert printed[-2:] == ["rebuilt coins: none", "place costs: error, no network; the previous costs are kept"]

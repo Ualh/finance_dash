@@ -37,8 +37,8 @@ by wallet (`backend.crypto_holdings`, `GET /crypto/holdings`).
   and never a percentage over the whole. With no known cost it says so.
 - **A move between the owner's places is neither a gain nor a cost.** A Binance withdrawal to a wallet, or to a
   SwissBorg deposit it is proven to be, hands the cost it took out of Binance to where it arrived, its fee included, so
-  the known cost stays what was paid. A move nothing proves (or to an exchange that keeps no cost) takes its cost out of Binance and brings none: those coins are outside the known part,
-  so no gain is made of them.
+  the known cost stays what was paid. A move nothing proves (or to an exchange that keeps no cost) takes its cost out of
+  Binance and brings none: those coins are outside the known part, so no gain is made of them.
 - **The owner picks the order of the coins.** Largest worth first unless the owner picks profit in CHF or in percent,
   either way, or name (`orderCoins` in `frontend/src/lib/coins.ts`). In a profit order each coin shows the profit it is
   ordered by, of the part whose cost is known: in percent that is a percentage over that part, labelled `Part`, never

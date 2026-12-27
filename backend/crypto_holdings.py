@@ -151,9 +151,9 @@ def _known_costs(lines: Iterable[_Line], costs: dict[str, dict]) -> None:
         cost = costs.get(line.ticker)
         if not cost or cost["costed_quantity"] <= DUST or line.worth_chf is None or line.quantity <= 0:
             continue
-        held = min(line.quantity / cost["quantity"], 1.0)
-        line.costed_quantity = min(cost["costed_quantity"] * held, line.quantity)
-        line.cost_chf = round(cost["cost_chf"] * held, 2)
+        share_held = min(line.quantity / cost["quantity"], 1.0)
+        line.costed_quantity = min(cost["costed_quantity"] * share_held, line.quantity)
+        line.cost_chf = round(cost["cost_chf"] * share_held, 2)
         line.costed_worth_chf = round(line.worth_chf * line.costed_quantity / line.quantity, 2)
 
 

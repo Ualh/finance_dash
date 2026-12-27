@@ -8,7 +8,7 @@ places that knew a coin's cost
 ## Context & decision
 
 Most coins held outside Binance showed "Cost unknown" on the Crypto page, so no profit. SwissBorg held by far the most
-of them. Its stored statement (ADR 0020) holds every movement since the account's first day: time, operation, coin,
+of them. Its stored statement (ADR 0020) holds every movement since its first day at SwissBorg: time, operation, coin,
 change and balance. It does not keep SwissBorg's note or its fiat value. SwissBorg's coins now have a cost worked out
 from that statement (`backend.place_cost`), at average cost, as Binance's coins do (`backend.coins`).
 
@@ -18,12 +18,12 @@ half costed is half costed too. What the statement does not prove stays unknown,
 keeps the page's "Cost known for X of Y", and the profit is of that part only (ADR 0022).
 
 **A trade is a Sell row directly followed by its Buy row, in the same second, of another coin.** Time alone does not
-pair them: several trades can share one second. On the owner's statement,
-every Sell sits directly before a Buy of another coin in the same second, never two Sells or two Buys side by side.
-The only Buy without a Sell is a share purchase. Binance's hourly prices confirm the order: in every second with
-several trades whose coins Binance lists, the row-order pairing fits the value at that hour better than any swap, but
-one tie between two near-equal small trades. The pairs' values on the two sides agree within a few percent. Month
-closes cannot tell the pairs apart, and amounts alone say nothing about which Buy a Sell paid for.
+pair them: several trades can share one second. SwissBorg's statement writes each trade as its Sell row followed by
+its Buy row, so a Sell sits directly before a Buy of another coin in the same second. Binance's hourly prices were used
+to check the order: in the seconds with several trades whose coins Binance lists, the row-order pairing fits the value
+at that hour better than any other pairing, and the two sides of a pair agree in value within a few percent. Month
+closes cannot tell the pairs apart, and amounts alone say nothing about which Buy a Sell paid for. A Buy with no Sell
+right before it (a share purchase, for one) has no known cost.
 
 **Each operation.**
 
@@ -32,6 +32,7 @@ closes cannot tell the pairs apart, and amounts alone say nothing about which Bu
 | Deposit of a currency (CHF, EUR, USD, GBP) | Its amount in CHF, at the ECB rate of its day. A rate that cannot be found: unknown. |
 | Deposit of a coin | What the Binance withdrawal it is proven to be took out of Binance's cost (below). Otherwise unknown. |
 | Buy | What the Sell in the row before took out, when it is paired. A Buy with no such Sell: unknown. |
+| Buy of a currency, paired | Its amount in CHF, at the ECB rate of its day, as a deposit of it. The sold coin's cost leaves, as a sale's does at Binance. |
 | Sell | Takes its share out, for the Buy it pairs with. |
 | Payouts | Free: a known cost of zero, as Binance's rewards are. |
 | Withdrawal | Takes its share out. A fee charged on its own is stored as a Withdrawal too, and takes its share as well. |
@@ -42,6 +43,9 @@ closes cannot tell the pairs apart, and amounts alone say nothing about which Bu
 Two rules cover the Alpha deals' own trades, which the stored statement keeps with no amount. A Buy paired with a Sell
 of no amount (the deal spending money the row no longer gives) has an unknown cost. A Sell paired with a Buy of no
 amount (the deal trading back into its coin) hands its cost back to the deals, and the deal's Redemption returns it.
+While the deals still hold coins they bought, a Redemption returns the cost in proportion to what was put in. Once they
+hold none, the deal is over: the next Redemption brings back every cost left in the deals, so a deal that lost shows
+its loss rather than letting part of the cost vanish.
 
 **A fee takes its cost with it**, as at Binance. A Binance fee never stays behind in what is held: a trading fee's cost
 moves into what it bought, and a withdrawal fee's leaves with the withdrawal. A fee charged on its own pays for nothing
@@ -70,8 +74,9 @@ or snapshot changes.
 
 **Left for later.** OKX, KuCoin and CoinEx keep an unknown cost for now. Their stored rows could prove part of it
 (OKX's and KuCoin's deposits name Binance's transactions, and their trades are paired by order or trade id). CoinEx's
-deposits match no single Binance withdrawal, and one has two near-equal candidates. Bitget, MEXC, Bybit and BloFin wait
-for exports. A SwissBorg withdrawal hands its cost to no other place.
+deposits can be matched only where exactly one Binance withdrawal could have been each of them. Bitget, MEXC, Bybit
+and BloFin wait for exports. A SwissBorg withdrawal hands its cost to no other place, and a share bought with a
+withdrawal for investment has no known cost.
 
 ## Considered options
 
@@ -80,10 +85,10 @@ for exports. A SwissBorg withdrawal hands its cost to no other place.
   and a coin Binance does not list has no hourly price.
 - **Ask for the statement's notes and fiat values to be stored, and re-import**: not needed. The row order proves the
   pairs, and no other rule needs a note.
-- **Keep a fee's cost in the coin, as a cost of holding**: rejected. The stored rows cannot tell a fee from a withdrawal,
-  so a real withdrawal would leave its cost behind. A Binance fee also never stays in what is held.
+- **Keep a fee's cost in the coin, as a cost of holding**: rejected. The stored rows cannot tell a fee from a
+  withdrawal, so a real withdrawal would leave its cost behind. A Binance fee also never stays in what is held.
 - **Match a deposit to the withdrawal of the closest amount**, as returns do (ADR 0023): rejected for a cost. A deposit
   of 50.00 that a withdrawal of 50.00 and one of 50.03 could both have been would take the first one's cost by amount
   alone. That pick moves only a valuation day in a return, but it moves a measured cost here.
-- **Value an unproven deposit at its month close**, as Binance's own deposits are: rejected by the owner's intent. A
-  guess would look like a measured cost.
+- **Value an unproven deposit at its month close**, as Binance's own deposits are: rejected. A cost is never
+  guessed, and a guess would look like a measured cost.

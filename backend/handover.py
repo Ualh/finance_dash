@@ -103,9 +103,9 @@ def _withdrawals(repo: SQLiteRepository) -> list[_Withdrawal]:
     for record in repo.list_history_records(BINANCE, WITHDRAWALS):
         row = json.loads(record["payload"])
         if record["occurred_at"] and _crypto_withdrawal(row) and row.get("txId") not in received:
-            withdrawals.append(_Withdrawal(record["record_id"], _moment(record["occurred_at"]), binance_asset(row["coin"]),
-                                           float(row["amount"]), float(row.get("transactionFee") or 0),
-                                           taken.get(record["record_id"])))
+            withdrawals.append(_Withdrawal(record["record_id"], _moment(record["occurred_at"]),
+                                           binance_asset(row["coin"]), float(row["amount"]),
+                                           float(row.get("transactionFee") or 0), taken.get(record["record_id"])))
     return withdrawals
 
 
@@ -116,12 +116,16 @@ def _coinex_arrivals(repo: SQLiteRepository) -> list[Arrival]:
 
 
 def handed_over(repo: SQLiteRepository, arrivals: list[Arrival]) -> dict[str, Handed]:
-    """By arrival key: what each of `arrivals` brings from the one Binance withdrawal it is proven to be."""
+    """By arrival key: what each of a place's `arrivals` brings from the one Binance withdrawal it is proven to be.
+
+    The other places' deposits with no transaction (CoinEx's) count as candidates too, so a withdrawal either could have
+    become is handed to neither.
+    """
     withdrawals = _withdrawals(repo)
-    every = arrivals + _coinex_arrivals(repo)
-    found = {}
+    candidates = {arrival.key: arrival for arrival in [*arrivals, *_coinex_arrivals(repo)]}.values()
+    handed = {}
     for arrival in arrivals:
-        could_be = [w for w in withdrawals if w.could_be(arrival)]
-        if len(could_be) == 1 and sum(1 for other in every if could_be[0].could_be(other)) == 1:
-            found[arrival.key] = could_be[0].hands(arrival)
-    return found
+        sources = [w for w in withdrawals if w.could_be(arrival)]
+        if len(sources) == 1 and sum(1 for other in candidates if sources[0].could_be(other)) == 1:
+            handed[arrival.key] = sources[0].hands(arrival)
+    return handed

@@ -225,14 +225,13 @@ percent a cost of nothing) come after the others, largest worth first. A coin wo
 profit order that measures it (a profit or loss of at least CHF 1, or any percent), so a large loss on a coin now worth
 little is not hidden. The folded line and the lines not split by coin stay last in every order.
 
-A coin's change is in percent when its whole cost is known, and in CHF for the part with a known cost otherwise
-("Part +CHF 40"), never a percentage over the whole. Binance knows its coins' cost from its history (below); a Bitcoin
-wallet knows the cost of the bitcoin Binance sent it (below); SwissBorg knows the cost its statement proves (below); no
-other place keeps a coin's cost. Binance's cost is the
-average cost of the CHF that went in: a card buy at what it cost, a coin deposit at its month close, a swap passes its
-cost on, rewards are free. A coin mostly missing from Binance's history has no cost there. What Binance holds comes
-from every sync (Spot and Earn, at the latest price); the story and the cost come from the history, rebuilt with the
-reconstructed past, so run the backfill to bring them up to date.
+A coin's change is in percent when its whole cost is known, and in CHF for the part with a known cost otherwise ("Part
++CHF 40"), never a percentage over the whole. Binance knows its coins' cost from its history (below); a Bitcoin wallet
+knows the cost of the bitcoin Binance sent it (below); SwissBorg knows the cost its statement proves (below); no other
+place keeps a coin's cost. Binance's cost is the average cost of the CHF that went in: a card buy at what it cost, a
+coin deposit at its month close, a swap passes its cost on, rewards are free. A coin mostly missing from Binance's
+history has no cost there. What Binance holds comes from every sync (Spot and Earn, at the latest price); the story and
+the cost come from the history, rebuilt with the reconstructed past, so run the backfill to bring them up to date.
 
 The rebuild needs no credentials, only Binance's public klines and Frankfurter. It runs at the
 end of every backfill; to run it alone (for instance after deploying a change to it):
@@ -245,12 +244,13 @@ It prints one line per account (months rebuilt, gaps, coins without a price) and
 previous reconstruction in one transaction; if it cannot fetch a price or the USD/CHF rate, it
 keeps the previous one and exits 1.
 
-SwissBorg's cost comes from its stored statement, at average cost (`backend.place_cost`, ADR 0026). A coin bought
-with francs costs the francs, a trade (a Sell row directly followed by its Buy, in the same second) hands its cost on,
-payouts are free, and a withdrawal or a fee takes its share out. A coin deposited from Binance carries what Binance's
-withdrawal took out of its cost, but only when exactly one withdrawal could have been that deposit and that deposit
-the only one it could have become. Any other deposited coin has no known cost: the page names that part ("Cost known
-for X of Y"). Every sync and every SwissBorg import rebuild these costs, right after Binance's.
+SwissBorg's cost comes from its stored statement, at average cost (`backend.place_cost`, ADR 0026). A coin bought with
+francs costs the francs, a trade (a Sell row directly followed by its Buy, in the same second) hands its cost on, francs
+a sale brings in cost their amount, payouts are free, and a withdrawal or a fee takes its share out. A coin deposited
+from Binance carries what Binance's withdrawal took out of its cost, but only when exactly one withdrawal could have
+been that deposit and that deposit the only one it could have become. Any other deposited coin has no known cost: the
+page names that part ("Cost known for X of Y"). Every sync rebuilds these costs right after Binance's, and every
+SwissBorg import rebuilds them too.
 
 **Wallets** lists each Bitcoin wallet that has been read (`GET /crypto/wallets`): what it is
 worth, what its bitcoin cost and the profit. The cost is the one Binance's own cost already takes out with each
