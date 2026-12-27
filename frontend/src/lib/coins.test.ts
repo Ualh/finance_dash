@@ -359,8 +359,7 @@ test("a small coin stays folded unless the profit order measures it: by a CHF pr
 
 test("in a profit order a coin's change shows what it is ordered by, its part named; elsewhere as the list shows it", () => {
   const whole = costing("WIN", 200, 100);
-  const part = costing("BTC", 2480, 200, false);
-  part.cost = { cost_chf: 200, worth_chf: 240, quantity: 0.0039, whole: false };
+  const part = held({ worth_chf: 2480, cost: { cost_chf: 200, worth_chf: 240, quantity: 0.0039, whole: false } });
   assert.deepEqual(orderedChange(whole, "profit_chf_high", formatChange), { text: nb("+CHF 100"), tone: "up" });
   assert.deepEqual(orderedChange(whole, "profit_pct_low", formatChange), { text: "+100%", tone: "up" });
   assert.deepEqual(orderedChange(part, "profit_chf_low", formatChange), { text: nb("Part +CHF 40"), tone: "up" });
