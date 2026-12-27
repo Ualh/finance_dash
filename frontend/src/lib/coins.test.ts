@@ -8,6 +8,7 @@ import {
   COIN_ORDERS,
   knownProfit,
   orderCoins,
+  orderedChange,
   readCoinOrder,
   coinAtPlaceLine,
   costedPartLine,
@@ -341,7 +342,7 @@ test("name orders the coins by the name they show under", () => {
   assert.deepEqual(tickers(shown), ["LOSS", "WIN", "DIP", "BIG", "FREE", "NONE"]);
 });
 
-test("a small coin stays folded in every order unless its profit or loss reaches the threshold, then profit orders show it", () => {
+test("a small coin stays folded unless the profit order measures it: by a CHF profit or loss reaching the threshold, or by any percent", () => {
   const coins = [costing("BIG", 1000, 900), costing("DUST", 0.5, 0.25), costing("SUNK", 0.4, 400), costing("BARE", 0.3, null)];
   for (const order of ["worth", "name"] as const) {
     const { shown, small } = orderCoins(coins, order, byTicker);
@@ -351,6 +352,25 @@ test("a small coin stays folded in every order unless its profit or loss reaches
   const low = orderCoins(coins, "profit_chf_low", byTicker);
   assert.deepEqual(tickers(low.shown), ["SUNK", "BIG"]);
   assert.deepEqual(low.small, { count: 2, tickers: ["DUST", "BARE"], worth_chf: 0.8 });
-  assert.deepEqual(tickers(orderCoins(coins, "profit_pct_high", byTicker).shown), ["BIG", "SUNK"]);
+  assert.deepEqual(tickers(orderCoins(coins, "profit_pct_high", byTicker).shown), ["DUST", "BIG", "SUNK"]);
+  assert.deepEqual(orderCoins(coins, "profit_pct_low", byTicker).small?.tickers, ["BARE"]);
   assert.equal(orderCoins(coins.slice(0, 1), "profit_chf_high", byTicker).small, null);
+});
+
+test("in a profit order a coin's change shows what it is ordered by, its part named; elsewhere as the list shows it", () => {
+  const whole = costing("WIN", 200, 100);
+  const part = costing("BTC", 2480, 200, false);
+  part.cost = { cost_chf: 200, worth_chf: 240, quantity: 0.0039, whole: false };
+  assert.deepEqual(orderedChange(whole, "profit_chf_high", formatChange), { text: nb("+CHF 100"), tone: "up" });
+  assert.deepEqual(orderedChange(whole, "profit_pct_low", formatChange), { text: "+100%", tone: "up" });
+  assert.deepEqual(orderedChange(part, "profit_chf_low", formatChange), { text: nb("Part +CHF 40"), tone: "up" });
+  assert.deepEqual(orderedChange(part, "profit_pct_high", formatChange), { text: "Part +20%", tone: "up" });
+  assert.deepEqual(orderedChange(costing("LOSS", 50, 150, false), "profit_pct_high", formatChange), {
+    text: "Part −67%",
+    tone: "down",
+  });
+  assert.deepEqual(orderedChange(whole, "worth", formatChange), { text: "+100%", tone: "up" });
+  assert.deepEqual(orderedChange(part, "name", formatChange), { text: nb("Part +CHF 40"), tone: "up" });
+  assert.deepEqual(orderedChange(costing("NONE", 500, null), "profit_chf_high", formatChange), { text: "Cost unknown", tone: "flat" });
+  assert.deepEqual(orderedChange(costing("FREE", 40, 0), "profit_pct_high", formatChange), { text: "No cost", tone: "flat" });
 });

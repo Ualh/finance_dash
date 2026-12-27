@@ -17,9 +17,9 @@ import {
   costedPartLine,
   heldDetail,
   iconsBySymbol,
-  knownChange,
   notSplitDetail,
   orderCoins,
+  orderedChange,
   readCoinOrder,
   readCryptoView,
   sameTickerNote,
@@ -59,8 +59,8 @@ const BinancePart: React.FC<{ coin: HeldCoin; ticker: string }> = ({ coin, ticke
   );
 };
 
-/** A coin, once over every place: what it is worth and what it made; a tap shows where it is held and how it got there. */
-const HeldCoinRow: React.FC<{ coin: HeldCoin }> = ({ coin }) => {
+/** A coin, once over every place: what it is worth and what it made, as the order chosen measures it; a tap shows where it is held and how it got there. */
+const HeldCoinRow: React.FC<{ coin: HeldCoin; order: CoinOrder }> = ({ coin, order }) => {
   const look = coinLook(coin.ticker, ICONS, NAMES);
   const atBinance = coin.places.find((place) => place.place === BINANCE);
   const costed = costedPartLine(coin, formatMoney);
@@ -71,7 +71,7 @@ const HeldCoinRow: React.FC<{ coin: HeldCoin }> = ({ coin }) => {
       name={look.name}
       detail={heldDetail(coin)}
       worth={coin.worth_chf}
-      change={knownChange(coin.worth_chf, coin.cost, formatChange)}
+      change={orderedChange(coin, order, formatChange)}
       more={
         <>
           {costed && coin.cost && (
@@ -134,7 +134,7 @@ const CoinsSection: React.FC<{ data: CryptoHoldingsResponse }> = ({ data }) => {
       </div>
       <div className="mt-2">
         {shown.map((coin) => (
-          <HeldCoinRow key={coin.key} coin={coin} />
+          <HeldCoinRow key={coin.key} coin={coin} order={order} />
         ))}
         {small && (
           <Row

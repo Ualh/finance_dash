@@ -37,6 +37,13 @@ by wallet (`backend.crypto_holdings`, `GET /crypto/holdings`).
   took out of Binance to the wallet, its fee included, so the known cost stays what was paid. A move nothing proves (to
   an exchange that keeps no cost) takes its cost out of Binance and brings none: those coins are outside the known part,
   so no gain is made of them.
+- **The owner picks the order of the coins.** Largest worth first unless the owner picks profit in CHF or in percent,
+  either way, or name (`orderCoins` in `frontend/src/lib/coins.ts`). In a profit order each coin shows the profit it is
+  ordered by, of the part whose cost is known: in percent that is a percentage over that part, labelled `Part`, never
+  over the whole. A coin without that profit (no known cost, no price, or in percent a cost of nothing) comes after
+  every coin with one, never counted as zero. Small coins stay folded except where the order measures them, so a
+  large loss on a coin now worth little can still be found; the folded line and the lines not split by coin stay last.
+  The order is kept in the browser, as the switch is.
 - **The switch is the owner's.** It stays at `/crypto` and the choice is kept in the browser, so it survives a reload.
 
 ## Considered options

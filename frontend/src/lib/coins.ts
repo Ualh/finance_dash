@@ -48,14 +48,20 @@ export interface SmallCoins {
   worth_chf: number;
 }
 
+/** The coins with a row of their own, in the order shown, and the rest folded into one line. */
+export interface CoinList {
+  shown: HeldCoin[];
+  small: SmallCoins | null;
+}
+
 const isSmall = (coin: HeldCoin): boolean => coin.worth_chf === null || coin.worth_chf < SMALL_COIN_CHF;
 
 /** Coins worth at least {@link SMALL_COIN_CHF} one by one; the rest (and coins no market prices) as one line. */
-export function splitSmall(coins: HeldCoin[]): { shown: HeldCoin[]; small: SmallCoins | null } {
+export function splitSmall(coins: HeldCoin[]): CoinList {
   return fold(coins, (c) => !isSmall(c));
 }
 
-function fold(coins: HeldCoin[], ownRow: (coin: HeldCoin) => boolean): { shown: HeldCoin[]; small: SmallCoins | null } {
+function fold(coins: HeldCoin[], ownRow: (coin: HeldCoin) => boolean): CoinList {
   const shown = coins.filter(ownRow);
   const rest = coins.filter((c) => !shown.includes(c));
   if (rest.length === 0) return { shown, small: null };
@@ -111,8 +117,12 @@ export function changeSinceCost(worth: number | null, cost: number | null): Coin
   if (worth === null) return { text: "No price", tone: "flat" };
   if (cost === null) return { text: "Cost unknown", tone: "flat" };
   if (cost <= 0) return { text: "No cost", tone: "flat" };
-  const text = formatPercentChange(ratioSince(worth, cost));
-  return { text, tone: text.startsWith("+") ? "up" : text.startsWith("−") ? "down" : "flat" };
+  return percentChange(ratioSince(worth, cost));
+}
+
+function percentChange(ratio: number, prefix = ""): CoinChange {
+  const text = formatPercentChange(ratio);
+  return { text: prefix + text, tone: text.startsWith("+") ? "up" : text.startsWith("−") ? "down" : "flat" };
 }
 
 export interface CoinTotals {
@@ -176,6 +186,12 @@ function toneOf(amount: number): CoinChange["tone"] {
   return rounded > 0 ? "up" : rounded < 0 ? "down" : "flat";
 }
 
+const PART = "Part ";
+
+function chfChange(amount: number, change: (amount: number) => string, prefix = ""): CoinChange {
+  return { text: prefix + change(amount), tone: toneOf(amount) };
+}
+
 /** What the worth has done since the known cost: in percent when all of it has a cost, else that part's profit in CHF. */
 export function knownChange(
   worth: number | null,
@@ -183,8 +199,8 @@ export function knownChange(
   change: (amount: number) => string
 ): CoinChange {
   const profit = knownProfit(worth, cost);
-  if (worth === null || cost === null || cost.whole || profit === null) return changeSinceCost(worth, cost?.cost_chf ?? null);
-  return { text: `Part ${change(profit.chf)}`, tone: toneOf(profit.chf) };
+  if (profit === null || cost === null || cost.whole) return changeSinceCost(worth, cost?.cost_chf ?? null);
+  return chfChange(profit.chf, change, PART);
 }
 
 export interface KnownProfit {
@@ -220,37 +236,68 @@ export function readCoinOrder(stored: string | null): CoinOrder {
   return COIN_ORDERS.find((option) => option.order === stored)?.order ?? "worth";
 }
 
-const PROFIT_ORDERS: Partial<Record<CoinOrder, { measure: (profit: KnownProfit) => number | null; sign: 1 | -1 }>> = {
-  profit_chf_high: { measure: (p) => p.chf, sign: -1 },
-  profit_chf_low: { measure: (p) => p.chf, sign: 1 },
-  profit_pct_high: { measure: (p) => p.ratio, sign: -1 },
-  profit_pct_low: { measure: (p) => p.ratio, sign: 1 },
+interface ProfitOrder {
+  measure: (profit: KnownProfit) => number | null;
+  highFirst: boolean;
+  /** Whether a small coin with this profit leaves the folded line for a row of its own. */
+  unfolds: (profit: KnownProfit) => boolean;
+  shows: (profit: KnownProfit, change: (amount: number) => string, prefix: string) => CoinChange | null;
+}
+
+const IN_CHF: Pick<ProfitOrder, "measure" | "unfolds" | "shows"> = {
+  measure: (p) => p.chf,
+  unfolds: (p) => Math.abs(p.chf) >= SMALL_COIN_CHF,
+  shows: (p, change, prefix) => chfChange(p.chf, change, prefix),
 };
+
+const IN_PERCENT: Pick<ProfitOrder, "measure" | "unfolds" | "shows"> = {
+  measure: (p) => p.ratio,
+  unfolds: (p) => p.ratio !== null,
+  shows: (p, _change, prefix) => (p.ratio === null ? null : percentChange(p.ratio, prefix)),
+};
+
+const PROFIT_ORDERS: Partial<Record<CoinOrder, ProfitOrder>> = {
+  profit_chf_high: { ...IN_CHF, highFirst: true },
+  profit_chf_low: { ...IN_CHF, highFirst: false },
+  profit_pct_high: { ...IN_PERCENT, highFirst: true },
+  profit_pct_low: { ...IN_PERCENT, highFirst: false },
+};
+
+/** A coin's change as the list in this order shows it: in a profit order, the profit it is ordered by. */
+export function orderedChange(coin: HeldCoin, order: CoinOrder, change: (amount: number) => string): CoinChange {
+  const coinProfit = knownProfit(coin.worth_chf, coin.cost);
+  const shown = coinProfit && PROFIT_ORDERS[order]?.shows(coinProfit, change, coin.cost?.whole ? "" : PART);
+  return shown ?? knownChange(coin.worth_chf, coin.cost, change);
+}
 
 const byWorth = (a: HeldCoin, b: HeldCoin): number => (b.worth_chf ?? -Infinity) - (a.worth_chf ?? -Infinity);
 const NAME_ORDER = new Intl.Collator(LOCALE, { sensitivity: "base" });
 
 /**
  * The coins in the order chosen, small ones folded as {@link splitSmall} folds them. In a profit order a coin without
- * that profit comes after every coin with one, and a small coin whose profit or loss reaches {@link SMALL_COIN_CHF} has
- * its own row; ties and coins without a profit go largest worth first.
+ * that profit comes after every coin with one, and a small coin it measures has its own row: in CHF when its profit or
+ * loss reaches {@link SMALL_COIN_CHF}, in percent always; ties and coins without a profit go largest worth first.
  */
 export function orderCoins(
   coins: HeldCoin[],
   order: CoinOrder,
   nameOf: (coin: HeldCoin) => string
-): { shown: HeldCoin[]; small: SmallCoins | null } {
+): CoinList {
   const sorted = [...coins].sort(byWorth);
   const profit = PROFIT_ORDERS[order];
   if (profit) {
     const known = new Map(sorted.map((c) => [c, knownProfit(c.worth_chf, c.cost)]));
-    const { shown, small } = fold(sorted, (c) => !isSmall(c) || Math.abs(known.get(c)?.chf ?? 0) >= SMALL_COIN_CHF);
+    const { shown, small } = fold(sorted, (c) => {
+      const coinProfit = known.get(c);
+      return !isSmall(c) || (!!coinProfit && profit.unfolds(coinProfit));
+    });
     const measured = shown.map((coin) => {
-      const of = known.get(coin);
-      return { coin, measure: of ? profit.measure(of) : null };
+      const coinProfit = known.get(coin);
+      return { coin, measure: coinProfit ? profit.measure(coinProfit) : null };
     });
     const ranked = measured.flatMap(({ coin, measure }) => (measure === null ? [] : [{ coin, measure }]));
-    ranked.sort((a, b) => profit.sign * (a.measure - b.measure) || byWorth(a.coin, b.coin));
+    const direction = profit.highFirst ? -1 : 1;
+    ranked.sort((a, b) => direction * (a.measure - b.measure) || byWorth(a.coin, b.coin));
     const unranked = measured.filter(({ measure }) => measure === null);
     return { shown: [...ranked, ...unranked].map(({ coin }) => coin), small };
   }
