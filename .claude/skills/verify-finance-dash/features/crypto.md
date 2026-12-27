@@ -37,7 +37,7 @@ Preconditions:
   from backend.database import SQLiteRepository
   repo = SQLiteRepository(sys.argv[1])
   repo.replace_coin_balances([{"asset": "BTC", "quantity": 0.004, "value_chf": 320.0},
-                              {"asset": "ETH", "quantity": 0.2, "value_chf": 540.0},
+                              {"asset": "ETH", "quantity": 0.2, "value_chf": 539.4},
                               {"asset": "DOGE", "quantity": 300.0, "value_chf": 40.0},
                               {"asset": "SOL", "quantity": 0.003, "value_chf": 0.4},
                               {"asset": "PEPE", "quantity": 20000.0, "value_chf": 0.2}])
@@ -47,7 +47,7 @@ Preconditions:
   PY
   ```
 
-  Reload. `Largest worth`: Bitcoin, Ethereum, Dogecoin, `Small coins` (`SOL, PEPE`), Bybit. Pick each order with `$S browser $RUN fill "$($S ref $RUN 'combobox "Sort coins"')" "Lowest profit, CHF"` (the option's label): `Highest profit, CHF` reads Bitcoin (`Part +CHF 40`), Dogecoin, Ethereum, Solana, then `Small coins` (`PEPE`) and Bybit; `Lowest profit, CHF` the reverse of those four; `Highest profit, %` Dogecoin (`+300%`), Bitcoin, Ethereum, Solana; `Lowest profit, %` its reverse; `Name` Bitcoin, Dogecoin, Ethereum, then `Small coins` with SOL again. Reload: the order picked is still selected, and `$S browser $RUN eval "() => localStorage.getItem('finance-dash:crypto-coin-order')"` prints its key (`profit_chf_low`). Screenshot the default and each profit order at 390 px.
+  Their worth still adds up to the seeded Binance total. Reload. `Largest worth`: Bitcoin, Ethereum, Dogecoin, `Small coins` (`SOL, PEPE`), then the rows not split by coin (BloFin, Bybit). Pick each order with `$S browser $RUN fill "$($S ref $RUN 'combobox "Sort coins"')" "Lowest profit, CHF"` (the option's label): `Highest profit, CHF` reads Bitcoin (`Part +CHF 40`), Dogecoin, Ethereum, Solana, then `Small coins` (`PEPE`) and the rows not split by coin; `Lowest profit, CHF` the reverse of those four; `Highest profit, %` Dogecoin (`+300%`), Bitcoin, Ethereum, Solana; `Lowest profit, %` its reverse; `Name` Bitcoin, Dogecoin, Ethereum, then `Small coins` with SOL again. Reload: the order picked is still selected, and `$S browser $RUN eval "() => localStorage.getItem('finance-dash:crypto-coin-order')"` prints its key (`profit_chf_low`). Screenshot the default and each profit order at 390 px.
 - **A coin.** Click it with `$S browser $RUN click "$($S ref $RUN 'DisclosureTriangle "Bitcoin')"`: the name of a row holds its amounts, so match only its first word. The detail lists `Cost known for 0.004 of 0.054 BTC`, a line each for `Demo hardware wallet` and `Binance`, and `At Binance` with `Too little history for a line yet.`
 - **Exchanges.** Choose `button "Exchanges"`: `BloFin`, `Binance`, `Bybit` rows. Open `BloFin`: `Put in`, `Worth`, `Deposited`, `Withdrawn`, matching `$S api $RUN GET /crypto/places/profit`.
 - **Wallets.** Choose `button "Wallets"`: `DisclosureTriangle "Demo hardware wallet …"` with `Cost unknown`.
