@@ -8,8 +8,8 @@
 
 Safe to stop and re-run: it resumes from the last saved batch and never stores a row twice.
 Every run ends by rebuilding each account's month-end values from the stored activity
-(`backend.history.reconstruct`) and each coin's story and cost (`backend.coins`), which needs
-no credentials, only public prices.
+(`backend.history.reconstruct`), each coin's story and cost (`backend.coins`) and the cost of the
+coins held at the other places (`backend.place_cost`), which needs no credentials, only public prices.
 Uses the same .env and database (FINANCE_DASH_DB_FILE) as the app. Exits 1 if any dataset
 or the rebuild failed.
 """
@@ -26,6 +26,7 @@ from backend.history.binance import backfill_binance
 from backend.history.engine import date_to_ms
 from backend.history.reconstruct import rebuild
 from backend.history.wise import backfill_wise
+from backend.place_cost import rebuild_place_costs
 from backend.sources import binance, blofin, ibkr, wise
 
 SOURCES = {
@@ -73,6 +74,12 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             logging.exception("rebuilding the reconstructed past failed")
             print(f"reconstruction: error, {exc}; the previous reconstruction is kept")
+            failed = True
+        try:
+            print(f"rebuilt {rebuild_place_costs(repo)}")
+        except Exception as exc:
+            logging.exception("rebuilding the cost of the coins at other places failed")
+            print(f"place costs: error, {exc}; the previous costs are kept")
             failed = True
     finally:
         repo.close()

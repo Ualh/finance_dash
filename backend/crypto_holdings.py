@@ -9,7 +9,8 @@ coins and the lines that are not split by coin add up to it:
 - **A Bitcoin wallet** holds bitcoin, with the cost of the part Binance sent it (`backend.wallet_cost`).
 - **An exchange** stores one line per account and coin ("Bitget Spot SOL"); a line for a whole account ("Bitget Futures",
   at the exchange's own valuation) gives only a total. An exported account (CoinEx, SwissBorg) also holds the coins its
-  ledger shows but no market prices: they appear without a worth.
+  ledger shows but no market prices: they appear without a worth. SwissBorg's coins carry the cost its statement
+  proves (`backend.place_cost`).
 - **Anything else** counted under crypto (Capital.com, a holding typed by hand) gives only its total.
 
 A ticker is not an identity (ADR 0022). Lines merge into one coin only when they are the same coin: a coin in
@@ -23,12 +24,13 @@ neither gain nor cost: Binance's withdrawal to a wallet hands its cost over, and
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterable, Optional
 
 from backend.coins import coin_positions
 from backend.database import HIDDEN_SOURCES, SQLiteRepository
 from backend.freshness import LABELS
 from backend.history.bitcoin import SOURCE as BITCOIN_WALLETS
+from backend.history.reconstruct import DUST
 from backend.overview import EXPORTED_ACCOUNTS
 from backend.sources import coingecko
 from backend.sources.bitcoin_wallets import wallet_places
@@ -142,6 +144,20 @@ def _unpriced(repo: SQLiteRepository, source: str, name: str, counted: set[str])
                   worth_chf=None) for coin, quantity in held.items()]
 
 
+def _known_costs(lines: Iterable[_Line], costs: dict[str, dict]) -> None:
+    """Give each line the cost its place knows of the coin (`backend.place_cost`): of the part costed, never more than
+    is held. A coin no market prices keeps its cost, with no worth to set against it, as at Binance."""
+    for line in lines:
+        cost = costs.get(line.ticker)
+        if not cost or cost["costed_quantity"] <= DUST or line.quantity <= 0:
+            continue
+        share_held = min(line.quantity / cost["quantity"], 1.0)
+        line.costed_quantity = min(cost["costed_quantity"] * share_held, line.quantity)
+        line.cost_chf = round(cost["cost_chf"] * share_held, 2)
+        if line.worth_chf is not None:
+            line.costed_worth_chf = round(line.worth_chf * line.costed_quantity / line.quantity, 2)
+
+
 def _exchange_or_other(repo: SQLiteRepository, source: str, rows: list[dict]) -> _Place:
     name = LABELS.get(source) or rows[0]["label"] or source
     lines: dict[str, _Line] = {}
@@ -155,11 +171,13 @@ def _exchange_or_other(repo: SQLiteRepository, source: str, rows: list[dict]) ->
             line.worth_chf = (line.worth_chf or 0.0) + (row["value_chf"] or 0.0)
         else:
             whole.append(row)
+    held = [*lines.values(), *_unpriced(repo, source, name, set(lines))]
+    _known_costs(held, repo.place_costs(source))
     not_split = sum(row["value_chf"] or 0.0 for row in whole)
     accounts = tuple(a for row in whole if (a := _account(row["label"] or "", name)))
     return _Place(source, name, "exchange" if source in LABELS else "other",
                   sum(row["value_chf"] or 0.0 for row in rows),
-                  [*lines.values(), *_unpriced(repo, source, name, set(lines))],
+                  held,
                   not_split_chf=not_split if abs(not_split) >= HALF_CENT else None, accounts=accounts)
 
 

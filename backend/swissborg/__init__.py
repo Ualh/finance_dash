@@ -6,10 +6,10 @@
 
 SwissBorg has no API, so its holdings are read from its account statement (`backend.history.swissborg`). It is an
 exported account (`backend.exported_account`): importing stores the statement whole, values each coin held at its end
-on Binance and rebuilds SwissBorg's past (`history.reconstruct.swissborg_reconstruction`). Binance has no price for
-BORG, SwissBorg's own coin, nor for the coins only SwissBorg lists: CoinGecko is asked for the ones proven there
-(`sources.coingecko.IDS`), and the rest are held but not counted. `--stored` values the stored statement again at today's
-prices, without the file.
+on Binance, rebuilds SwissBorg's past (`history.reconstruct.swissborg_reconstruction`) and the cost of its coins
+(`backend.place_cost`). Binance has no price for BORG, SwissBorg's own coin, nor for the coins only SwissBorg lists:
+CoinGecko is asked for the ones proven there (`sources.coingecko.IDS`), and the rest are held but not counted.
+`--stored` values the stored statement again at today's prices, without the file.
 
 The check compares the statement with the end balance of each coin the app's PDF Summary gives for the same period,
 kept by the owner in a JSON file outside the repository (`{"BTC": "0.5", ...}`, under SwissBorg's names), and names
@@ -20,6 +20,7 @@ Nothing is stored when the file is not a complete SwissBorg statement or today's
 from __future__ import annotations
 
 import json
+import logging
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -31,13 +32,29 @@ from backend.fx.service import FrankfurterClient
 from backend.history import swissborg as swissborg_history
 from backend.history.balances import ROUNDING, held_on
 from backend.history.reconstruct import PriceBook, rebuild_swissborg
+from backend.place_cost import rebuild_place_costs
 from backend.sources import binance
 from backend.sources.coingecko import CoinGecko
 
+logger = logging.getLogger(__name__)
 SOURCE = swissborg_history.SOURCE
+
+
+def _rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None) -> str:
+    """Rebuild the cost of SwissBorg's coins from the stored statement, then its past: the costs need nothing of the
+    past, so a past that cannot be rebuilt still leaves them rebuilt. A cost rebuild that fails keeps the last costs and
+    says so: the statement is stored and its past rebuilt all the same."""
+    try:
+        costs = rebuild_place_costs(repo, prices)
+    except Exception as exc:
+        logger.exception("rebuilding the cost of SwissBorg's coins failed; the last rebuild is kept")
+        costs = f"place costs not rebuilt ({exc}); the next sync rebuilds them"
+    return f"{rebuild_swissborg(repo, prices)}; {costs}"
+
+
 ACCOUNT = ExportedAccount(
     source=SOURCE, label="SwissBorg", ledger="account statement", store=swissborg_history.store,
-    stored=swissborg_history.stored_entries, rebuild=rebuild_swissborg, empty_account=swissborg_history.ACCOUNT,
+    stored=swissborg_history.stored_entries, rebuild=_rebuild, empty_account=swissborg_history.ACCOUNT,
 )
 
 

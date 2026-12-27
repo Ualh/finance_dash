@@ -229,11 +229,14 @@ def _wallet_flows(repo: SQLiteRepository) -> list[Flow]:
     return flows
 
 
+def received_of(sent: float, fee: float, received: float) -> bool:
+    """`received` can be what was `sent`: the same amount, less at most the withdrawal's fee."""
+    return sent - fee - TRANSFER_TOLERANCE <= received <= sent + TRANSFER_TOLERANCE
+
+
 def _matches(out: Flow, into: Flow) -> bool:
     """`into` is what `out` sent: another place, the same coin, the amount less at most the fee, within a day."""
-    sent = -out.amount
-    return (out.place != into.place and out.coin == into.coin
-            and sent - out.fee - TRANSFER_TOLERANCE <= into.amount <= sent + TRANSFER_TOLERANCE
+    return (out.place != into.place and out.coin == into.coin and received_of(-out.amount, out.fee, into.amount)
             and abs((date.fromisoformat(out.day) - date.fromisoformat(into.day)).days) <= TRANSFER_DAYS)
 
 

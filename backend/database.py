@@ -236,6 +236,17 @@ class SQLiteRepository:
                 cost_chf REAL NOT NULL
             );
 
+            -- What each coin held at a place other than Binance cost, by place (its source) and coin: the quantity
+            -- held, the part of it whose cost is known, and that cost in CHF. Replaced per place (backend.place_cost).
+            CREATE TABLE IF NOT EXISTS place_coin_costs (
+                source TEXT NOT NULL,
+                coin TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                costed_quantity REAL NOT NULL,
+                cost_chf REAL NOT NULL,
+                PRIMARY KEY (source, coin)
+            );
+
             -- Each IBKR stock held now (Open Positions), replaced by every sync. Worth in CHF.
             CREATE TABLE IF NOT EXISTS stock_positions (
                 conid TEXT PRIMARY KEY,
@@ -752,6 +763,23 @@ class SQLiteRepository:
         """By Binance's withdrawal id: the cost it took out of Binance's cost and the `quantity` that cost was for."""
         return {r["withdrawal_id"]: {"quantity": r["quantity"], "cost_chf": r["cost_chf"]}
                 for r in self._connection.execute("SELECT * FROM coin_withdrawals")}
+
+    def replace_place_costs(self, source: str, costs: list[dict]) -> None:
+        """Swap the cost of every coin `source` holds for a fresh one: `{"coin", "quantity", "costed_quantity",
+        "cost_chf"}` each."""
+        with self._connection:
+            self._connection.execute("DELETE FROM place_coin_costs WHERE source = ?", (source,))
+            self._connection.executemany(
+                "INSERT INTO place_coin_costs (source, coin, quantity, costed_quantity, cost_chf) "
+                "VALUES (:source, :coin, :quantity, :costed_quantity, :cost_chf)",
+                [{**cost, "source": source} for cost in costs],
+            )
+
+    def place_costs(self, source: str) -> dict[str, dict]:
+        """By coin: what `source` holds of it, the part whose cost is known, and that cost."""
+        return {r["coin"]: {"quantity": r["quantity"], "costed_quantity": r["costed_quantity"],
+                            "cost_chf": r["cost_chf"]}
+                for r in self._connection.execute("SELECT * FROM place_coin_costs WHERE source = ?", (source,))}
 
     def list_all_coin_months(self) -> list[dict]:
         """Every coin's month ends, by coin then month."""
