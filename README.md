@@ -218,6 +218,13 @@ coin shows each place holding it with its quantity, worth and the cost known the
 how it got there. Lines merge only when they are the same coin ([ADR 0022](docs/adr/0022-crypto-page-lists-each-coin-once.md)):
 one ticker at two places with no proof of one coin stays two lines, each naming the other place.
 
+A **Sort coins** menu above the list orders the coins by largest worth (the default), by profit in CHF or in percent,
+highest or lowest first, or by name, and the browser keeps the choice. In a profit order each coin shows the profit it
+is ordered by, of the part whose cost is known ("Part +14%"); coins without that profit (no known cost, no price, or in
+percent a cost of nothing) come after the others, largest worth first. A coin worth under CHF 1 gets its own line in a
+profit order that measures it (a profit or loss of at least CHF 1, or any percent), so a large loss on a coin now worth
+little is not hidden. The folded line and the lines not split by coin stay last in every order.
+
 A coin's change is in percent when its whole cost is known, and in CHF for the part with a known cost otherwise
 ("Part +CHF 40"), never a percentage over the whole. Binance knows its coins' cost from its history (below); a Bitcoin
 wallet knows the cost of the bitcoin Binance sent it (below); no other place keeps a coin's cost. Binance's cost is the
