@@ -91,6 +91,10 @@ through every swap, taken out in proportion by withdrawals and sales. Rewards ar
 A Bitcoin wallet's coins cost what the Binance withdrawals that brought them took out of Binance's cost (fee
 included). Bitcoin that reached it any other way, or that Binance sent while it was *Not in history*, has no
 cost and is left out of the wallet's profit.
+A SwissBorg coin costs what its stored statement proves: francs at their amount, a trade (a Sell row and the Buy in the
+row after it) passing its cost on, payouts free. A coin deposited there costs what a Binance withdrawal took out when
+that withdrawal is proven to be the deposit, and has no known cost otherwise. Part of a coin can have a known cost and
+the rest none; the profit is of that part only.
 _Avoid_: price paid, basis (in the UI).
 
 **Not in history**:

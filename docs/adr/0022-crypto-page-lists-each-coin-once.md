@@ -2,7 +2,8 @@
 
 ## Status
 
-accepted
+accepted; amended by ADR 0026: SwissBorg's coins have the cost its statement proves, and a Binance withdrawal hands its
+cost to the deposit it is proven to have become
 
 ## Context & decision
 
@@ -29,13 +30,14 @@ by wallet (`backend.crypto_holdings`, `GET /crypto/holdings`).
   Otherwise one ticker at two places stays two coins, and each names the other place, so the owner sees why. A staked
   or forked version (BETH, ETHW) is its own coin. A coin joins the set only once proven the same way.
 - **The cost of a merged coin is the cost known of it.** Binance knows a coin's cost unless most of it is not in its
-  history (`backend.coins`); a Bitcoin wallet knows the cost of the part Binance sent it (`backend.wallet_cost`); no
-  other place knows a coin's cost. When the cost is known for all of the coin, the page gives its change in percent.
+  history (`backend.coins`); a Bitcoin wallet knows the cost of the part Binance sent it (`backend.wallet_cost`);
+  SwissBorg knows the cost of the part its statement proves (`backend.place_cost`, ADR 0026); no other place knows a
+  coin's cost. When the cost is known for all of the coin, the page gives its change in percent.
   When it is known for part of it, the page gives the profit of that part in CHF, labelled with that part's quantity,
   and never a percentage over the whole. With no known cost it says so.
-- **A move between the owner's places is neither a gain nor a cost.** A Binance withdrawal to a wallet hands the cost it
-  took out of Binance to the wallet, its fee included, so the known cost stays what was paid. A move nothing proves (to
-  an exchange that keeps no cost) takes its cost out of Binance and brings none: those coins are outside the known part,
+- **A move between the owner's places is neither a gain nor a cost.** A Binance withdrawal to a wallet, or to a
+  SwissBorg deposit it is proven to be, hands the cost it took out of Binance to where it arrived, its fee included, so
+  the known cost stays what was paid. A move nothing proves (or to an exchange that keeps no cost) takes its cost out of Binance and brings none: those coins are outside the known part,
   so no gain is made of them.
 - **The owner picks the order of the coins.** Largest worth first unless the owner picks profit in CHF or in percent,
   either way, or name (`orderCoins` in `frontend/src/lib/coins.ts`). In a profit order each coin shows the profit it is

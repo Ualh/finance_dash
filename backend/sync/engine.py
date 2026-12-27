@@ -9,6 +9,7 @@ import requests
 
 from backend.coins import rebuild_coins
 from backend.database import SQLiteRepository
+from backend.place_cost import rebuild_place_costs
 from backend.snapshots import record_snapshot
 from backend.sources import binance, bitcoin_wallets, bitget, blofin, bybit, ibkr, kucoin, mexc, okx, wise
 
@@ -106,7 +107,8 @@ def run_sync_all(repo: SQLiteRepository) -> dict[str, list[str]]:
 
 
 def refresh_coin_months(repo: SQLiteRepository) -> None:
-    """Rebuild each coin's story and month ends from the stored Binance history.
+    """Rebuild each coin's story and month ends from the stored Binance history, then the cost of the coins held at
+    the other places (`backend.place_cost`), which takes over what Binance's withdrawals took out of its cost.
 
     The coin profit-and-loss line reads those month ends, and a new month end appears every month,
     so every sync rebuilds them. It reads only stored rows; prices come from the `fx_rates` cache,
@@ -117,3 +119,7 @@ def refresh_coin_months(repo: SQLiteRepository) -> None:
         logger.info("rebuilt %s", rebuild_coins(repo))
     except Exception:
         logger.exception("rebuilding the coin month ends failed; the last rebuild is kept")
+    try:
+        logger.info("rebuilt %s", rebuild_place_costs(repo))
+    except Exception:
+        logger.exception("rebuilding the cost of the coins at other places failed; the last rebuild is kept")
