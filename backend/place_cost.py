@@ -22,8 +22,9 @@ stays unknown, and the Crypto page names it ("Cost known for X of Y").
   and entry fee are stored with no amount: a coin a deal bought that way has no known cost, and a trade of it back into
   the deal's coin hands its cost back to the deals. Once the deals that traded hold none of what they bought, they are
   over: the next Redemption brings back every cost left in them, so a deal that lost shows its loss. What was put in
-  since the deals last bought is a deal still waiting to trade: it stays in the deals. A Redemption with no amount,
-  which releases coins already bought, moves nothing, and anything a deal buys, francs included, has no known cost.
+  since the deals last bought is a deal still waiting to trade: it stays in the deals, unless the Redemption that ends
+  the others returns at least all of it as well. A Redemption with no amount, which releases coins already bought, moves
+  nothing, and anything a deal buys, francs included, has no known cost.
 
 Every rebuild replaces the stored costs whole (`place_coin_costs`).
 """
@@ -143,13 +144,17 @@ class _Walk:
     def redeem(self, entry: Entry, quantity: float) -> None:
         """Bring back from the deals what was put in, with its cost, in proportion; what comes back beyond it was
         earned, at no cost. Once the deals that traded hold nothing they bought, they are over: every cost they still
-        hold comes back, so a deal that lost shows its loss. What was put in since the deals last bought stays."""
+        hold comes back, so a deal that lost shows its loss. What was put in since the deals last bought stays, unless
+        the Redemption returns at least all of it beyond the deals that are over: then it comes back with its cost."""
         deals, waiting = self.in_deals(entry.coin), self.waiting.setdefault(entry.coin, Part())
         bought = self.bought_in_deals.get(entry.coin, {})
         if bought and all(left <= DUST for left in bought.values()):
             over = Part(deals.costed - waiting.costed, deals.unknown - waiting.unknown,
                         deals.cost_chf - waiting.cost_chf)
             back = over.becoming(min(quantity, over.quantity))
+            if quantity - over.quantity >= waiting.quantity - DUST:  # it returns all that waits too
+                back.add(waiting)
+                waiting = self.waiting[entry.coin] = Part()
             self.deals[entry.coin] = Part(waiting.costed, waiting.unknown, waiting.cost_chf)
             self.bought_in_deals[entry.coin] = {}
         else:

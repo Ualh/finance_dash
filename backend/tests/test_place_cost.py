@@ -310,6 +310,23 @@ class TestAlphaDeals:
 
         assert coin(repo, "USDC")["cost"]["cost_chf"] == 80.0
 
+    def test_one_redemption_of_a_deal_that_is_over_and_all_that_waits_brings_back_both_costs(self, repo):
+        statement(repo, *DEAL,
+                  ("2025-02-10 08:00:00", "Deposit", "CHF", "40"),
+                  ("2025-02-10 09:00:00", "Sell", "CHF", "-40"),
+                  ("2025-02-10 09:00:00", "Buy", "USDC", "50"),
+                  ("2025-02-11 08:00:00", "Subscription", "USDC", "-50"),
+                  *TOAD_SOLD,
+                  ("2025-03-02 08:00:00", "Redemption", "USDC", "160"),
+                  ("2025-03-05 08:00:00", "Deposit", "CHF", "10"),
+                  ("2025-03-05 09:00:00", "Sell", "CHF", "-10"),
+                  ("2025-03-05 09:00:00", "Buy", "USDC", "10"),
+                  ("2025-03-06 08:00:00", "Subscription", "USDC", "-10"),
+                  ("2025-03-06 08:30:00", "Redemption", "USDC", "10"))
+        worth(repo, USDC=(170, 136.0))
+
+        assert coin(repo, "USDC")["cost"]["cost_chf"] == 130.0
+
     def test_the_deal_still_waiting_brings_back_its_own_cost_later(self, repo):
         statement(repo, *DEAL,
                   ("2025-02-10 08:00:00", "Deposit", "CHF", "40"),

@@ -46,8 +46,9 @@ amount (the deal trading back into its coin) hands its cost back to the deals, a
 While the deals still hold coins they bought, a Redemption returns the cost in proportion to what was put in. Once the
 deals that traded hold none, they are over: the next Redemption brings back every cost left in them, so a deal that lost
 shows its loss rather than letting part of the cost vanish. What was put in since the deals last bought is a deal still
-waiting to trade, and it stays in the deals; the rows name no deal, so this is the closest the statement allows.
-Anything a deal buys, francs included, has no known cost: the money it spent is still counted in the deals.
+waiting to trade, and it stays in the deals, unless the Redemption that ends the others returns at least all of it as
+well: then it comes back with its cost. The rows name no deal, so this is the closest the statement allows. Anything a
+deal buys, francs included, has no known cost: the money it spent is still counted in the deals.
 
 **A fee takes its cost with it**, as at Binance. A Binance fee never stays behind in what is held: a trading fee's cost
 moves into what it bought, and a withdrawal fee's leaves with the withdrawal. A fee charged on its own pays for nothing
