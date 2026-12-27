@@ -313,6 +313,26 @@ class TestHandedOverFromBinance:
 
         assert coin(repo, "BTC")["cost"] is None
 
+    def test_a_withdrawal_whose_transaction_a_kucoin_deposit_names_is_kucoin_s(self, repo):
+        withdrawn(repo, ("2024-05-01", withdrawal("w1", "0.002", coin="BTC", tx="tx-kucoin")))
+        repo.save_history_batch("kucoin", "ledgers", [{
+            "record_id": "kucoin-1", "occurred_at": "2024-05-01T12:03:00+00:00",
+            "payload": json.dumps({"bizType": "Deposit", "direction": "in", "currency": "BTC", "amount": "0.002",
+                                   "context": json.dumps({"txId": "tx-kucoin@made-up-suffix"})})}])
+        statement(repo, ("2024-05-01 12:04:00", "Deposit", "BTC", "0.002"))
+        worth(repo, BTC=(0.002, 130.0))
+
+        assert coin(repo, "BTC")["cost"] is None
+
+    def test_a_withdrawal_the_last_binance_rebuild_has_not_costed_yet_hands_no_cost(self, repo):
+        repo.save_history_batch("binance", "withdrawals", [{
+            "record_id": "w1", "occurred_at": "2024-05-01T12:00:00+00:00",
+            "payload": json.dumps(withdrawal("w1", "0.002", coin="BTC"))}])
+        statement(repo, ("2024-05-01 12:04:00", "Deposit", "BTC", "0.002"))
+        worth(repo, BTC=(0.002, 130.0))
+
+        assert coin(repo, "BTC")["cost"] is None
+
     def test_a_withdrawal_a_wallet_received_stays_the_wallet_s(self, repo):
         repo.replace_crypto_places([wallet()])
         withdrawn(repo, ("2024-05-01", withdrawal("w1", "0.002", coin="BTC", tx="tx-wallet")))
