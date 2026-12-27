@@ -48,9 +48,15 @@ export interface SmallCoins {
   worth_chf: number;
 }
 
+const isSmall = (coin: HeldCoin): boolean => coin.worth_chf === null || coin.worth_chf < SMALL_COIN_CHF;
+
 /** Coins worth at least {@link SMALL_COIN_CHF} one by one; the rest (and coins no market prices) as one line. */
 export function splitSmall(coins: HeldCoin[]): { shown: HeldCoin[]; small: SmallCoins | null } {
-  const shown = coins.filter((c) => c.worth_chf !== null && c.worth_chf >= SMALL_COIN_CHF);
+  return fold(coins, (c) => !isSmall(c));
+}
+
+function fold(coins: HeldCoin[], ownRow: (coin: HeldCoin) => boolean): { shown: HeldCoin[]; small: SmallCoins | null } {
+  const shown = coins.filter(ownRow);
   const rest = coins.filter((c) => !shown.includes(c));
   if (rest.length === 0) return { shown, small: null };
   return {
@@ -98,12 +104,14 @@ export function formatPercentChange(ratio: number): string {
     .replace("-", "−");
 }
 
+const ratioSince = (worth: number, cost: number): number => (worth - cost) / cost;
+
 /** What a coin's worth has done since its cost, in percent; or, with nothing to compare, why. */
 export function changeSinceCost(worth: number | null, cost: number | null): CoinChange {
   if (worth === null) return { text: "No price", tone: "flat" };
   if (cost === null) return { text: "Cost unknown", tone: "flat" };
   if (cost <= 0) return { text: "No cost", tone: "flat" };
-  const text = formatPercentChange((worth - cost) / cost);
+  const text = formatPercentChange(ratioSince(worth, cost));
   return { text, tone: text.startsWith("+") ? "up" : text.startsWith("−") ? "down" : "flat" };
 }
 
@@ -174,9 +182,81 @@ export function knownChange(
   cost: Omit<KnownCost, "quantity"> | null,
   change: (amount: number) => string
 ): CoinChange {
-  if (worth === null || cost === null || cost.whole) return changeSinceCost(worth, cost?.cost_chf ?? null);
-  const profit = cost.worth_chf - cost.cost_chf;
-  return { text: `Part ${change(profit)}`, tone: toneOf(profit) };
+  const profit = knownProfit(worth, cost);
+  if (worth === null || cost === null || cost.whole || profit === null) return changeSinceCost(worth, cost?.cost_chf ?? null);
+  return { text: `Part ${change(profit.chf)}`, tone: toneOf(profit.chf) };
+}
+
+export interface KnownProfit {
+  chf: number;
+  /** Against the known cost; null when that cost is nothing. */
+  ratio: number | null;
+}
+
+/** The profit of the part whose cost is known, as {@link knownChange} shows it; null with no price or no known cost. */
+export function knownProfit(worth: number | null, cost: Omit<KnownCost, "quantity"> | null): KnownProfit | null {
+  if (worth === null || cost === null) return null;
+  const partWorth = cost.whole ? worth : cost.worth_chf;
+  return { chf: partWorth - cost.cost_chf, ratio: cost.cost_chf > 0 ? ratioSince(partWorth, cost.cost_chf) : null };
+}
+
+export type CoinOrder = "worth" | "profit_chf_high" | "profit_chf_low" | "profit_pct_high" | "profit_pct_low" | "name";
+
+/** The orders of the Coins view, in the menu's order; the first is the default. */
+export const COIN_ORDERS: { order: CoinOrder; label: string }[] = [
+  { order: "worth", label: "Largest worth" },
+  { order: "profit_chf_high", label: "Highest profit, CHF" },
+  { order: "profit_chf_low", label: "Lowest profit, CHF" },
+  { order: "profit_pct_high", label: "Highest profit, %" },
+  { order: "profit_pct_low", label: "Lowest profit, %" },
+  { order: "name", label: "Name" },
+];
+
+/** Where the browser keeps the coin order last chosen. */
+export const COIN_ORDER_KEY = "finance-dash:crypto-coin-order";
+
+/** The coin order kept in the browser, or worth when none or an unknown one is kept. */
+export function readCoinOrder(stored: string | null): CoinOrder {
+  return COIN_ORDERS.find((option) => option.order === stored)?.order ?? "worth";
+}
+
+const PROFIT_ORDERS: Partial<Record<CoinOrder, { measure: (profit: KnownProfit) => number | null; sign: 1 | -1 }>> = {
+  profit_chf_high: { measure: (p) => p.chf, sign: -1 },
+  profit_chf_low: { measure: (p) => p.chf, sign: 1 },
+  profit_pct_high: { measure: (p) => p.ratio, sign: -1 },
+  profit_pct_low: { measure: (p) => p.ratio, sign: 1 },
+};
+
+const byWorth = (a: HeldCoin, b: HeldCoin): number => (b.worth_chf ?? -Infinity) - (a.worth_chf ?? -Infinity);
+const NAME_ORDER = new Intl.Collator(LOCALE, { sensitivity: "base" });
+
+/**
+ * The coins in the order chosen, small ones folded as {@link splitSmall} folds them. In a profit order a coin without
+ * that profit comes after every coin with one, and a small coin whose profit or loss reaches {@link SMALL_COIN_CHF} has
+ * its own row; ties and coins without a profit go largest worth first.
+ */
+export function orderCoins(
+  coins: HeldCoin[],
+  order: CoinOrder,
+  nameOf: (coin: HeldCoin) => string
+): { shown: HeldCoin[]; small: SmallCoins | null } {
+  const sorted = [...coins].sort(byWorth);
+  const profit = PROFIT_ORDERS[order];
+  if (profit) {
+    const known = new Map(sorted.map((c) => [c, knownProfit(c.worth_chf, c.cost)]));
+    const { shown, small } = fold(sorted, (c) => !isSmall(c) || Math.abs(known.get(c)?.chf ?? 0) >= SMALL_COIN_CHF);
+    const measured = shown.map((coin) => {
+      const of = known.get(coin);
+      return { coin, measure: of ? profit.measure(of) : null };
+    });
+    const ranked = measured.flatMap(({ coin, measure }) => (measure === null ? [] : [{ coin, measure }]));
+    ranked.sort((a, b) => profit.sign * (a.measure - b.measure) || byWorth(a.coin, b.coin));
+    const unranked = measured.filter(({ measure }) => measure === null);
+    return { shown: [...ranked, ...unranked].map(({ coin }) => coin), small };
+  }
+  const { shown, small } = splitSmall(sorted);
+  if (order === "name") shown.sort((a, b) => NAME_ORDER.compare(nameOf(a), nameOf(b)) || byWorth(a, b));
+  return { shown, small };
 }
 
 /** "0.062 BTC · 3 places", "0.002 BTC · Binance". */

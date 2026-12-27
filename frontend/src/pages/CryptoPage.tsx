@@ -7,6 +7,8 @@ import { ExchangesSection } from "@/components/ExchangesSection";
 import { WalletsSection } from "@/components/WalletsSection";
 import { Change, Mark, PnlGraph, Row } from "@/components/PnlList";
 import {
+  COIN_ORDERS,
+  COIN_ORDER_KEY,
   CRYPTO_VIEWS,
   CRYPTO_VIEW_KEY,
   coinAtPlaceLine,
@@ -17,10 +19,12 @@ import {
   iconsBySymbol,
   knownChange,
   notSplitDetail,
+  orderCoins,
+  readCoinOrder,
   readCryptoView,
   sameTickerNote,
-  splitSmall,
   storyLine,
+  type CoinOrder,
   type CryptoView,
 } from "@/lib/coins";
 import { formatChange, formatMoney } from "@/lib/format";
@@ -86,20 +90,48 @@ const HeldCoinRow: React.FC<{ coin: HeldCoin }> = ({ coin }) => {
   );
 };
 
-/** Every coin once, largest first, small ones folded; then what is not split by coin, so the list adds up to the total. */
+const nameOf = (coin: HeldCoin): string => coinLook(coin.ticker, ICONS, NAMES).name;
+
+/** How the coins are ordered: by worth, by profit either way, or by name. */
+const OrderPicker: React.FC<{ order: CoinOrder; onChange: (order: CoinOrder) => void }> = ({ order, onChange }) => (
+  <select
+    aria-label="Sort coins"
+    value={order}
+    onChange={(event) => onChange(readCoinOrder(event.target.value))}
+    className="min-h-11 rounded-full border-0 bg-slate-100 py-2 pl-4 pr-9 text-sm font-medium text-slate-700 dark:bg-slate-900 dark:text-slate-200"
+  >
+    {COIN_ORDERS.map((option) => (
+      <option key={option.order} value={option.order}>
+        {option.label}
+      </option>
+    ))}
+  </select>
+);
+
+/** Every coin once in the order chosen, small ones folded; then what is not split by coin, so the list adds up to the total. */
 const CoinsSection: React.FC<{ data: CryptoHoldingsResponse }> = ({ data }) => {
+  const [order, setOrder] = useState<CoinOrder>(() => readCoinOrder(localStorage.getItem(COIN_ORDER_KEY)));
   if (data.coins.length === 0 && data.not_split.length === 0) {
     return <p className="text-sm text-slate-500 dark:text-slate-400">No coins yet: they appear after the next sync.</p>;
   }
-  const { shown, small } = splitSmall(data.coins);
+  const choose = (chosen: CoinOrder) => {
+    setOrder(chosen);
+    localStorage.setItem(COIN_ORDER_KEY, chosen);
+  };
+  const { shown, small } = orderCoins(data.coins, order, nameOf);
   const totals = coinTotals(data.coins);
   return (
     <section>
-      {totals.cost_chf > 0 && (
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium tabular-nums text-slate-700 dark:text-slate-200">
-          Known cost {formatMoney(totals.cost_chf)} · <Change amount={totals.change_chf} />
+          {totals.cost_chf > 0 && (
+            <>
+              Known cost {formatMoney(totals.cost_chf)} · <Change amount={totals.change_chf} />
+            </>
+          )}
         </p>
-      )}
+        <OrderPicker order={order} onChange={choose} />
+      </div>
       <div className="mt-2">
         {shown.map((coin) => (
           <HeldCoinRow key={coin.key} coin={coin} />

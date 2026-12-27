@@ -5,6 +5,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import {
   SMALL_COIN_CHF,
   CRYPTO_VIEWS,
+  COIN_ORDERS,
+  knownProfit,
+  orderCoins,
+  readCoinOrder,
   coinAtPlaceLine,
   costedPartLine,
   heldDetail,
@@ -273,4 +277,80 @@ test("an exchange whose flows are stored stays listed after its holdings are gon
     ["okx", "OKX", 22, 0],
     ["blofin", "BloFin", 0, 0],
   ]);
+});
+
+/** A coin worth this, its cost known (of all of it unless `whole` is false) or null. */
+const costing = (ticker: string, worth: number | null, cost_chf: number | null, whole = true): HeldCoin =>
+  held({
+    key: ticker,
+    ticker,
+    worth_chf: worth,
+    cost: cost_chf === null ? null : { cost_chf, worth_chf: worth ?? 0, quantity: 1, whole },
+  });
+
+const tickers = (coins: HeldCoin[]): string[] => coins.map((c) => c.ticker);
+const byTicker = (c: HeldCoin): string => c.ticker;
+
+test("the profit of a coin is that of the part whose cost is known, in CHF and against that cost", () => {
+  assert.deepEqual(knownProfit(150, { cost_chf: 100, worth_chf: 150, quantity: 1, whole: true }), { chf: 50, ratio: 0.5 });
+  assert.deepEqual(knownProfit(2480, { cost_chf: 200, worth_chf: 240, quantity: 0.0039, whole: false }), {
+    chf: 40,
+    ratio: 0.2,
+  });
+  assert.deepEqual(knownProfit(30, { cost_chf: 0, worth_chf: 30, quantity: 1, whole: true }), { chf: 30, ratio: null });
+  assert.equal(knownProfit(80, null), null);
+  assert.equal(knownProfit(null, { cost_chf: 10, worth_chf: 0, quantity: 1, whole: true }), null);
+});
+
+test("the coin order kept in the browser, or worth when none or an unknown one is kept", () => {
+  assert.equal(COIN_ORDERS[0].order, "worth");
+  for (const option of COIN_ORDERS) assert.equal(readCoinOrder(option.order), option.order);
+  assert.equal(readCoinOrder(null), "worth");
+  assert.equal(readCoinOrder("profit"), "worth");
+});
+
+const mix = [
+  costing("WIN", 200, 100), // +100 CHF, +100%
+  costing("BIG", 1000, 900), // +100 CHF, +11%
+  costing("LOSS", 50, 150), // −100 CHF, −67%
+  costing("DIP", 300, 330), // −30 CHF, −9%
+  costing("NONE", 500, null),
+  costing("FREE", 40, 0), // +40 CHF, no percent
+  costing("ZZZ", null, null),
+];
+
+test("worth orders the coins largest first, those no market prices folded last", () => {
+  const { shown, small } = orderCoins(mix, "worth", byTicker);
+  assert.deepEqual(tickers(shown), ["BIG", "NONE", "DIP", "WIN", "LOSS", "FREE"]);
+  assert.deepEqual(small?.tickers, ["ZZZ"]);
+});
+
+test("profit in CHF orders the known profits each way, the coins without one after them by worth", () => {
+  assert.deepEqual(tickers(orderCoins(mix, "profit_chf_high", byTicker).shown), ["BIG", "WIN", "FREE", "DIP", "LOSS", "NONE"]);
+  assert.deepEqual(tickers(orderCoins(mix, "profit_chf_low", byTicker).shown), ["LOSS", "DIP", "FREE", "BIG", "WIN", "NONE"]);
+});
+
+test("profit in percent orders the known ratios each way, a coin that cost nothing among those without one", () => {
+  assert.deepEqual(tickers(orderCoins(mix, "profit_pct_high", byTicker).shown), ["WIN", "BIG", "DIP", "LOSS", "NONE", "FREE"]);
+  assert.deepEqual(tickers(orderCoins(mix, "profit_pct_low", byTicker).shown), ["LOSS", "DIP", "BIG", "WIN", "NONE", "FREE"]);
+});
+
+test("name orders the coins by the name they show under", () => {
+  const names = new Map([["WIN", "Bitcoin"], ["BIG", "ether"], ["LOSS", "Ålgo"]]);
+  const { shown } = orderCoins(mix, "name", (c) => names.get(c.ticker) ?? c.ticker);
+  assert.deepEqual(tickers(shown), ["LOSS", "WIN", "DIP", "BIG", "FREE", "NONE"]);
+});
+
+test("a small coin stays folded in every order unless its profit or loss reaches the threshold, then profit orders show it", () => {
+  const coins = [costing("BIG", 1000, 900), costing("DUST", 0.5, 0.25), costing("SUNK", 0.4, 400), costing("BARE", 0.3, null)];
+  for (const order of ["worth", "name"] as const) {
+    const { shown, small } = orderCoins(coins, order, byTicker);
+    assert.deepEqual(tickers(shown), ["BIG"]);
+    assert.deepEqual(small, { count: 3, tickers: ["DUST", "SUNK", "BARE"], worth_chf: 1.2 });
+  }
+  const low = orderCoins(coins, "profit_chf_low", byTicker);
+  assert.deepEqual(tickers(low.shown), ["SUNK", "BIG"]);
+  assert.deepEqual(low.small, { count: 2, tickers: ["DUST", "BARE"], worth_chf: 0.8 });
+  assert.deepEqual(tickers(orderCoins(coins, "profit_pct_high", byTicker).shown), ["BIG", "SUNK"]);
+  assert.equal(orderCoins(coins.slice(0, 1), "profit_chf_high", byTicker).small, null);
 });
