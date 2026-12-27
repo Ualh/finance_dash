@@ -2,10 +2,10 @@
 
 The statement (`backend.history.swissborg`) keeps every movement since its first day at SwissBorg, oldest first. The
 walk replays it once and keeps each coin at average cost, as Binance's coins are kept (`backend.coins`), with one
-difference: part of a coin can have no known cost. Each coin holds a quantity whose cost is known, a quantity whose
-cost is not, and the known cost in CHF. Whatever leaves takes the same share of both quantities and of the cost, so
-a coin bought from one that was half costed is half costed too. A cost is never guessed: what the statement does not prove stays
-unknown, and the Crypto page names it ("Cost known for X of Y").
+difference: part of a coin can have no known cost. Each coin holds a quantity whose cost is known, a quantity whose cost
+is not, and the known cost in CHF. Whatever leaves takes the same share of both quantities and of the cost, so a coin
+bought from one that was half costed is half costed too. A cost is never guessed: what the statement does not prove
+stays unknown, and the Crypto page names it ("Cost known for X of Y").
 
 - **A trade is a Sell row directly followed by its Buy row, in the same second, of another coin.** The statement writes
   each trade that way; time alone does not pair them, as several trades can share a second. The Buy takes over what
@@ -20,9 +20,10 @@ unknown, and the Crypto page names it ("Cost known for X of Y").
 - **Alpha deals** (ADR 0020). A Subscription takes its share of the cost into the coin's deals, and a Redemption brings
   it back in proportion to what was put in; what comes back beyond that was earned, at no cost. The deals' own trades
   and entry fee are stored with no amount: a coin a deal bought that way has no known cost, and a trade of it back into
-  the deal's coin hands its cost back to the deals. Once the deals hold none of what they bought, the next Redemption
-  brings back every cost left in them, so a deal that lost shows its loss. A Redemption with no amount, which releases
-  coins already bought, moves nothing.
+  the deal's coin hands its cost back to the deals. Once the deals that traded hold none of what they bought, they are
+  over: the next Redemption brings back every cost left in them, so a deal that lost shows its loss. What was put in
+  since the deals last bought is a deal still waiting to trade: it stays in the deals. A Redemption with no amount,
+  which releases coins already bought, moves nothing, and anything a deal buys, francs included, has no known cost.
 
 Every rebuild replaces the stored costs whole (`place_coin_costs`).
 """
@@ -85,6 +86,9 @@ class _Walk:
         self.deals: dict[str, Part] = {}  # what each coin's Alpha deals hold of it: subscribed, not yet redeemed
         # What each coin's deals bought with it and still hold, by the coin bought: while any is left, they are open.
         self.bought_in_deals: dict[str, dict[str, float]] = {}
+        # What each coin's deals took in since they last bought: a deal that has not traded yet, which stays when the
+        # deals that did trade are over.
+        self.waiting: dict[str, Part] = {}
         self.sold: Optional[tuple[Entry, Part]] = None  # the Sell a Buy in the next row takes over
 
     def coin(self, name: str) -> Part:
@@ -124,22 +128,34 @@ class _Walk:
         elif sale.change == 0:
             held = self.bought_in_deals.setdefault(sale.coin, {})
             held[entry.coin] = held.get(entry.coin, 0.0) + quantity
+            self.waiting[sale.coin] = Part()
             self.coin(entry.coin).add(Part(unknown=quantity))
         elif entry.coin in CURRENCIES:
             self.coin(entry.coin).add(self.currency(entry, quantity))
         else:
             self.coin(entry.coin).add(part.becoming(quantity))
 
+    def subscribe(self, entry: Entry, quantity: float) -> None:
+        part = self.coin(entry.coin).take(quantity)
+        self.in_deals(entry.coin).add(part)
+        self.waiting.setdefault(entry.coin, Part()).add(Part(part.costed, part.unknown, part.cost_chf))
+
     def redeem(self, entry: Entry, quantity: float) -> None:
         """Bring back from the deals what was put in, with its cost, in proportion; what comes back beyond it was
-        earned, at no cost. Once the deals hold nothing they bought, they are over: every cost still in them comes back,
-        so a deal that lost shows its loss."""
-        deals = self.in_deals(entry.coin)
-        if all(left <= DUST for left in self.bought_in_deals.get(entry.coin, {}).values()):
-            back = deals.becoming(min(quantity, deals.quantity))
-            self.deals[entry.coin] = Part()
+        earned, at no cost. Once the deals that traded hold nothing they bought, they are over: every cost they still
+        hold comes back, so a deal that lost shows its loss. What was put in since the deals last bought stays."""
+        deals, waiting = self.in_deals(entry.coin), self.waiting.setdefault(entry.coin, Part())
+        bought = self.bought_in_deals.get(entry.coin, {})
+        if bought and all(left <= DUST for left in bought.values()):
+            over = Part(deals.costed - waiting.costed, deals.unknown - waiting.unknown,
+                        deals.cost_chf - waiting.cost_chf)
+            back = over.becoming(min(quantity, over.quantity))
+            self.deals[entry.coin] = Part(waiting.costed, waiting.unknown, waiting.cost_chf)
+            self.bought_in_deals[entry.coin] = {}
         else:
+            share = min(quantity / deals.quantity, 1.0) if deals.quantity > DUST else 0.0
             back = deals.take(quantity)
+            waiting.take(waiting.quantity * share)
         self.coin(entry.coin).add(back)
         self.coin(entry.coin).add(Part(costed=quantity - back.quantity))
 
@@ -157,7 +173,7 @@ class _Walk:
         elif entry.operation == WITHDRAWAL:
             self.coin(entry.coin).take(-change)
         elif entry.operation == SUBSCRIPTION:
-            self.in_deals(entry.coin).add(self.coin(entry.coin).take(-change))
+            self.subscribe(entry, -change)
         elif entry.operation == REDEMPTION and change > DUST:
             self.redeem(entry, change)
         self.sold = None

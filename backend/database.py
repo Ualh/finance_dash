@@ -777,7 +777,8 @@ class SQLiteRepository:
 
     def place_costs(self, source: str) -> dict[str, dict]:
         """By coin: what `source` holds of it, the part whose cost is known, and that cost."""
-        return {r["coin"]: {"quantity": r["quantity"], "costed_quantity": r["costed_quantity"], "cost_chf": r["cost_chf"]}
+        return {r["coin"]: {"quantity": r["quantity"], "costed_quantity": r["costed_quantity"],
+                            "cost_chf": r["cost_chf"]}
                 for r in self._connection.execute("SELECT * FROM place_coin_costs WHERE source = ?", (source,))}
 
     def list_all_coin_months(self) -> list[dict]:

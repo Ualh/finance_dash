@@ -9,6 +9,7 @@ import json
 from decimal import Decimal
 
 import pytest
+import requests
 from freezegun import freeze_time
 
 from backend import swissborg
@@ -135,6 +136,20 @@ class TestTrades:
         assert at_swissborg(coin(repo, "ADA"))["cost_chf"] is None
 
 
+class TestUnpriced:
+
+    def test_a_coin_no_market_prices_still_shows_the_cost_its_statement_proves(self, repo):
+        statement(repo,
+                  ("2024-01-02 08:00:00", "Deposit", "CHF", "500"),
+                  ("2024-01-03 09:00:00", "Sell", "CHF", "-50"),
+                  ("2024-01-03 09:00:00", "Buy", "XYZ", "10"))
+        worth(repo, CHF=(450, 450.0))
+
+        line = at_swissborg(coin(repo, "XYZ"))
+
+        assert (line["worth_chf"], line["cost_chf"], line["costed_quantity"]) == (None, 50.0, 10.0)
+
+
 class TestOtherOperations:
 
     def test_payouts_arrive_at_no_cost_as_binance_rewards_do(self, repo):
@@ -255,14 +270,45 @@ class TestAlphaDeals:
         assert coin(repo, "TOAD")["cost"] is None
 
     def test_a_redemption_that_releases_coins_already_bought_moves_no_cost(self, repo):
-        statement(repo,
-                  ("2025-01-05 09:00:00", "Deposit", "CHF", "90"),
-                  ("2025-01-06 10:00:00", "Sell", "CHF", "-90"),
-                  ("2025-01-06 10:00:00", "Buy", "FROG", "300"),
-                  ("2025-02-01 08:00:00", "Redemption", "FROG", "0"))
-        worth(repo, FROG=(300, 120.0))
+        statement(repo, ("2025-01-05 09:00:00", "Deposit", "CHF", "20"),
+                  ("2025-01-06 10:00:00", "Sell", "CHF", "-20"),
+                  ("2025-01-06 10:00:00", "Buy", "USDC", "20"),
+                  *DEAL, *TOAD_SOLD,
+                  ("2025-03-02 08:00:00", "Redemption", "USDC", "0"))
+        worth(repo, USDC=(20, 16.0))
 
-        assert coin(repo, "FROG")["cost"]["cost_chf"] == 90.0
+        assert coin(repo, "USDC")["cost"]["cost_chf"] == round(100 * 20 / 120, 2)
+
+    def test_a_refund_before_the_deal_bought_anything_brings_back_its_part_of_the_cost(self, repo):
+        statement(repo, *DEAL[:4], ("2025-02-04 08:30:00", "Redemption", "USDC", "60"))
+        worth(repo, USDC=(60, 48.0))
+
+        assert coin(repo, "USDC")["cost"]["cost_chf"] == 48.0
+
+    def test_a_refund_while_one_deal_waits_takes_its_share_of_the_waiting_one_too(self, repo):
+        statement(repo, *DEAL,
+                  ("2025-02-10 08:00:00", "Deposit", "CHF", "40"),
+                  ("2025-02-10 09:00:00", "Sell", "CHF", "-40"),
+                  ("2025-02-10 09:00:00", "Buy", "USDC", "50"),
+                  ("2025-02-11 08:00:00", "Subscription", "USDC", "-50"),
+                  ("2025-02-12 08:00:00", "Redemption", "USDC", "30"),
+                  *TOAD_SOLD,
+                  ("2025-03-02 08:00:00", "Redemption", "USDC", "90"))
+        worth(repo, USDC=(120, 96.0))
+
+        assert coin(repo, "USDC")["cost"]["cost_chf"] == 88.0
+
+    def test_a_deal_that_is_over_leaves_the_cost_of_one_still_waiting_to_buy_in_the_deals(self, repo):
+        statement(repo, *DEAL,
+                  ("2025-02-10 08:00:00", "Deposit", "CHF", "40"),
+                  ("2025-02-10 09:00:00", "Sell", "CHF", "-40"),
+                  ("2025-02-10 09:00:00", "Buy", "USDC", "50"),
+                  ("2025-02-11 08:00:00", "Subscription", "USDC", "-50"),
+                  *TOAD_SOLD,
+                  ("2025-03-02 08:00:00", "Redemption", "USDC", "110"))
+        worth(repo, USDC=(110, 88.0))
+
+        assert coin(repo, "USDC")["cost"]["cost_chf"] == 80.0
 
 
 def withdrawn(repo: SQLiteRepository, *withdrawals: tuple[str, dict]) -> None:
@@ -451,6 +497,22 @@ class TestRebuilt:
 
         assert imported.past.endswith("place costs: SwissBorg 2 of 2 coins with a known cost")
         assert page_cost(repo, "BTC") == {"cost_chf": 200.0, "worth_chf": 240.0, "quantity": 0.005, "whole": True}
+
+    def test_an_import_whose_past_cannot_be_rebuilt_still_rebuilds_the_cost_of_its_coins(self, repo, tmp_path,
+                                                                                         monkeypatch):
+        def unreachable(repo, prices=None):
+            raise requests.ConnectionError("klines unreachable")
+
+        monkeypatch.setattr(swissborg, "rebuild_swissborg", unreachable)
+        rows = [sb_row("2025-01-05 09:00:00", "Deposit", "CHF", 500.0, 0.0, 500.0),
+                sb_row("2025-01-06 10:00:00", "Sell", "CHF", 200.0, 0.0, 200.0, "Exchanged to 0.005 BTC"),
+                sb_row("2025-01-06 10:00:00", "Buy", "BTC", 0.005, 0.0, 0.005, "Exchanged from 200 CHF")]
+
+        imported = swissborg.import_export(repo, sb_statement(tmp_path, rows), FakeFX(), tickers({"BTCUSDT": 60000.0}),
+                                           FakePrices())
+
+        assert not imported.past_rebuilt
+        assert repo.place_costs(SWISSBORG)["BTC"] == {"quantity": 0.005, "costed_quantity": 0.005, "cost_chf": 200.0}
 
     @freeze_time("2025-04-20 09:00:00")
     def test_an_import_whose_costs_cannot_be_rebuilt_is_still_stored_and_says_so(self, repo, tmp_path, monkeypatch):

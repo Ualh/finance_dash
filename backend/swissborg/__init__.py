@@ -41,14 +41,15 @@ SOURCE = swissborg_history.SOURCE
 
 
 def _rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None) -> str:
-    """Rebuild SwissBorg's past from the stored statement, then the cost of its coins. A cost rebuild that fails keeps
-    the last costs and says so: the statement is stored and its past rebuilt all the same."""
-    past = rebuild_swissborg(repo, prices)
+    """Rebuild the cost of SwissBorg's coins from the stored statement, then its past: the costs need nothing of the
+    past, so a past that cannot be rebuilt still leaves them rebuilt. A cost rebuild that fails keeps the last costs and
+    says so: the statement is stored and its past rebuilt all the same."""
     try:
-        return f"{past}; {rebuild_place_costs(repo, prices)}"
+        costs = rebuild_place_costs(repo, prices)
     except Exception as exc:
         logger.exception("rebuilding the cost of SwissBorg's coins failed; the last rebuild is kept")
-        return f"{past}; place costs not rebuilt ({exc}); the next sync rebuilds them"
+        costs = f"place costs not rebuilt ({exc}); the next sync rebuilds them"
+    return f"{rebuild_swissborg(repo, prices)}; {costs}"
 
 
 ACCOUNT = ExportedAccount(

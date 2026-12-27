@@ -146,15 +146,16 @@ def _unpriced(repo: SQLiteRepository, source: str, name: str, counted: set[str])
 
 def _known_costs(lines: Iterable[_Line], costs: dict[str, dict]) -> None:
     """Give each line the cost its place knows of the coin (`backend.place_cost`): of the part costed, never more than
-    is held."""
+    is held. A coin no market prices keeps its cost, with no worth to set against it, as at Binance."""
     for line in lines:
         cost = costs.get(line.ticker)
-        if not cost or cost["costed_quantity"] <= DUST or line.worth_chf is None or line.quantity <= 0:
+        if not cost or cost["costed_quantity"] <= DUST or line.quantity <= 0:
             continue
         share_held = min(line.quantity / cost["quantity"], 1.0)
         line.costed_quantity = min(cost["costed_quantity"] * share_held, line.quantity)
         line.cost_chf = round(cost["cost_chf"] * share_held, 2)
-        line.costed_worth_chf = round(line.worth_chf * line.costed_quantity / line.quantity, 2)
+        if line.worth_chf is not None:
+            line.costed_worth_chf = round(line.worth_chf * line.costed_quantity / line.quantity, 2)
 
 
 def _exchange_or_other(repo: SQLiteRepository, source: str, rows: list[dict]) -> _Place:
@@ -170,12 +171,13 @@ def _exchange_or_other(repo: SQLiteRepository, source: str, rows: list[dict]) ->
             line.worth_chf = (line.worth_chf or 0.0) + (row["value_chf"] or 0.0)
         else:
             whole.append(row)
-    _known_costs(lines.values(), repo.place_costs(source))
+    held = [*lines.values(), *_unpriced(repo, source, name, set(lines))]
+    _known_costs(held, repo.place_costs(source))
     not_split = sum(row["value_chf"] or 0.0 for row in whole)
     accounts = tuple(a for row in whole if (a := _account(row["label"] or "", name)))
     return _Place(source, name, "exchange" if source in LABELS else "other",
                   sum(row["value_chf"] or 0.0 for row in rows),
-                  [*lines.values(), *_unpriced(repo, source, name, set(lines))],
+                  held,
                   not_split_chf=not_split if abs(not_split) >= HALF_CENT else None, accounts=accounts)
 
 

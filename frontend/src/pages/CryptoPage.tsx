@@ -40,7 +40,7 @@ const BINANCE = "binance";
 
 /** Why Binance's part of a coin has no line, in the words the page uses elsewhere. */
 const NO_LINE = {
-  cost_unknown: "No profit and loss line: most of this coin is not in Binance's history, so its cost is unknown.",
+  cost_unknown: "No profit and loss line: most of this coin at Binance is not in its history, so its cost there is unknown.",
   no_price: "No profit and loss line: no market prices this coin.",
 };
 
