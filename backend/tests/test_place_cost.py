@@ -310,6 +310,19 @@ class TestAlphaDeals:
 
         assert coin(repo, "USDC")["cost"]["cost_chf"] == 80.0
 
+    def test_the_deal_still_waiting_brings_back_its_own_cost_later(self, repo):
+        statement(repo, *DEAL,
+                  ("2025-02-10 08:00:00", "Deposit", "CHF", "40"),
+                  ("2025-02-10 09:00:00", "Sell", "CHF", "-40"),
+                  ("2025-02-10 09:00:00", "Buy", "USDC", "50"),
+                  ("2025-02-11 08:00:00", "Subscription", "USDC", "-50"),
+                  *TOAD_SOLD,
+                  ("2025-03-02 08:00:00", "Redemption", "USDC", "110"),
+                  ("2025-03-05 08:00:00", "Redemption", "USDC", "50"))
+        worth(repo, USDC=(160, 128.0))
+
+        assert coin(repo, "USDC")["cost"]["cost_chf"] == 120.0
+
 
 def withdrawn(repo: SQLiteRepository, *withdrawals: tuple[str, dict]) -> None:
     """Binance's 0.004 BTC bought for CHF 200 and its withdrawals, at noon UTC of each day, its coins rebuilt as every
