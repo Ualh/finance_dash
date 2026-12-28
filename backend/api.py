@@ -310,11 +310,13 @@ def stocks(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     account = _ibkr_account(repo)
     worth = _ibkr_worth(repo)
     held = round(sum(p["worth_chf"] for p in positions), 2)
+    money_put_in, shown = put_in(account), stock_positions(positions, account)
     return {
-        "account": {"worth_chf": worth, "put_in_chf": put_in(account),
+        "account": {"worth_chf": worth, "put_in_chf": money_put_in,
                     "cash_chf": None if worth is None else round(worth - held, 2)},
-        "stocks": stock_positions(positions, account),
+        "stocks": shown,
         "synced_at": max((p["synced_at"] for p in positions), default=None),
+        "unanswered": account.unanswered,
     }
 
 
@@ -325,7 +327,9 @@ def stocks_profit_and_loss(repo: Annotated[SQLiteRepository, Depends(get_reposit
     if worth is None:
         raise HTTPException(404, "No IBKR account synced")
     synced_at = max(h["last_updated"] for h in repo.list_holdings() if h["source"] == "ibkr")
-    return account_pnl(_ibkr_account(repo), worth, synced_at, _today())
+    account = _ibkr_account(repo)
+    line = account_pnl(account, worth, synced_at, _today())
+    return {**line, "unanswered": account.unanswered}
 
 
 @app.get("/stocks/{symbol}/pnl")
@@ -336,7 +340,8 @@ def stock_profit_and_loss(symbol: str, repo: Annotated[SQLiteRepository, Depends
         raise HTTPException(404, f"No {symbol.upper()} held")
     account = _ibkr_account(repo)
     position = stock_positions([held], account)[0]
-    return stock_pnl(position, account, held["synced_at"], _today())
+    line = stock_pnl(position, account, held["synced_at"], _today())
+    return {**line, "unanswered": account.unanswered}
 
 
 @app.get("/freshness")

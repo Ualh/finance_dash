@@ -69,7 +69,8 @@ def _ibkr(repo: SQLiteRepository, prices: PriceBook) -> tuple[_Money, int]:
         return _Money(why=NOTHING_STORED), 0
     money = stocks.moved(account)
     if money is None:
-        return _Money(why=TRANSFERRED if account.transferred else NO_RATE), len(account.deposits)
+        why = TRANSFERRED if account.transferred else UNANSWERED if account.unanswered else NO_RATE
+        return _Money(why=why), len(account.deposits)
     return _Money(money[0], money[1], 0.0, account.deposits[0].day if account.deposits else None), len(account.deposits)
 
 

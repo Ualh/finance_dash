@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 from datetime import date
 
 import pytest
+import requests
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
 
@@ -14,6 +15,7 @@ from backend.database import SQLiteRepository
 from backend.history.ibkr import statement_records
 from backend.stocks import account_months, account_pnl, load_account, put_in, stock_months, stock_pnl, stock_positions
 from backend.tests.flex_reports import cash, close, nav, report, trade, transfer
+from backend.tests.rate_site import NO_RATES_FROM_THE_SITE, rate_site, rate_site_down, usd_in_chf
 
 
 class Rates:
@@ -206,4 +208,103 @@ class TestApi:
     def test_no_account_yet(self, client):
         assert client.get("/stocks/pnl").status_code == 404
         assert client.get("/stocks/holdings").json() == {
-            "account": {"worth_chf": None, "put_in_chf": 0.0, "cash_chf": None}, "stocks": [], "synced_at": None}
+            "account": {"worth_chf": None, "put_in_chf": 0.0, "cash_chf": None}, "stocks": [], "synced_at": None,
+            "unanswered": False}
+
+
+class TestAPriceSourceThatDoesNotAnswer:
+    """An account whose base currency is the dollar, no rate saved, and a rate website that gives nothing."""
+
+    @pytest.fixture
+    def client(self, monkeypatch, tmp_path):
+        monkeypatch.setattr("backend.api.load_config",
+                            lambda: AppConfig(project_root=tmp_path, database_file=tmp_path / "api.db"))
+        with TestClient(app) as c:
+            yield c
+
+    @pytest.fixture
+    def repo(self, client):
+        repo = app.state.repository
+        repo.replace_source_holdings("ibkr", "api", [{"label": "IBKR", "asset_class": "stock", "value_chf": 2300.0,
+                                                      "native_amount": 2300.0, "native_currency": "CHF"}])
+        repo.replace_stock_positions([VTI_NOW])
+        return repo
+
+    @pytest.fixture
+    def dollar_account(self, repo):
+        store(repo, cash("2026-01-05", 1000.0, currency="USD"), nav("2026-01-30", 1100.0, currency="USD"),
+              nav("2026-02-27", 1200.0, currency="USD"), trade("2026-01-05", "VTI", 10, 100.0),
+              close("2026-01-30", "VTI", 110.0), close("2026-02-27", "VTI", 120.0))
+        return repo
+
+    @freeze_time("2026-04-15")
+    @pytest.mark.parametrize("site", NO_RATES_FROM_THE_SITE.values(), ids=NO_RATES_FROM_THE_SITE.keys())
+    def test_every_stocks_address_answers_with_the_figures_it_can_work_out_and_says_what_is_missing(self, client, dollar_account, site):
+        with site():
+            holdings = client.get("/stocks/holdings")
+            account_line = client.get("/stocks/pnl")
+            stock_line = client.get("/stocks/vti/pnl")
+
+        assert (holdings.status_code, account_line.status_code, stock_line.status_code) == (200, 200, 200)
+        body = holdings.json()
+        assert body["account"] == {"worth_chf": 2300.0, "put_in_chf": None, "cash_chf": 300.0}
+        assert [(s["asset"], s["worth_chf"], s["cost_chf"]) for s in body["stocks"]] == [("VTI", 2000.0, None)]
+        assert body["unanswered"] is True
+        assert [(line["status"], line["points"], line["unanswered"]) for line in (account_line.json(), stock_line.json())] == [
+            ("cost_unknown", [], True)] * 2
+        assert dollar_account.get_cached_fx_rate("USD", "CHF", "2026-01-05") is None
+
+    @freeze_time("2026-04-15")
+    def test_a_day_whose_rate_is_saved_is_shown_and_a_month_without_one_is_left_out_and_said_so(self, client, dollar_account):
+        dollar_account.put_fx_rates([("USD", "CHF", day, 0.9, "frankfurter") for day in ("2026-01-05", "2026-01-31")])
+
+        with rate_site_down():
+            holdings = client.get("/stocks/holdings").json()
+            line = client.get("/stocks/vti/pnl").json()
+
+        assert (holdings["account"]["put_in_chf"], holdings["stocks"][0]["cost_chf"], holdings["unanswered"]) == (900.0, 900.0, False)
+        assert (line["status"], line["unanswered"]) == ("ok", True)
+        assert [(p["date"], p["worth_chf"]) for p in line["points"]] == [("2026-01-31", 990.0), (line["points"][-1]["date"], 2000.0)]
+
+    @freeze_time("2026-04-15")
+    def test_a_rate_the_site_does_not_publish_is_not_blamed_on_a_source_that_did_not_answer(self, client, dollar_account):
+        with rate_site(usd_in_chf(0.9, "2026-03-02")):
+            holdings = client.get("/stocks/holdings").json()
+
+        assert (holdings["account"]["put_in_chf"], holdings["stocks"][0]["cost_chf"], holdings["unanswered"]) == (None, None, False)
+
+    @freeze_time("2026-04-15")
+    def test_the_next_load_asks_again_and_shows_the_figures(self, client, dollar_account):
+        with rate_site('{"message": "under maintenance"}'):
+            before = client.get("/stocks/holdings").json()
+        with rate_site(usd_in_chf(0.9, "2026-01-05")):
+            after = client.get("/stocks/holdings").json()
+
+        assert (before["account"]["put_in_chf"], before["stocks"][0]["cost_chf"], before["unanswered"]) == (None, None, True)
+        assert (after["account"]["put_in_chf"], after["stocks"][0]["cost_chf"], after["unanswered"]) == (900.0, 900.0, False)
+
+    @freeze_time("2026-04-15")
+    def test_an_account_in_francs_asks_no_rate_site_and_is_never_unanswered(self, client, repo):
+        store(repo, cash("2026-01-05", 1000.0), nav("2026-01-30", 1100.0), trade("2026-01-05", "VTI", 10, 100.0, fx=1.0))
+
+        with rate_site_down() as asked:
+            body = client.get("/stocks/holdings").json()
+            line = client.get("/stocks/pnl").json()
+
+        assert (body["account"]["put_in_chf"], body["stocks"][0]["cost_chf"], body["unanswered"]) == (1000.0, 1000.0, False)
+        assert (line["status"], line["unanswered"]) == ("ok", False)
+        asked.assert_not_called()
+
+    def test_a_buy_without_a_rate_leaves_the_stocks_cost_unknown_not_zero(self, repo):
+        store(repo, nav("2026-01-30", 1100.0, currency="USD"), trade("2026-01-05", "VTI", 10, 100.0),
+              trade("2026-02-02", "VTI", 10, 120.0, fx=0.8))
+        (vti,) = stock_positions([{**VTI_NOW, "quantity": 20.0}], load_account(repo, Rates({"USD": {"2026-02": 0.5}})))
+
+        assert vti["cost_chf"] is None
+
+    def test_a_stock_sold_out_and_bought_again_has_a_cost_again(self, repo):
+        store(repo, nav("2026-01-30", 1100.0, currency="USD"), trade("2026-01-05", "VTI", 10, 100.0),
+              trade("2026-01-20", "VTI", -10, 110.0), trade("2026-02-02", "VTI", 10, 120.0, fx=0.8))
+        (vti,) = stock_positions([{**VTI_NOW, "quantity": 10.0}], load_account(repo, Rates({"USD": {"2026-02": 0.5}})))
+
+        assert vti["cost_chf"] == 480.0  # 1200 USD paid at 0.8 to the base, at 0.5 to CHF

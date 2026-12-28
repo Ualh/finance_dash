@@ -34,6 +34,7 @@ from backend.history.reconstruct import (
 from backend.months import month_ends
 from backend.snapshots import monthly_history
 from backend.tests import flex_reports
+from backend.tests.rate_site import ANSWERS_WITHOUT_RATES, rate_site
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -597,6 +598,11 @@ class TestFrankfurterSeries:
     def test_a_currency_the_ecb_does_not_quote_has_no_rates(self):
         with patch("backend.fx.service.requests.get", return_value=MagicMock(status_code=404)):
             assert FrankfurterClient().fetch_series("MAD", "CHF", "2024-01-01", "2024-01-03") == {}
+
+    @pytest.mark.parametrize("body", ANSWERS_WITHOUT_RATES.values(), ids=ANSWERS_WITHOUT_RATES.keys())
+    def test_an_answer_without_rates_is_a_source_that_did_not_answer_not_a_currency_without_rates(self, body):
+        with rate_site(body), pytest.raises(requests.RequestException):
+            FrankfurterClient().fetch_series("USD", "CHF", "2024-01-01", "2024-01-03")
 
 
 class TestCommand:

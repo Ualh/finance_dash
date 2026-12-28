@@ -10,7 +10,8 @@ sync read; amounts are in CHF, the account's base currency taken at each day's r
   the deposits up to it. Shares transferred in from elsewhere are money put in that no deposit
   shows: with any transfer stored, what was put in is unknown.
 - A **stock**: its trades are walked in order, at average cost: a buy adds what it took (price and
-  commission), a sale takes its share of the cost out. At each month end the quantity then is
+  commission), a sale takes its share of the cost out; a buy whose day has no rate leaves the cost
+  unknown until the stock is sold out. At each month end the quantity then is
   priced at the close IBKR reports for the last day of that month it was held (Prior Period
   Positions). When the trades explain less than is held (shares moved in, a split), the difference
   is "not in history", with the rule coins follow (`backend.coins.coin_positions`).
@@ -26,6 +27,7 @@ from backend.coins import coin_pnl, coin_positions
 from backend.history import ibkr as history
 from backend.history.reconstruct import DUST, PriceBook
 from backend.months import month_ends
+from backend.place_profit import ReachablePrices
 
 BOUGHT, SOLD = "bought", "sold"
 # Trades in these categories exchange one currency for another: no stock comes of them.
@@ -35,7 +37,7 @@ NOT_STOCKS = frozenset({"CASH"})
 @dataclass
 class _Stock:
     quantity: float = 0.0
-    cost_chf: float = 0.0
+    cost_chf: Optional[float] = 0.0  # None once a buy had no rate, until the stock is sold out
     flows: dict[str, float] = field(default_factory=lambda: defaultdict(float))
 
 
@@ -48,11 +50,17 @@ class Account:
     trades: list[dict]
     prior_positions: list[dict]
     transferred: bool
-    prices: PriceBook
+    prices: ReachablePrices
 
     @property
     def base(self) -> str:
         return self.nav[-1].currency if self.nav else "CHF"
+
+    @property
+    def unanswered(self) -> bool:
+        """Whether a rate asked for so far went unanswered, so a later load can know it; a rate its source answered it
+        does not publish is not that."""
+        return self.prices.unanswered
 
     def in_chf(self, amount: float, day: str) -> Optional[float]:
         rate = self.prices.chf_rate(self.base, date.fromisoformat(day))
@@ -68,7 +76,7 @@ def load_account(repo, prices: PriceBook) -> Account:
                       key=history.trade_day),
         prior_positions=history.stored(repo, "prior_positions"),
         transferred=bool(repo.list_history_records(history.SOURCE, "transfers")),
-        prices=prices,
+        prices=ReachablePrices(prices),
     )
 
 
@@ -149,11 +157,12 @@ def _replay(account: Account, stop: Optional[date] = None) -> tuple[dict[str, _S
         quantity = float(trade.get("quantity") or 0)
         if quantity > 0:
             spent = account.in_chf(-float(trade.get("netCash") or 0) * float(trade.get("fxRateToBase") or 1), day)
-            stock.cost_chf += spent or 0.0
+            stock.cost_chf = None if spent is None or stock.cost_chf is None else stock.cost_chf + spent
             stock.flows[BOUGHT] += quantity
         elif quantity < 0:
             held = stock.quantity
-            stock.cost_chf -= stock.cost_chf * min(-quantity, held) / held if held > DUST else 0.0
+            if stock.cost_chf is not None:
+                stock.cost_chf -= stock.cost_chf * min(-quantity, held) / held if held > DUST else 0.0
             stock.flows[SOLD] += quantity
         stock.quantity = max(stock.quantity + quantity, 0.0)
         if stock.quantity <= DUST:
@@ -165,12 +174,14 @@ def _replay(account: Account, stop: Optional[date] = None) -> tuple[dict[str, _S
 def stock_positions(positions: list[dict], account: Account) -> list[dict]:
     """Every stock now: what it is, how many, worth, cost of that quantity, how it got there. Largest first."""
     stocks, _ = _replay(account)
-    histories = [{"asset": conid, "quantity": h.quantity, "cost_chf": round(h.cost_chf, 2),
+    histories = [{"asset": conid, "quantity": h.quantity, "cost_chf": round(h.cost_chf or 0.0, 2),
                   "flows": {k: v for k, v in h.flows.items() if abs(v) > DUST}} for conid, h in stocks.items()]
+    cost_unknown = {conid for conid, h in stocks.items() if h.cost_chf is None}
     balances = [{"asset": p["conid"], "quantity": p["quantity"], "value_chf": p["worth_chf"]} for p in positions]
     by_conid = {p["conid"]: p for p in positions}
     return [
         {**row, "asset": by_conid[row["asset"]]["symbol"], "conid": row["asset"],
+         "cost_chf": None if row["asset"] in cost_unknown else row["cost_chf"],
          "name": by_conid[row["asset"]]["name"], "category": by_conid[row["asset"]]["category"]}
         for row in coin_positions(balances, histories)
     ]
@@ -189,7 +200,8 @@ def _closes(account: Account, conid: str) -> list[tuple[str, float]]:
 def stock_months(account: Account, conid: str, today: date) -> list[dict]:
     """One stock at each month end it was held, before `today`'s month: held, cost, and worth.
 
-    The worth is the quantity at the last close IBKR reports in that month; None when it reports none.
+    The worth is the quantity at the last close IBKR reports in that month; None when it reports none or its day's rate
+    is unknown. A month where the cost is unknown is left out.
     """
     _, noted = _replay(account, stop=today.replace(day=1))
     closes = _closes(account, conid)
@@ -198,6 +210,8 @@ def stock_months(account: Account, conid: str, today: date) -> list[dict]:
         if conid not in held:
             continue
         quantity, cost = held[conid]
+        if cost is None:
+            continue
         close = next((price for day, price in reversed(closes) if end[:7] == day[:7] and day <= end), None)
         worth = None if close is None else account.in_chf(quantity * close, end)
         months.append({"month": end[:7], "quantity": quantity, "cost_chf": round(cost, 2),

@@ -5,7 +5,7 @@ import { DataState } from "@/components/DataState";
 import { Change, Mark, PnlGraph, Row } from "@/components/PnlList";
 import { changeSinceCost, stockDetail, storyLine } from "@/lib/coins";
 import { formatMoment, formatMoney } from "@/lib/format";
-import { accountProfit, shownCash } from "@/lib/stocks";
+import { accountProfit, shownCash, unansweredNote } from "@/lib/stocks";
 import type { StockPosition, StocksResponse } from "@/lib/types";
 
 /** Why a stock has no line. */
@@ -64,6 +64,7 @@ const StocksPage: React.FC = () => {
 
   const profit = data ? accountProfit(data.account) : null;
   const cash = data ? shownCash(data.account) : null;
+  const unanswered = data ? unansweredNote(data) : null;
 
   return (
     <div className="mx-auto max-w-xl space-y-8">
@@ -86,6 +87,7 @@ const StocksPage: React.FC = () => {
                   Put in {formatMoney(profit.put_in_chf)} · <Change amount={profit.profit_chf} />
                 </p>
               )}
+              {unanswered && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{unanswered}</p>}
               {data.synced_at && (
                 <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
                   Synced {formatMoment(data.synced_at, new Date())}
