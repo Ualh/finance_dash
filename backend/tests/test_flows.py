@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 import requests
 from fastapi.testclient import TestClient
+from freezegun import freeze_time
 
 from backend import flows
 from backend.api import app
@@ -509,6 +510,15 @@ class TestAPriceSourceThatDoesNotAnswer:
 
         assert (place["unpriced"], place["unanswered"]) == ([{"coin": "OBSCURE", "amount": -500.0, "day": "2024-10-08"}], [])
 
+    @freeze_time("2024-04-20")
+    def test_a_coin_moved_this_month_waits_for_its_close_not_for_the_source_but_a_stablecoin_waits_for_the_rate(self, repo):
+        blofin(repo, deposits=[blofin_deposit("d1", "SOL", "1", "2024-04-03"), blofin_deposit("d2", "USDT", "40", "2024-04-09")])
+
+        place = place_profits(repo, SilentPrices("SOL", "USD"))["places"][0]
+
+        assert place["unpriced"] == [{"coin": "SOL", "amount": 1.0, "day": "2024-04-03"}]
+        assert place["unanswered"] == [{"coin": "USDT", "amount": 40.0, "day": "2024-04-09"}]
+
     def test_francs_need_no_price_source(self, repo):
         blofin(repo, deposits=[blofin_deposit("d1", "CHF", "100", "2024-04-03")])
 
@@ -586,3 +596,19 @@ class TestApi:
         assert blofin_place["unanswered"] == [{"coin": "USDT", "amount": 40.0, "day": "2024-04-09"}]
         assert (places["okx"]["unanswered"], blofin_place["unpriced"]) == ([], [])
         assert response.json()["external_put_in_chf"] is None
+
+    def test_a_transfer_whose_rate_is_missing_on_the_day_it_left_is_unknown_though_the_day_it_arrived_has_one(self, client):
+        repo = app.state.repository
+        store(repo, "binance", "withdrawals", [binance_withdrawal("b1", "USDT", "70", "2024-04-03")], "id", "day")
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "70", "2024-04-04"), blofin_deposit("d2", "USDT", "30", "2024-04-04")])
+        repo.upsert_holding("blofin", "api", "crypto", 55.0, "BloFin Funding USDT")
+        repo.put_fx_rates([("USD", "CHF", "2024-04-04", USD_CHF, "frankfurter")])
+
+        with patch("backend.history.reconstruct.FrankfurterClient.fetch_series", side_effect=requests.ConnectionError("no answer")):
+            body = client.get("/crypto/places/profit").json()
+
+        place = body["places"][0]
+        assert (place["put_in_chf"], place["deposited_chf"], place["from_other_places_chf"]) == (None, 27.0, None)
+        assert (place["unanswered"], place["unpriced"]) == ([{"coin": "USDT", "amount": 70.0, "day": "2024-04-04"}], [])
+        # The transfer is not money from outside, so what came from outside is still known.
+        assert body["external_put_in_chf"] == 27.0

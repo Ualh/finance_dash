@@ -169,6 +169,21 @@ class TestAnAccount:
         assert account(body, "blofin")["not_known"] == "a price source did not answer: try again later"
         assert account(body, "okx")["gain_chf"] == 10.0
 
+    def test_an_account_moved_in_francs_shows_its_return_while_no_price_source_answers(self, client, repo):
+        class Down(Prices):
+            def usd_price(self, asset, day):
+                raise requests.ConnectionError("no answer")
+
+            chf_rate = usd_price
+
+        worth(repo, "binance", 40.0)
+        binance_export(repo, [export_row("2019-01-09", "Deposit", "CHF", "30")])
+
+        with patch("backend.api.MarketPrices", return_value=Down()):
+            line = account(client.get("/returns").json(), "binance")
+
+        assert (line["put_in_chf"], line["gain_chf"], line["not_known"]) == (30.0, 10.0, None)
+
     def test_an_account_whose_movements_are_not_stored_says_why_and_shows_no_zero(self, client, repo):
         worth(repo, "swissborg", 300.0)
         worth(repo, "mexc", 20.0)

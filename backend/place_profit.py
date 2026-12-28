@@ -17,7 +17,7 @@ moved. A place whose records are flagged as trading is marked `trading`.
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Callable, Optional, TypeVar
 
 import requests
@@ -61,11 +61,11 @@ class _ReachablePrices:
 
     def went_unanswered(self, flow: flows_module.Flow) -> bool:
         """Whether a flow without a price can get one later: its coin or the rate went unanswered. A coin no market
-        prices never will, whether the rate is known or not."""
+        prices never will, whether the rate is known or not, and one moved this month waits for the month's close."""
         day = date.fromisoformat(flow.valued_on)
         usd, coin_unanswered = self.missed_in(lambda: self.usd_price(flow.coin, day))
         if usd is None:
-            return coin_unanswered
+            return coin_unanswered and flow.valued_on[:7] < datetime.now(timezone.utc).strftime("%Y-%m")
         return self.missed_in(lambda: self.chf_rate("USD", day))[1]
 
     def missed_in(self, work: Callable[[], T]) -> tuple[T, bool]:

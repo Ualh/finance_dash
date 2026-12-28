@@ -6,7 +6,7 @@ import { TRADING_PAGE } from "@/lib/assetClasses";
 import { Change, Mark, Row } from "@/components/PnlList";
 import { formatQuantity, knownChange, placeCoinsDetail, placeCostLine, withPlacesOfFlows, type CoinChange } from "@/lib/coins";
 import { formatChange, formatDay, formatMoney, formatMoneyExact, formatMonthYear } from "@/lib/format";
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unansweredFlows, unpricedFlows, type UnpricedFlow } from "@/lib/places";
+import { betweenOwnPlacesLine, explanationFigures, placeChange, placeDetail, sourceDidNotAnswer, tradingSummary, unansweredFlows, unpricedFlows, type UnpricedFlow } from "@/lib/places";
 import type { CryptoPlace, PlaceProfit, PlacesProfitResponse } from "@/lib/types";
 
 /** The profit against what was put in, where the place's flows are stored; else the change since the cost known of its coins. */
@@ -24,7 +24,7 @@ const moneyOrUnknown = (amount: number | null): string => (amount === null ? "un
 
 /** What went in and what is left: put in, worth, the difference; the flows that have no price; the trading's part of it. */
 const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
-  const between = betweenOwnPlaces(place);
+  const between = betweenOwnPlacesLine(place, formatMoney);
   const currentYear = new Date().getUTCFullYear();
   const unanswered = unansweredFlows(place);
   const described = (flow: UnpricedFlow) =>
@@ -46,7 +46,7 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
       </p>
       {unpricedFlows(place).map((flow) => (
         <p key={`${flow.coin}-${flow.day}`}>
-          No market prices {described(flow)}, so what was put in is unknown.
+          No price for {described(flow)}, so what was put in is unknown.
         </p>
       ))}
       {unanswered.length > 0 && (
@@ -55,12 +55,7 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
           {unanswered.map(described).join(", ")}.
         </p>
       )}
-      {place.from_other_places_chf === null && <p>How much of it moved between your own accounts is unknown.</p>}
-      {between && (
-        <p>
-          {formatMoney(between.amount)} of it {between.direction === "from" ? "came from" : "went to"} your other accounts.
-        </p>
-      )}
+      {between && <p>{between}</p>}
       {place.explanation && (
         <div className="pt-2">
           <p className="text-slate-700 dark:text-slate-300">What the trading made · {tradingSummary(place.explanation)}</p>
@@ -144,6 +139,11 @@ export const ExchangesSection: React.FC<{ places: CryptoPlace[] }> = ({ places }
       {profits && profits.places.length > 0 && profits.external_put_in_chf === null && (
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
           How much came from outside your accounts is unknown: a deposit or withdrawal has no price.
+        </p>
+      )}
+      {profits && sourceDidNotAnswer(profits.places) && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          A price source did not answer, so some figures are unknown: try again later.
         </p>
       )}
     </section>

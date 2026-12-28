@@ -63,6 +63,18 @@ export function betweenOwnPlaces(place: PlaceProfit): { amount: number; directio
   return { amount: Math.abs(moved), direction: moved > 0 ? "from" : "to" };
 }
 
+/** The line about money that moved between the owner's own accounts: how much, that it is unknown, or null when none did. */
+export function betweenOwnPlacesLine(place: PlaceProfit, money: (amount: number) => string): string | null {
+  if (place.from_other_places_chf === null) return "How much of it moved between your own accounts is unknown.";
+  const between = betweenOwnPlaces(place);
+  return between && `${money(between.amount)} of it ${between.direction === "from" ? "came from" : "went to"} your other accounts.`;
+}
+
+/** A figure of some place is unknown because a price source did not answer, so a later load can know it. */
+export function sourceDidNotAnswer(places: PlaceProfit[]): boolean {
+  return places.some((place) => place.unanswered.length > 0 || place.explanation_unanswered);
+}
+
 /** What the trading made, beside the profit and already inside it; null where a day's rate is missing. */
 export function explanationFigures(explanation: PlaceExplanation): { label: string; amount: number | null }[] {
   return [
