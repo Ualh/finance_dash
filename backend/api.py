@@ -310,11 +310,12 @@ def stocks(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     account = _ibkr_account(repo)
     worth = _ibkr_worth(repo)
     held = round(sum(p["worth_chf"] for p in positions), 2)
-    money_put_in, shown = put_in(account), stock_positions(positions, account)
+    money_put_in = put_in(account)
+    listed = stock_positions(positions, account)
     return {
         "account": {"worth_chf": worth, "put_in_chf": money_put_in,
                     "cash_chf": None if worth is None else round(worth - held, 2)},
-        "stocks": shown,
+        "stocks": listed,
         "synced_at": max((p["synced_at"] for p in positions), default=None),
         "unanswered": account.unanswered,
     }

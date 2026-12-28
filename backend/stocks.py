@@ -58,8 +58,7 @@ class Account:
 
     @property
     def unanswered(self) -> bool:
-        """Whether a rate asked for so far went unanswered, so a later load can know it; a rate its source answered it
-        does not publish is not that."""
+        """Whether a rate asked for so far went unanswered, so a later load can know it."""
         return self.prices.unanswered
 
     def in_chf(self, amount: float, day: str) -> Optional[float]:
