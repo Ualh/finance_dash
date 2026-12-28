@@ -43,7 +43,7 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
       </p>
       {unpricedFlows(place).map((flow, index) => (
         <p key={index}>
-          {flow.unanswered ? "No price source answered for" : "No market prices"} {formatQuantity(flow.quantity)} {flow.coin}{" "}
+          {flow.unanswered ? "A price source did not answer for" : "No market prices"} {formatQuantity(flow.quantity)} {flow.coin}{" "}
           {flow.direction} on {formatDay(flow.day, currentYear)}, so what was put in is unknown.
         </p>
       ))}
@@ -126,7 +126,7 @@ export const ExchangesSection: React.FC<{ places: CryptoPlace[] }> = ({ places }
       ))}
       {profits?.unanswered && (
         <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-          A price source did not answer, so the figures marked unknown are missing. Open this page again later.
+          A price source did not answer, so some figures are unknown. Open this page again later.
         </p>
       )}
       {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}

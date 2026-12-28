@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 EXPLANATIONS = {BLOFIN: flows_module.blofin_explanation, CAPITAL_COM: flows_module.capital_com_explanation}
 
 
-class _AnsweredPrices:
+class _ReachablePrices:
     """The prices whose source answers: one that cannot be reached gives None, and `unanswered` names what it was asked."""
 
     def __init__(self, prices: PriceBook) -> None:
@@ -56,9 +56,11 @@ class _AnsweredPrices:
         return self._ask(self._prices.chf_rate, currency, day)
 
     def left_without_value(self, flow: flows_module.Flow) -> bool:
-        """Whether `flow` has no value because a source did not answer, and not because no market prices its coin."""
+        """Whether an unpriced `flow` waits for a source that did not answer; a coin with no price at all waits for none."""
         day = date.fromisoformat(flow.priced_on or flow.day)
-        return not self.unanswered.isdisjoint({(flow.coin, day), ("USD", day)})
+        if (flow.coin, day) in self.unanswered:
+            return True
+        return ("USD", day) in self.unanswered and self.usd_price(flow.coin, day) is not None
 
 
 def _worth(repo: SQLiteRepository, place: str) -> Optional[float]:
@@ -66,7 +68,7 @@ def _worth(repo: SQLiteRepository, place: str) -> Optional[float]:
     return round(sum(values), 2) if values else None
 
 
-def _moved(total: float, flows: list[flows_module.Flow], unpriced: tuple[flows_module.Flow, ...]) -> Optional[float]:
+def _known_total(total: float, flows: list[flows_module.Flow], unpriced: tuple[flows_module.Flow, ...]) -> Optional[float]:
     """The value of `flows` together, without the unpriced ones; unknown when that leaves none of them."""
     return None if flows and all(f in unpriced for f in flows) else total
 
@@ -92,7 +94,7 @@ def _explanation(repo: SQLiteRepository, prices: PriceBook, place: str, profit: 
     return {**trading, "unexplained_chf": unexplained}
 
 
-def _place(repo: SQLiteRepository, prices: _AnsweredPrices, place: str, flows: list[flows_module.Flow],
+def _place(repo: SQLiteRepository, prices: _ReachablePrices, place: str, flows: list[flows_module.Flow],
            trading: set[str]) -> dict:
     money = flows_module.put_in(flows, prices)
     worth = _worth(repo, place)
@@ -105,8 +107,8 @@ def _place(repo: SQLiteRepository, prices: _AnsweredPrices, place: str, flows: l
         "since": min(f.day for f in flows),
         "worth_chf": worth,
         "put_in_chf": money.put_in_chf,
-        "deposited_chf": _moved(money.deposited_chf, [f for f in flows if f.amount > 0], money.unpriced),
-        "withdrawn_chf": _moved(money.withdrawn_chf, [f for f in flows if f.amount < 0], money.unpriced),
+        "deposited_chf": _known_total(money.deposited_chf, [f for f in flows if f.amount > 0], money.unpriced),
+        "withdrawn_chf": _known_total(money.withdrawn_chf, [f for f in flows if f.amount < 0], money.unpriced),
         "profit_chf": profit,
         "profit_at_least_chf": _profit_at_least(worth, money),
         "from_other_places_chf": between_places.put_in_chf,
@@ -119,10 +121,10 @@ def _place(repo: SQLiteRepository, prices: _AnsweredPrices, place: str, flows: l
 def place_profits(repo: SQLiteRepository, prices: PriceBook) -> dict:
     """Every place with flows, the money put in from outside all of them (a transfer between them counted once), and
     whether a price source did not answer, which leaves some of the figures unknown."""
-    answered = _AnsweredPrices(prices)
+    reachable = _ReachablePrices(prices)
     by_place = flows_module.place_flows(repo)
     everything = [f for flows in by_place.values() for f in flows]
     trading = repo.trading_sources()
-    places = [_place(repo, answered, place, flows, trading) for place, flows in by_place.items()]
-    external = flows_module.put_in(flows_module.external(everything), answered).put_in_chf if everything else None
-    return {"places": places, "external_put_in_chf": external, "unanswered": bool(answered.unanswered)}
+    places = [_place(repo, reachable, place, flows, trading) for place, flows in by_place.items()]
+    external = flows_module.put_in(flows_module.external(everything), reachable).put_in_chf if everything else None
+    return {"places": places, "external_put_in_chf": external, "unanswered": bool(reachable.unanswered)}

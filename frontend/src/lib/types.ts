@@ -324,7 +324,7 @@ export interface PlaceProfit {
   profit_at_least_chf: number | null;
   /** What came from another of the owner's places (a Binance withdrawal), part of put in. */
   from_other_places_chf: number | null;
-  /** Flows without a value, negative when taken out: a price source did not answer (`unanswered`), or no market prices the coin. */
+  /** Flows without a value, negative when taken out; `unanswered` when a price source did not answer, so a later load may have it. */
   unpriced: { coin: string; amount: number; day: string; unanswered: boolean }[];
   explanation: PlaceExplanation | null;
 }

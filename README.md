@@ -267,8 +267,9 @@ are stored (BloFin, OKX, and Capital.com, marked as a trading account) it shows,
 day's CHF value: a stablecoin at 1 USD through the ECB rate, any other coin at its Binance month close), what the
 exchange is worth now, and the difference, its profit. A flow no rate reaches makes what was put in unknown, never
 zero, and the page names it. When a price source cannot be reached (Frankfurter for the ECB's rates, Binance for the
-closes), the page still answers: a rate already saved is used, a figure that needs a missing one is unknown, and the
-page says that a source did not answer (`unanswered`); no other day's rate stands in for it. A withdrawn token no
+closes), the page still answers: a rate already saved is used, and no other day's rate stands in for a missing one. What
+was put in, the profit and the trading's figures are unknown when they need it, the deposits and withdrawals are summed
+without the flows named below them, and the page says that a source did not answer (`unanswered`). A withdrawn token no
 market prices makes the put in unknown, and the page then shows the least the profit can be. A transfer from Binance that an exchange credited (same coin, same
 amount within the fee, within a day, and no other place that could have received it; valued on the day it left)
 counts in that exchange's put in and is said to have come from your other
