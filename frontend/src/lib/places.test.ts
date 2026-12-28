@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows, uncostedBtc, walletChange } from "./places.ts";
+import { betweenOwnPlaces, betweenOwnPlacesLine, explanationFigures, placeChange, placeDetail, sourceDidNotAnswer, tradingSummary, unansweredFlows, unpricedFlows, uncostedBtc, walletChange } from "./places.ts";
 import type { PlaceProfit, WalletCost } from "./types.ts";
 
 const OKX: PlaceProfit = {
   key: "okx", name: "OKX", trading: false, since: "2024-02-27", worth_chf: 20, put_in_chf: 150, deposited_chf: 150,
-  withdrawn_chf: 0, profit_chf: -130, profit_at_least_chf: null, from_other_places_chf: 150, unpriced: [],
-  explanation: null,
+  withdrawn_chf: 0, profit_chf: -130, profit_at_least_chf: null, from_other_places_chf: 150, unpriced: [], unanswered: [],
+  explanation: null, explanation_unanswered: false,
 };
 const BLOFIN: PlaceProfit = {
   ...OKX, key: "blofin", name: "BloFin", since: "2024-04-03", worth_chf: 60, put_in_chf: null, deposited_chf: 300,
@@ -34,11 +34,36 @@ test("a flow no market prices is named with its direction, whatever its sign", (
   assert.deepEqual(unpricedFlows(OKX), []);
 });
 
+test("a flow a price source did not answer for is named apart from one no market prices", () => {
+  const place = { ...BLOFIN, unanswered: [{ coin: "USDT", amount: 40, day: "2024-04-09" }] };
+  assert.deepEqual(unansweredFlows(place), [{ coin: "USDT", quantity: 40, direction: "deposited", day: "2024-04-09" }]);
+  assert.deepEqual(unpricedFlows(place).map((flow) => flow.coin), ["OBSCURE"]);
+});
+
 test("money that moved between the owner's own places is told apart", () => {
   assert.deepEqual(betweenOwnPlaces(OKX), { amount: 150, direction: "from" });
   assert.deepEqual(betweenOwnPlaces({ ...OKX, from_other_places_chf: -50 }), { amount: 50, direction: "to" });
   assert.equal(betweenOwnPlaces({ ...OKX, from_other_places_chf: 0.2 }), null);
   assert.equal(betweenOwnPlaces({ ...OKX, from_other_places_chf: null }), null);
+});
+
+test("what moved between the owner's own accounts is said to be unknown while it has no price", () => {
+  const line = (moved: number | null) => betweenOwnPlacesLine({ ...OKX, from_other_places_chf: moved }, (amount) => `CHF ${amount}`);
+  assert.equal(line(null), "How much of it moved between your own accounts is unknown.");
+  assert.equal(line(150), "CHF 150 of it came from your other accounts.");
+  assert.equal(line(-50), "CHF 50 of it went to your other accounts.");
+  assert.equal(line(0), null);
+});
+
+test("the page says a price source did not answer when that leaves a figure unknown", () => {
+  const down = { ...OKX, unanswered: [{ coin: "USDT", amount: 40, day: "2024-04-09" }] };
+  assert.equal(sourceDidNotAnswer([OKX, down]), true);
+  assert.equal(sourceDidNotAnswer([{ ...OKX, explanation_unanswered: true }]), true);
+});
+
+test("the page does not blame a price source for a coin no market lists", () => {
+  assert.equal(sourceDidNotAnswer([OKX, BLOFIN]), false);
+  assert.equal(sourceDidNotAnswer([]), false);
 });
 
 test("the explanation lists what the trading made and keeps unknown as unknown", () => {

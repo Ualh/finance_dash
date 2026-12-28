@@ -305,6 +305,13 @@ export interface CryptoHoldingsResponse {
   places: CryptoPlace[];
 }
 
+/** A deposit into a place, or a withdrawal out of it (negative). */
+export interface PlaceFlow {
+  coin: string;
+  amount: number;
+  day: string;
+}
+
 /** An exchange place: what was put in (deposits less withdrawals at each day's value), what it is worth, the difference. */
 export interface PlaceProfit {
   key: string;
@@ -316,21 +323,27 @@ export interface PlaceProfit {
   worth_chf: number | null;
   /** Null while a flow has no price, never zero. */
   put_in_chf: number | null;
-  deposited_chf: number;
-  withdrawn_chf: number;
+  /** The deposits that have a price; null when none of them has one. */
+  deposited_chf: number | null;
+  /** The withdrawals that have a price; null when none of them has one. */
+  withdrawn_chf: number | null;
   profit_chf: number | null;
   /** With put in unknown only for withdrawals, the profit is at least this. */
   profit_at_least_chf: number | null;
-  /** What came from another of the owner's places (a Binance withdrawal), part of put in. */
+  /** What came from another of the owner's places (a Binance withdrawal), part of put in; null while one has no price. */
   from_other_places_chf: number | null;
   /** Flows no market prices, negative when taken out. */
-  unpriced: { coin: string; amount: number; day: string }[];
+  unpriced: PlaceFlow[];
+  /** Flows a price source did not answer for: a later load can price them. */
+  unanswered: PlaceFlow[];
   explanation: PlaceExplanation | null;
+  /** A figure of the explanation is null because a price source did not answer: a later load can know it. */
+  explanation_unanswered: boolean;
 }
 
 export interface PlacesProfitResponse {
   places: PlaceProfit[];
-  /** Money from outside the owner's places; a transfer between two of them counts in neither. */
+  /** Money from outside the owner's places; a transfer between two of them counts in neither. Null while a flow has no price. */
   external_put_in_chf: number | null;
 }
 

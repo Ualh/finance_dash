@@ -1,4 +1,4 @@
-import type { PlaceExplanation, PlaceProfit, WalletCost } from "./types";
+import type { PlaceExplanation, PlaceFlow, PlaceProfit, WalletCost } from "./types";
 
 export type Tone = "up" | "down" | "flat";
 
@@ -29,7 +29,7 @@ export function placeChange(place: PlaceProfit): PlaceChange {
   return { kind: "unknown", tone: "flat" };
 }
 
-/** A flow no market prices: how much of which coin went out or came in, on which day. */
+/** A flow without a price: how much of which coin went out or came in, on which day. */
 export interface UnpricedFlow {
   coin: string;
   quantity: number;
@@ -37,8 +37,8 @@ export interface UnpricedFlow {
   day: string;
 }
 
-export function unpricedFlows(place: PlaceProfit): UnpricedFlow[] {
-  return place.unpriced.map((flow) => ({
+function described(flows: PlaceFlow[]): UnpricedFlow[] {
+  return flows.map((flow) => ({
     coin: flow.coin,
     quantity: Math.abs(flow.amount),
     direction: flow.amount < 0 ? "withdrawn" : "deposited",
@@ -46,11 +46,33 @@ export function unpricedFlows(place: PlaceProfit): UnpricedFlow[] {
   }));
 }
 
+/** The flows no market prices. */
+export function unpricedFlows(place: PlaceProfit): UnpricedFlow[] {
+  return described(place.unpriced);
+}
+
+/** The flows a price source did not answer for: a later load can price them. */
+export function unansweredFlows(place: PlaceProfit): UnpricedFlow[] {
+  return described(place.unanswered);
+}
+
 /** The part of the put in that moved between the owner's own places, or null when none did. */
 export function betweenOwnPlaces(place: PlaceProfit): { amount: number; direction: "from" | "to" } | null {
   const moved = place.from_other_places_chf;
   if (moved === null || Math.round(moved) === 0) return null;
   return { amount: Math.abs(moved), direction: moved > 0 ? "from" : "to" };
+}
+
+/** The line about money that moved between the owner's own accounts: how much, that it is unknown, or null when none did. */
+export function betweenOwnPlacesLine(place: PlaceProfit, money: (amount: number) => string): string | null {
+  if (place.from_other_places_chf === null) return "How much of it moved between your own accounts is unknown.";
+  const between = betweenOwnPlaces(place);
+  return between && `${money(between.amount)} of it ${between.direction === "from" ? "came from" : "went to"} your other accounts.`;
+}
+
+/** A figure of some place is unknown because a price source did not answer, so a later load can know it. */
+export function sourceDidNotAnswer(places: PlaceProfit[]): boolean {
+  return places.some((place) => place.unanswered.length > 0 || place.explanation_unanswered);
 }
 
 /** What the trading made, beside the profit and already inside it; null where a day's rate is missing. */
