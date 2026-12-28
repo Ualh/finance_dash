@@ -308,3 +308,16 @@ class TestAPriceSourceThatDoesNotAnswer:
         (vti,) = stock_positions([{**VTI_NOW, "quantity": 10.0}], load_account(repo, Rates({"USD": {"2026-02": 0.5}})))
 
         assert vti["cost_chf"] == 480.0  # 1200 USD paid at 0.8 to the base, at 0.5 to CHF
+
+    def test_a_month_whose_cost_is_unknown_is_left_out_of_the_line_though_its_worth_is_known(self, repo):
+        class NoRateOnTheFirstBuy(Rates):
+            def chf_rate(self, currency, day):
+                return None if day == date(2026, 1, 5) else 0.5
+
+        store(repo, nav("2026-01-30", 1100.0, currency="USD"), trade("2026-01-05", "VTI", 10, 100.0),
+              trade("2026-02-05", "VTI", -10, 110.0), trade("2026-03-02", "VTI", 10, 120.0),
+              close("2026-01-30", "VTI", 110.0), close("2026-03-30", "VTI", 125.0))
+        account = load_account(repo, NoRateOnTheFirstBuy())
+
+        assert [(m["month"], m["cost_chf"], m["worth_chf"]) for m in stock_months(account, "VTI", date(2026, 4, 15))] == [
+            ("2026-03", 600.0, 625.0)]
