@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows, uncostedBtc, walletChange } from "./places.ts";
+import { betweenOwnPlaces, explanationFigures, leavesOutFlows, placeChange, placeDetail, tradingSummary, unpricedFlows, uncostedBtc, walletChange } from "./places.ts";
 import type { PlaceProfit, WalletCost } from "./types.ts";
 
 const OKX: PlaceProfit = {
@@ -12,7 +12,7 @@ const OKX: PlaceProfit = {
 const BLOFIN: PlaceProfit = {
   ...OKX, key: "blofin", name: "BloFin", since: "2024-04-03", worth_chf: 60, put_in_chf: null, deposited_chf: 300,
   withdrawn_chf: 200, profit_chf: null, profit_at_least_chf: -40, from_other_places_chf: 80,
-  unpriced: [{ coin: "OBSCURE", amount: -500, day: "2024-10-08" }],
+  unpriced: [{ coin: "OBSCURE", amount: -500, day: "2024-10-08", unanswered: false }],
 };
 
 test("an exchange's change is its profit, worth less what was put in", () => {
@@ -27,11 +27,20 @@ test("an unknown put in is never shown as zero: a floor when only a withdrawal i
 });
 
 test("a flow no market prices is named with its direction, whatever its sign", () => {
-  assert.deepEqual(unpricedFlows(BLOFIN), [{ coin: "OBSCURE", quantity: 500, direction: "withdrawn", day: "2024-10-08" }]);
-  assert.deepEqual(unpricedFlows({ ...BLOFIN, unpriced: [{ coin: "ABC", amount: 5, day: "2024-10-09" }] }), [
-    { coin: "ABC", quantity: 5, direction: "deposited", day: "2024-10-09" },
+  assert.deepEqual(unpricedFlows(BLOFIN), [{ coin: "OBSCURE", quantity: 500, direction: "withdrawn", day: "2024-10-08", unanswered: false }]);
+  assert.deepEqual(unpricedFlows({ ...BLOFIN, unpriced: [{ coin: "ABC", amount: 5, day: "2024-10-09", unanswered: true }] }), [
+    { coin: "ABC", quantity: 5, direction: "deposited", day: "2024-10-09", unanswered: true },
   ]);
   assert.deepEqual(unpricedFlows(OKX), []);
+});
+
+test("a sum shown says so when it leaves out a flow; an unknown one leaves out nothing", () => {
+  const deposit = { coin: "ABC", amount: 5, day: "2024-10-09", unanswered: true };
+  assert.equal(leavesOutFlows(BLOFIN), true);
+  assert.equal(leavesOutFlows({ ...BLOFIN, withdrawn_chf: null }), false);
+  assert.equal(leavesOutFlows({ ...BLOFIN, withdrawn_chf: null, unpriced: [...BLOFIN.unpriced, deposit] }), true);
+  assert.equal(leavesOutFlows({ ...BLOFIN, deposited_chf: null, unpriced: [deposit] }), false);
+  assert.equal(leavesOutFlows(OKX), false);
 });
 
 test("money that moved between the owner's own places is told apart", () => {

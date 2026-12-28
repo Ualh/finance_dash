@@ -6,8 +6,10 @@ import { TRADING_PAGE } from "@/lib/assetClasses";
 import { Change, Mark, Row } from "@/components/PnlList";
 import { formatQuantity, knownChange, placeCoinsDetail, placeCostLine, withPlacesOfFlows, type CoinChange } from "@/lib/coins";
 import { formatChange, formatDay, formatMoney, formatMoneyExact, formatMonthYear } from "@/lib/format";
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows } from "@/lib/places";
+import { betweenOwnPlaces, explanationFigures, leavesOutFlows, placeChange, placeDetail, tradingSummary, unpricedFlows } from "@/lib/places";
 import type { CryptoPlace, PlaceProfit, PlacesProfitResponse } from "@/lib/types";
+
+const moneyOrUnknown = (amount: number | null): string => (amount === null ? "unknown" : formatMoney(amount));
 
 /** The profit against what was put in, where the place's flows are stored; else the change since the cost known of its coins. */
 function change(place: CryptoPlace, profit: PlaceProfit | undefined): CoinChange | undefined {
@@ -27,8 +29,7 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
   return (
     <>
       <p>
-        Put in {place.put_in_chf === null ? "unknown" : formatMoney(place.put_in_chf)} · Worth{" "}
-        {place.worth_chf === null ? "unknown" : formatMoney(place.worth_chf)}
+        Put in {moneyOrUnknown(place.put_in_chf)} · Worth {moneyOrUnknown(place.worth_chf)}
         {place.profit_chf !== null && (
           <>
             {" "}
@@ -37,15 +38,16 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
         )}
       </p>
       <p>
-        Deposited {formatMoney(place.deposited_chf)} · Withdrawn {formatMoney(place.withdrawn_chf)}
-        {place.put_in_chf === null && " (without the flows below)"}
+        Deposited {moneyOrUnknown(place.deposited_chf)} · Withdrawn {moneyOrUnknown(place.withdrawn_chf)}
+        {leavesOutFlows(place) && " (without the flows below)"}
       </p>
-      {unpricedFlows(place).map((flow) => (
-        <p key={`${flow.coin}-${flow.day}`}>
-          No market prices {formatQuantity(flow.quantity)} {flow.coin} {flow.direction} on {formatDay(flow.day, currentYear)}, so
-          what was put in is unknown.
+      {unpricedFlows(place).map((flow, index) => (
+        <p key={index}>
+          {flow.unanswered ? "No price source answered for" : "No market prices"} {formatQuantity(flow.quantity)} {flow.coin}{" "}
+          {flow.direction} on {formatDay(flow.day, currentYear)}, so what was put in is unknown.
         </p>
       ))}
+      {place.from_other_places_chf === null && <p>How much of it moved between your own accounts is unknown.</p>}
       {between && (
         <p>
           {formatMoney(between.amount)} of it {between.direction === "from" ? "came from" : "went to"} your other accounts.
@@ -122,10 +124,17 @@ export const ExchangesSection: React.FC<{ places: CryptoPlace[] }> = ({ places }
       {shown.map((place) => (
         <ExchangeRow key={place.key} place={place} profit={byKey.get(place.key)} />
       ))}
+      {profits?.unanswered && (
+        <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+          A price source did not answer, so the figures marked unknown are missing. Open this page again later.
+        </p>
+      )}
       {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
-      {profits && profits.external_put_in_chf !== null && (
+      {profits && profits.places.length > 0 && (
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-          {formatMoney(profits.external_put_in_chf)} came from outside your accounts; a transfer between two of them counts once.
+          {profits.external_put_in_chf === null
+            ? "How much came from outside your accounts is unknown."
+            : `${formatMoney(profits.external_put_in_chf)} came from outside your accounts; a transfer between two of them counts once.`}
         </p>
       )}
     </section>

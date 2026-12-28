@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pytest
+import requests
 from fastapi.testclient import TestClient
 
 from backend import flows
@@ -436,7 +437,7 @@ class TestPlaceProfit:
 
         assert (place["put_in_chf"], place["profit_chf"]) == (None, None)
         assert place["profit_at_least_chf"] == round(30 - (90 - 18), 2)
-        assert place["unpriced"] == [{"coin": "OBSCURE", "amount": -500.0, "day": "2024-10-08"}]
+        assert place["unpriced"] == [{"coin": "OBSCURE", "amount": -500.0, "day": "2024-10-08", "unanswered": False}]
         assert (place["deposited_chf"], place["withdrawn_chf"]) == (90.0, 18.0)
         assert report["external_put_in_chf"] is None
 
@@ -466,7 +467,7 @@ class TestPlaceProfit:
         assert place_profits(repo, FakePrices())["places"][0]["explanation"] is None
 
     def test_with_no_flows_there_is_nothing_to_report(self, repo):
-        assert place_profits(repo, FakePrices()) == {"places": [], "external_put_in_chf": None}
+        assert place_profits(repo, FakePrices()) == {"places": [], "external_put_in_chf": None, "unanswered": False}
 
 
 @pytest.fixture
@@ -493,3 +494,116 @@ class TestApi:
         assert [(p["key"], p["name"], p["since"], p["put_in_chf"], p["worth_chf"], p["profit_chf"]) for p in body["places"]] == [
             ("okx", "OKX", "2024-02-27", 81.0, 22.4, -58.6)]
         assert body["external_put_in_chf"] == 81.0
+
+
+def no_answer(*_args) -> dict:
+    raise requests.ConnectionError("no answer")
+
+
+class TestAPriceSourceThatDoesNotAnswer:
+    """`GET /crypto/places/profit` while Frankfurter cannot be reached: only the days whose rate is saved have a value."""
+
+    @pytest.fixture
+    def repo(self, client):
+        return app.state.repository
+
+    @pytest.fixture
+    def body(self, client):
+        def load() -> dict:
+            with patch("backend.history.reconstruct.FrankfurterClient.fetch_series", no_answer):
+                response = client.get("/crypto/places/profit")
+            assert response.status_code == 200
+            return response.json()
+        return load
+
+    def test_the_page_answers_with_the_figures_it_can_work_out_and_the_others_unknown(self, repo, body):
+        repo.put_fx_rate("USD", "CHF", "2024-02-27", 0.9)
+        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "USDC", "amt": "90", "state": "2", "day": "2024-02-27"}], "depId", "day")
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")])
+        repo.upsert_holding("okx", "api", "crypto", 22.4, "OKX Trading USDT")
+        repo.upsert_holding("blofin", "api", "crypto", 60.0, "BloFin Futures USDT")
+
+        report = body()
+
+        places = {p["key"]: p for p in report["places"]}
+        assert (places["okx"]["put_in_chf"], places["okx"]["profit_chf"]) == (81.0, -58.6)
+        assert (places["blofin"]["worth_chf"], places["blofin"]["put_in_chf"], places["blofin"]["profit_chf"],
+                places["blofin"]["profit_at_least_chf"]) == (60.0, None, None, None)
+        assert report["external_put_in_chf"] is None
+
+    def test_a_flow_whose_source_did_not_answer_is_told_apart_from_one_no_market_prices(self, repo, body):
+        repo.put_fx_rate("USD", "CHF", "2024-10-08", 0.9)
+        repo.put_fx_rate("OBSCURE", "binance-no-pair", f"{date.today():%Y-%m}-01", 1.0, "binance")
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")],
+               withdrawals=[blofin_withdrawal("w1", "OBSCURE", "500", "2024-10-08")])
+
+        report = body()
+
+        assert report["places"][0]["unpriced"] == [
+            {"coin": "USDT", "amount": 100.0, "day": "2024-04-03", "unanswered": True},
+            {"coin": "OBSCURE", "amount": -500.0, "day": "2024-10-08", "unanswered": False}]
+        assert report["unanswered"] is True
+
+    def test_a_transfer_valued_on_the_day_it_left_is_unanswered_when_that_days_rate_is(self, repo, body):
+        repo.put_fx_rate("USD", "CHF", "2024-04-03", 0.9)
+        store(repo, "binance", "withdrawals", [binance_withdrawal("b1", "USDT", "75", "2024-04-02")], "id", "day")
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "75", "2024-04-03")])
+
+        place = body()["places"][0]
+
+        assert (place["put_in_chf"], place["from_other_places_chf"]) == (None, None)
+        assert place["unpriced"] == [{"coin": "USDT", "amount": 75.0, "day": "2024-04-03", "unanswered": True}]
+
+    def test_deposits_none_of_which_has_a_value_are_unknown_never_zero(self, repo, body):
+        repo.put_fx_rate("USD", "CHF", "2024-05-01", 0.9)
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")],
+               withdrawals=[blofin_withdrawal("w1", "USDT", "20", "2024-05-01")])
+
+        place = body()["places"][0]
+
+        assert (place["deposited_chf"], place["withdrawn_chf"]) == (None, 18.0)
+
+    def test_withdrawals_none_of_which_has_a_value_are_unknown_and_leave_a_floor_of_the_profit(self, repo, body):
+        repo.put_fx_rate("USD", "CHF", "2024-04-03", 0.9)
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")],
+               withdrawals=[blofin_withdrawal("w1", "USDT", "20", "2024-05-01")])
+        repo.upsert_holding("blofin", "api", "crypto", 60.0, "BloFin Futures USDT")
+
+        place = body()["places"][0]
+
+        assert (place["deposited_chf"], place["withdrawn_chf"]) == (90.0, None)
+        assert (place["profit_chf"], place["profit_at_least_chf"]) == (None, -30.0)
+
+    def test_the_profit_stays_known_when_only_the_tradings_rates_are_missing(self, repo, body):
+        repo.put_fx_rate("USD", "CHF", "2024-04-03", 0.9)
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")])
+        trading(repo)
+        repo.upsert_holding("blofin", "api", "crypto", 60.0, "BloFin Futures USDT")
+
+        report = body()
+        place = report["places"][0]
+
+        assert (place["put_in_chf"], place["withdrawn_chf"], place["profit_chf"], place["unpriced"]) == (90.0, 0.0, -30.0, [])
+        assert [place["explanation"][k] for k in ("realised_pnl_chf", "trading_fees_chf", "funding_fees_chf", "unexplained_chf")] == [None] * 4
+        assert report["unanswered"] is True
+
+    def test_nothing_is_kept_of_the_failure_and_the_next_load_has_every_figure(self, client, repo, body):
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")])
+        repo.upsert_holding("blofin", "api", "crypto", 60.0, "BloFin Futures USDT")
+        body()
+
+        with patch("backend.history.reconstruct.FrankfurterClient.fetch_series", lambda *_: {"2024-04-03": 0.9}):
+            recovered = client.get("/crypto/places/profit").json()
+
+        assert (recovered["places"][0]["put_in_chf"], recovered["places"][0]["profit_chf"]) == (90.0, -30.0)
+        assert (recovered["unanswered"], recovered["external_put_in_chf"]) == (False, 90.0)
+
+    def test_binance_not_answering_leaves_only_its_coins_unknown(self, client, repo):
+        repo.put_fx_rate("USD", "CHF", "2024-04-03", 0.9)
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03"), blofin_deposit("d2", "SOL", "2", "2024-04-03")])
+
+        with patch("backend.history.reconstruct.binance_api._public_request", no_answer):
+            place = client.get("/crypto/places/profit").json()["places"][0]
+
+        assert (place["put_in_chf"], place["deposited_chf"]) == (None, 90.0)
+        assert place["unpriced"] == [{"coin": "SOL", "amount": 2.0, "day": "2024-04-03", "unanswered": True}]

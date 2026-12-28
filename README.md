@@ -266,8 +266,10 @@ the next sync) before the wallet shows a cost.
 are stored (BloFin, OKX, and Capital.com, marked as a trading account) it shows, as the Stocks page shows the IBKR account, what was **put in** (deposits less withdrawals, each at its
 day's CHF value: a stablecoin at 1 USD through the ECB rate, any other coin at its Binance month close), what the
 exchange is worth now, and the difference, its profit. A flow no rate reaches makes what was put in unknown, never
-zero, and the page names it; a withdrawn token no market prices makes the put in unknown, and the page then shows the least the profit
-can be. A transfer from Binance that an exchange credited (same coin, same
+zero, and the page names it. When a price source cannot be reached (Frankfurter for the ECB's rates, Binance for the
+closes), the page still answers: a rate already saved is used, a figure that needs a missing one is unknown, and the
+page says that a source did not answer (`unanswered`); no other day's rate stands in for it. A withdrawn token no
+market prices makes the put in unknown, and the page then shows the least the profit can be. A transfer from Binance that an exchange credited (same coin, same
 amount within the fee, within a day, and no other place that could have received it; valued on the day it left)
 counts in that exchange's put in and is said to have come from your other
 accounts, but the money from outside all of them counts it once (`GET /crypto/places/profit`,

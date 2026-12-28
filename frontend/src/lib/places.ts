@@ -29,12 +29,13 @@ export function placeChange(place: PlaceProfit): PlaceChange {
   return { kind: "unknown", tone: "flat" };
 }
 
-/** A flow no market prices: how much of which coin went out or came in, on which day. */
+/** A flow without a value: how much of which coin went out or came in, on which day, and whether a price source did not answer. */
 export interface UnpricedFlow {
   coin: string;
   quantity: number;
   direction: "withdrawn" | "deposited";
   day: string;
+  unanswered: boolean;
 }
 
 export function unpricedFlows(place: PlaceProfit): UnpricedFlow[] {
@@ -43,7 +44,13 @@ export function unpricedFlows(place: PlaceProfit): UnpricedFlow[] {
     quantity: Math.abs(flow.amount),
     direction: flow.amount < 0 ? "withdrawn" : "deposited",
     day: flow.day,
+    unanswered: flow.unanswered,
   }));
+}
+
+/** Whether the deposits or the withdrawals shown as an amount leave out a flow without a value. */
+export function leavesOutFlows(place: PlaceProfit): boolean {
+  return place.unpriced.some((flow) => (flow.amount < 0 ? place.withdrawn_chf : place.deposited_chf) !== null);
 }
 
 /** The part of the put in that moved between the owner's own places, or null when none did. */

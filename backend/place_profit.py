@@ -2,7 +2,10 @@
 
 Profit is worth now less what was put in, the account profit of IBKR's Stocks page. A figure the data cannot
 back is None, never zero: a flow no rate reaches makes the put in, and with it the profit, unknown, and the
-flows without a price are named so the owner can see why. When only withdrawals lack a price, what was put in is
+flows without a price are named so the owner can see why. Deposits none of which has a value are unknown too, and so
+are withdrawals. A price source that cannot be reached (Binance's closes, the ECB's rates) takes away only the figures
+that need it: a flow it leaves without a value says so (`unanswered`), and so does the report, since the trading's
+figures can miss a rate no flow needs. When only withdrawals lack a price, what was put in is
 at most what the priced flows say, so the profit is at least `profit_at_least_chf`.
 
 BloFin and Capital.com also carry what their trading made (`flows.blofin_explanation`,
@@ -12,7 +15,11 @@ moved. A place whose records are flagged as trading is marked `trading`.
 """
 from __future__ import annotations
 
-from typing import Optional
+import logging
+from datetime import date
+from typing import Callable, Optional
+
+import requests
 
 from backend import flows as flows_module
 from backend.database import SQLiteRepository
@@ -21,12 +28,47 @@ from backend.history.blofin import SOURCE as BLOFIN
 from backend.history.capital_com import SOURCE as CAPITAL_COM
 from backend.history.reconstruct import PriceBook
 
+logger = logging.getLogger(__name__)
+
 EXPLANATIONS = {BLOFIN: flows_module.blofin_explanation, CAPITAL_COM: flows_module.capital_com_explanation}
+
+
+class _AnsweredPrices:
+    """The prices whose source answers: one that cannot be reached gives None, and `unanswered` names what it was asked."""
+
+    def __init__(self, prices: PriceBook) -> None:
+        self._prices = prices
+        self.unanswered: set[tuple[str, date]] = set()
+
+    def _ask(self, ask: Callable[[str, date], Optional[float]], name: str, day: date) -> Optional[float]:
+        try:
+            return ask(name, day)
+        except requests.RequestException as exc:
+            if name not in {asked for asked, _ in self.unanswered}:
+                logger.warning("No price source answered for %s, so the figures that need it are unknown: %s", name, exc)
+            self.unanswered.add((name, day))
+            return None
+
+    def usd_price(self, asset: str, day: date) -> Optional[float]:
+        return self._ask(self._prices.usd_price, asset, day)
+
+    def chf_rate(self, currency: str, day: date) -> Optional[float]:
+        return self._ask(self._prices.chf_rate, currency, day)
+
+    def left_without_value(self, flow: flows_module.Flow) -> bool:
+        """Whether `flow` has no value because a source did not answer, and not because no market prices its coin."""
+        day = date.fromisoformat(flow.priced_on or flow.day)
+        return not self.unanswered.isdisjoint({(flow.coin, day), ("USD", day)})
 
 
 def _worth(repo: SQLiteRepository, place: str) -> Optional[float]:
     values = [h["value_chf"] for h in repo.list_holdings() if h["source"] == place]
     return round(sum(values), 2) if values else None
+
+
+def _moved(total: float, flows: list[flows_module.Flow], unpriced: tuple[flows_module.Flow, ...]) -> Optional[float]:
+    """The value of `flows` together, without the unpriced ones; unknown when that leaves none of them."""
+    return None if flows and all(f in unpriced for f in flows) else total
 
 
 def _profit(worth: Optional[float], put_in: Optional[float]) -> Optional[float]:
@@ -50,7 +92,7 @@ def _explanation(repo: SQLiteRepository, prices: PriceBook, place: str, profit: 
     return {**trading, "unexplained_chf": unexplained}
 
 
-def _place(repo: SQLiteRepository, prices: PriceBook, place: str, flows: list[flows_module.Flow],
+def _place(repo: SQLiteRepository, prices: _AnsweredPrices, place: str, flows: list[flows_module.Flow],
            trading: set[str]) -> dict:
     money = flows_module.put_in(flows, prices)
     worth = _worth(repo, place)
@@ -63,22 +105,24 @@ def _place(repo: SQLiteRepository, prices: PriceBook, place: str, flows: list[fl
         "since": min(f.day for f in flows),
         "worth_chf": worth,
         "put_in_chf": money.put_in_chf,
-        "deposited_chf": money.deposited_chf,
-        "withdrawn_chf": money.withdrawn_chf,
+        "deposited_chf": _moved(money.deposited_chf, [f for f in flows if f.amount > 0], money.unpriced),
+        "withdrawn_chf": _moved(money.withdrawn_chf, [f for f in flows if f.amount < 0], money.unpriced),
         "profit_chf": profit,
         "profit_at_least_chf": _profit_at_least(worth, money),
         "from_other_places_chf": between_places.put_in_chf,
-        "unpriced": [{"coin": f.coin, "amount": f.amount, "day": f.day} for f in money.unpriced],
+        "unpriced": [{"coin": f.coin, "amount": f.amount, "day": f.day, "unanswered": prices.left_without_value(f)}
+                     for f in money.unpriced],
         "explanation": _explanation(repo, prices, place, profit),
     }
 
 
 def place_profits(repo: SQLiteRepository, prices: PriceBook) -> dict:
-    """Every place with flows, and the money put in from outside all of them (a transfer between them counted once)."""
+    """Every place with flows, the money put in from outside all of them (a transfer between them counted once), and
+    whether a price source did not answer, which leaves some of the figures unknown."""
+    answered = _AnsweredPrices(prices)
     by_place = flows_module.place_flows(repo)
     everything = [f for flows in by_place.values() for f in flows]
     trading = repo.trading_sources()
-    return {
-        "places": [_place(repo, prices, place, flows, trading) for place, flows in by_place.items()],
-        "external_put_in_chf": flows_module.put_in(flows_module.external(everything), prices).put_in_chf if everything else None,
-    }
+    places = [_place(repo, answered, place, flows, trading) for place, flows in by_place.items()]
+    external = flows_module.put_in(flows_module.external(everything), answered).put_in_chf if everything else None
+    return {"places": places, "external_put_in_chf": external, "unanswered": bool(answered.unanswered)}
