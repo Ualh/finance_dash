@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows, uncostedBtc, walletChange } from "./places.ts";
+import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unansweredFlows, unpricedFlows, uncostedBtc, walletChange } from "./places.ts";
 import type { PlaceProfit, WalletCost } from "./types.ts";
 
 const OKX: PlaceProfit = {
   key: "okx", name: "OKX", trading: false, since: "2024-02-27", worth_chf: 20, put_in_chf: 150, deposited_chf: 150,
-  withdrawn_chf: 0, profit_chf: -130, profit_at_least_chf: null, from_other_places_chf: 150, unpriced: [],
+  withdrawn_chf: 0, profit_chf: -130, profit_at_least_chf: null, from_other_places_chf: 150, unpriced: [], unanswered: [],
   explanation: null,
 };
 const BLOFIN: PlaceProfit = {
@@ -34,6 +34,12 @@ test("a flow no market prices is named with its direction, whatever its sign", (
   assert.deepEqual(unpricedFlows(OKX), []);
 });
 
+test("a flow a price source did not answer for is named apart from one no market prices", () => {
+  const place = { ...BLOFIN, unanswered: [{ coin: "USDT", amount: 40, day: "2024-04-09" }] };
+  assert.deepEqual(unansweredFlows(place), [{ coin: "USDT", quantity: 40, direction: "deposited", day: "2024-04-09" }]);
+  assert.deepEqual(unpricedFlows(place).map((flow) => flow.coin), ["OBSCURE"]);
+});
+
 test("money that moved between the owner's own places is told apart", () => {
   assert.deepEqual(betweenOwnPlaces(OKX), { amount: 150, direction: "from" });
   assert.deepEqual(betweenOwnPlaces({ ...OKX, from_other_places_chf: -50 }), { amount: 50, direction: "to" });
@@ -44,7 +50,7 @@ test("money that moved between the owner's own places is told apart", () => {
 test("the explanation lists what the trading made and keeps unknown as unknown", () => {
   const figures = explanationFigures({
     realised_pnl_chf: 50, trading_fees_chf: -5, funding_fees_chf: -120, fills: 195,
-    closed_positions: 24, liquidated_positions: 6, unexplained_chf: null,
+    closed_positions: 24, liquidated_positions: 6, unexplained_chf: null, rate_unanswered: true,
   });
   assert.deepEqual(figures, [
     { label: "Realised profit and loss", amount: 50 },
@@ -55,7 +61,7 @@ test("the explanation lists what the trading made and keeps unknown as unknown",
 });
 
 test("the trading summary counts closed positions and the ones liquidated", () => {
-  const base = { realised_pnl_chf: 0, trading_fees_chf: 0, funding_fees_chf: 0, fills: 0, unexplained_chf: 0 };
+  const base = { realised_pnl_chf: 0, trading_fees_chf: 0, funding_fees_chf: 0, fills: 0, unexplained_chf: 0, rate_unanswered: false };
   assert.equal(tradingSummary({ ...base, closed_positions: 24, liquidated_positions: 6 }), "24 closed positions, 6 liquidated");
   assert.equal(tradingSummary({ ...base, closed_positions: 1, liquidated_positions: 0 }), "1 closed position");
 });

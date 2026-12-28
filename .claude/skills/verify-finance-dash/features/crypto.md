@@ -95,5 +95,5 @@ Preconditions:
 
 - A coin's profit-and-loss line, and a place's `What the trading made`, need month-end rows only an account sync or an exchange export writes. Report them as not verified: no user path creates them in a fresh instance.
 - Rows are `DisclosureTriangle`s whose accessible name carries the amounts: never pass an amount to `ref`, and match on the first word only.
-- Without `FD_VERIFY_ALLOW_FX=1` the BloFin deposit cannot be priced and its put-in reads unknown.
+- Without `FD_VERIFY_ALLOW_FX=1` the BloFin deposit cannot be priced: its put-in reads unknown, and its details say a price source did not answer and name the deposit.
 - The coin icons come from the app's own bundle; nothing is fetched for them.

@@ -35,7 +35,8 @@ each at its day's CHF value: a stablecoin at one USD through the ECB rate, any o
 as Binance's deposits are. A flow no rate reaches makes the put in, and with it the profit, **unknown, never zero**;
 the flows without a price are named. When only withdrawals lack a price the profit is at least what the priced flows
 give, and the API says so (`profit_at_least_chf`): a token withdrawn from an exchange that no Binance market prices makes that
-exchange's put in unknown.
+exchange's put in unknown. A flow whose price source cannot be reached is unknown the same way, and is named apart
+(`unanswered`, beside `unpriced`), since a later load can price it; the figures that do not need it still show.
 
 **One franc counted once.** A withdrawal from Binance that an exchange credited is money out at Binance and money in
 at the exchange. `flows.link_transfers` pairs them (same coin, amount within the withdrawal fee, within a day) and tags

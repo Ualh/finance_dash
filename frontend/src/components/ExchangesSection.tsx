@@ -6,7 +6,7 @@ import { TRADING_PAGE } from "@/lib/assetClasses";
 import { Change, Mark, Row } from "@/components/PnlList";
 import { formatQuantity, knownChange, placeCoinsDetail, placeCostLine, withPlacesOfFlows, type CoinChange } from "@/lib/coins";
 import { formatChange, formatDay, formatMoney, formatMoneyExact, formatMonthYear } from "@/lib/format";
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows } from "@/lib/places";
+import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unansweredFlows, unpricedFlows } from "@/lib/places";
 import type { CryptoPlace, PlaceProfit, PlacesProfitResponse } from "@/lib/types";
 
 /** The profit against what was put in, where the place's flows are stored; else the change since the cost known of its coins. */
@@ -20,15 +20,17 @@ function change(place: CryptoPlace, profit: PlaceProfit | undefined): CoinChange
   return place.cost ? knownChange(place.worth_chf, place.cost, formatChange) : undefined;
 }
 
+const moneyOrUnknown = (amount: number | null): string => (amount === null ? "unknown" : formatMoney(amount));
+
 /** What went in and what is left: put in, worth, the difference; the flows that have no price; the trading's part of it. */
 const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
   const between = betweenOwnPlaces(place);
   const currentYear = new Date().getUTCFullYear();
+  const unanswered = unansweredFlows(place);
   return (
     <>
       <p>
-        Put in {place.put_in_chf === null ? "unknown" : formatMoney(place.put_in_chf)} · Worth{" "}
-        {place.worth_chf === null ? "unknown" : formatMoney(place.worth_chf)}
+        Put in {moneyOrUnknown(place.put_in_chf)} · Worth {moneyOrUnknown(place.worth_chf)}
         {place.profit_chf !== null && (
           <>
             {" "}
@@ -37,7 +39,7 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
         )}
       </p>
       <p>
-        Deposited {formatMoney(place.deposited_chf)} · Withdrawn {formatMoney(place.withdrawn_chf)}
+        Deposited {moneyOrUnknown(place.deposited_chf)} · Withdrawn {moneyOrUnknown(place.withdrawn_chf)}
         {place.put_in_chf === null && " (without the flows below)"}
       </p>
       {unpricedFlows(place).map((flow) => (
@@ -46,6 +48,16 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
           what was put in is unknown.
         </p>
       ))}
+      {unanswered.length > 0 && (
+        <p>
+          A price source did not answer, so what was put in is unknown: try again later. Without a price:{" "}
+          {unanswered
+            .map((flow) => `${formatQuantity(flow.quantity)} ${flow.coin} ${flow.direction} on ${formatDay(flow.day, currentYear)}`)
+            .join(", ")}
+          .
+        </p>
+      )}
+      {place.from_other_places_chf === null && <p>How much of it moved between your own accounts is unknown.</p>}
       {between && (
         <p>
           {formatMoney(between.amount)} of it {between.direction === "from" ? "came from" : "went to"} your other accounts.
@@ -59,6 +71,9 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
               {figure.label} {figure.amount === null ? "unknown" : <Change amount={figure.amount} />}
             </p>
           ))}
+          {place.explanation.rate_unanswered && (
+            <p>A price source did not answer for the figures shown as unknown: try again later.</p>
+          )}
           <p>Already inside the profit, not added to it.</p>
         </div>
       )}
@@ -126,6 +141,11 @@ export const ExchangesSection: React.FC<{ places: CryptoPlace[] }> = ({ places }
       {profits && profits.external_put_in_chf !== null && (
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
           {formatMoney(profits.external_put_in_chf)} came from outside your accounts; a transfer between two of them counts once.
+        </p>
+      )}
+      {profits && profits.places.length > 0 && profits.external_put_in_chf === null && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          How much came from outside your accounts is unknown: a deposit or withdrawal has no price.
         </p>
       )}
     </section>
