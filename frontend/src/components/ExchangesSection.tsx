@@ -6,7 +6,7 @@ import { TRADING_PAGE } from "@/lib/assetClasses";
 import { Change, Mark, Row } from "@/components/PnlList";
 import { formatQuantity, knownChange, placeCoinsDetail, placeCostLine, withPlacesOfFlows, type CoinChange } from "@/lib/coins";
 import { formatChange, formatDay, formatMoney, formatMoneyExact, formatMonthYear } from "@/lib/format";
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows } from "@/lib/places";
+import { betweenOwnPlaces, explanationFigures, outsideLine, placeChange, placeDetail, tradingSummary, unpricedFlows, unpricedLine } from "@/lib/places";
 import type { CryptoPlace, PlaceProfit, PlacesProfitResponse } from "@/lib/types";
 
 /** The profit against what was put in, where the place's flows are stored; else the change since the cost known of its coins. */
@@ -37,15 +37,14 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
         )}
       </p>
       <p>
-        Deposited {formatMoney(place.deposited_chf)} · Withdrawn {formatMoney(place.withdrawn_chf)}
+        Deposited {place.deposited_chf === null ? "unknown" : formatMoney(place.deposited_chf)} · Withdrawn{" "}
+        {place.withdrawn_chf === null ? "unknown" : formatMoney(place.withdrawn_chf)}
         {place.put_in_chf === null && " (without the flows below)"}
       </p>
-      {unpricedFlows(place).map((flow) => (
-        <p key={`${flow.coin}-${flow.day}`}>
-          No market prices {formatQuantity(flow.quantity)} {flow.coin} {flow.direction} on {formatDay(flow.day, currentYear)}, so
-          what was put in is unknown.
-        </p>
+      {unpricedFlows(place).map((flow, index) => (
+        <p key={index}>{unpricedLine(flow, formatQuantity, (day) => formatDay(day, currentYear))}</p>
       ))}
+      {place.from_other_places_chf === null && <p>How much of it moved between your own accounts is unknown.</p>}
       {between && (
         <p>
           {formatMoney(between.amount)} of it {between.direction === "from" ? "came from" : "went to"} your other accounts.
@@ -116,6 +115,7 @@ export const ExchangesSection: React.FC<{ places: CryptoPlace[] }> = ({ places }
 
   const shown = withPlacesOfFlows(places, profits?.places ?? []);
   if (shown.length === 0) return <p className="text-sm text-slate-500 dark:text-slate-400">No exchange yet.</p>;
+  const outside = profits && outsideLine(profits, formatMoney);
   const byKey = new Map((profits?.places ?? []).map((profit) => [profit.key, profit]));
   return (
     <section>
@@ -123,11 +123,7 @@ export const ExchangesSection: React.FC<{ places: CryptoPlace[] }> = ({ places }
         <ExchangeRow key={place.key} place={place} profit={byKey.get(place.key)} />
       ))}
       {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
-      {profits && profits.external_put_in_chf !== null && (
-        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-          {formatMoney(profits.external_put_in_chf)} came from outside your accounts; a transfer between two of them counts once.
-        </p>
-      )}
+      {outside && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{outside}</p>}
     </section>
   );
 };

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unpricedFlows, uncostedBtc, walletChange } from "./places.ts";
+import { betweenOwnPlaces, explanationFigures, outsideLine, placeChange, placeDetail, tradingSummary, unpricedFlows, unpricedLine, uncostedBtc, walletChange } from "./places.ts";
 import type { PlaceProfit, WalletCost } from "./types.ts";
 
 const OKX: PlaceProfit = {
@@ -12,7 +12,7 @@ const OKX: PlaceProfit = {
 const BLOFIN: PlaceProfit = {
   ...OKX, key: "blofin", name: "BloFin", since: "2024-04-03", worth_chf: 60, put_in_chf: null, deposited_chf: 300,
   withdrawn_chf: 200, profit_chf: null, profit_at_least_chf: -40, from_other_places_chf: 80,
-  unpriced: [{ coin: "OBSCURE", amount: -500, day: "2024-10-08" }],
+  unpriced: [{ coin: "OBSCURE", amount: -500, day: "2024-10-08", unanswered: false }],
 };
 
 test("an exchange's change is its profit, worth less what was put in", () => {
@@ -27,11 +27,25 @@ test("an unknown put in is never shown as zero: a floor when only a withdrawal i
 });
 
 test("a flow no market prices is named with its direction, whatever its sign", () => {
-  assert.deepEqual(unpricedFlows(BLOFIN), [{ coin: "OBSCURE", quantity: 500, direction: "withdrawn", day: "2024-10-08" }]);
-  assert.deepEqual(unpricedFlows({ ...BLOFIN, unpriced: [{ coin: "ABC", amount: 5, day: "2024-10-09" }] }), [
-    { coin: "ABC", quantity: 5, direction: "deposited", day: "2024-10-09" },
+  assert.deepEqual(unpricedFlows(BLOFIN), [{ coin: "OBSCURE", quantity: 500, direction: "withdrawn", day: "2024-10-08", unanswered: false }]);
+  assert.deepEqual(unpricedFlows({ ...BLOFIN, unpriced: [{ coin: "ABC", amount: 5, day: "2024-10-09", unanswered: true }] }), [
+    { coin: "ABC", quantity: 5, direction: "deposited", day: "2024-10-09", unanswered: true },
   ]);
   assert.deepEqual(unpricedFlows(OKX), []);
+});
+
+test("a flow with no price says whether no market has one or the price source did not answer", () => {
+  const flow = { coin: "OBSCURE", quantity: 500, direction: "withdrawn" as const, day: "2024-10-08", unanswered: false };
+  const line = (unanswered: boolean) => unpricedLine({ ...flow, unanswered }, String, (day) => day);
+  assert.equal(line(false), "No market prices 500 OBSCURE withdrawn on 2024-10-08, so what was put in is unknown.");
+  assert.equal(line(true), "The price source did not answer for 500 OBSCURE withdrawn on 2024-10-08, so what was put in is unknown for now. Try again later.");
+});
+
+test("the money from outside is an amount, or said to be unknown, and nothing when no place has flows", () => {
+  const line = (external_put_in_chf: number | null, places = [OKX]) => outsideLine({ places, external_put_in_chf }, (amount) => `CHF ${amount}`);
+  assert.equal(line(150), "CHF 150 came from outside your accounts; a transfer between two of them counts once.");
+  assert.match(line(null) ?? "", /^What came from outside your accounts is unknown/);
+  assert.equal(line(null, []), null);
 });
 
 test("money that moved between the owner's own places is told apart", () => {

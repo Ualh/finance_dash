@@ -2,7 +2,9 @@
 
 Profit is worth now less what was put in, the account profit of IBKR's Stocks page. A figure the data cannot
 back is None, never zero: a flow no rate reaches makes the put in, and with it the profit, unknown, and the
-flows without a price are named so the owner can see why. When only withdrawals lack a price, what was put in is
+flows without a price are named so the owner can see why, those whose price source did not answer (`unanswered`)
+apart from those no market prices. What was deposited or withdrawn counts the priced flows, and is None when there
+are such flows and none has a price. When only withdrawals lack a price, what was put in is
 at most what the priced flows say, so the profit is at least `profit_at_least_chf`.
 
 BloFin and Capital.com also carry what their trading made (`flows.blofin_explanation`,
@@ -40,6 +42,11 @@ def _profit_at_least(worth: Optional[float], money: flows_module.PutIn) -> Optio
     return round(worth - (money.deposited_chf - money.withdrawn_chf), 2)
 
 
+def _priced_total(total: float, flows: list[flows_module.Flow], unpriced: tuple[flows_module.Flow, ...]) -> Optional[float]:
+    """What the priced flows of one direction add up to; None when there are some and none has a price."""
+    return None if flows and all(f in unpriced for f in flows) else total
+
+
 def _explanation(repo: SQLiteRepository, prices: PriceBook, place: str, profit: Optional[float]) -> Optional[dict]:
     explain = EXPLANATIONS.get(place)
     trading = explain(repo, prices) if explain else None
@@ -63,12 +70,13 @@ def _place(repo: SQLiteRepository, prices: PriceBook, place: str, flows: list[fl
         "since": min(f.day for f in flows),
         "worth_chf": worth,
         "put_in_chf": money.put_in_chf,
-        "deposited_chf": money.deposited_chf,
-        "withdrawn_chf": money.withdrawn_chf,
+        "deposited_chf": _priced_total(money.deposited_chf, [f for f in flows if f.amount > 0], money.unpriced),
+        "withdrawn_chf": _priced_total(money.withdrawn_chf, [f for f in flows if f.amount < 0], money.unpriced),
         "profit_chf": profit,
         "profit_at_least_chf": _profit_at_least(worth, money),
         "from_other_places_chf": between_places.put_in_chf,
-        "unpriced": [{"coin": f.coin, "amount": f.amount, "day": f.day} for f in money.unpriced],
+        "unpriced": [{"coin": f.coin, "amount": f.amount, "day": f.day, "unanswered": f in money.unanswered}
+                     for f in money.unpriced],
         "explanation": _explanation(repo, prices, place, profit),
     }
 

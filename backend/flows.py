@@ -7,7 +7,8 @@ as the IBKR account's is (`backend.stocks`). A deposit is never profit.
 
 - A stablecoin is worth one USD, at that day's ECB rate; any other coin is worth its Binance month close, as
   Binance's own deposits are valued. A flow no rate reaches makes the put in unknown, never zero: the figures
-  that are known stay, and the flows that have no price are named.
+  that are known stay, and the flows that have no price are named. So does a flow whose price source does not
+  answer, told apart (`PutIn.unanswered`) because it can have a price at the next load.
 - A transfer between two of the owner's places (a Binance withdrawal that an exchange credited) is a withdrawal
   at one and a deposit at the other. Each is tagged with the other as its **counterparty** (`link_transfers`):
   per place it is money in or out like any, but it is not money from outside, so `external` leaves it out of
@@ -39,6 +40,8 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Iterable, Optional
+
+import requests
 
 from backend.assets import RENAMED
 from backend.database import SQLiteRepository
@@ -313,25 +316,39 @@ def external(flows: Iterable[Flow]) -> list[Flow]:
 
 @dataclass(frozen=True)
 class PutIn:
-    """Deposits less withdrawals in CHF; `put_in_chf` is None while a flow has no price, and `unpriced` names them."""
+    """Deposits less withdrawals in CHF; `put_in_chf` is None while a flow has no price, and `unpriced` names them.
+
+    `unanswered` are the ones among them whose price source could not be read, so whether they have a price is not known.
+    """
 
     put_in_chf: Optional[float]
     deposited_chf: float
     withdrawn_chf: float
     unpriced: tuple[Flow, ...]
+    unanswered: tuple[Flow, ...] = ()
 
 
 def _chf(flow: Flow, prices: PriceBook) -> Optional[float]:
     day = date.fromisoformat(flow.priced_on or flow.day)
-    usd, rate = prices.usd_price(flow.coin, day), prices.chf_rate("USD", day)
+    usd = prices.usd_price(flow.coin, day)
+    try:
+        rate = prices.chf_rate("USD", day)
+    except requests.RequestException:
+        if usd is None:  # no market prices the coin, whether or not the exchange rate can be read
+            return None
+        raise
     return None if usd is None or rate is None else flow.amount * usd * rate
 
 
 def put_in(flows: Iterable[Flow], prices: PriceBook) -> PutIn:
     deposited = withdrawn = 0.0
-    unpriced = []
+    unpriced, unanswered = [], []
     for flow in flows:
-        value = _chf(flow, prices)
+        try:
+            value = _chf(flow, prices)
+        except requests.RequestException:
+            value = None
+            unanswered.append(flow)
         if value is None:
             unpriced.append(flow)
         elif value >= 0:
@@ -339,7 +356,7 @@ def put_in(flows: Iterable[Flow], prices: PriceBook) -> PutIn:
         else:
             withdrawn -= value
     return PutIn(None if unpriced else round(deposited - withdrawn, 2), round(deposited, 2), round(withdrawn, 2),
-                 tuple(unpriced))
+                 tuple(unpriced), tuple(unanswered))
 
 
 # --- What the trading made: explanation only -------------------------------------------------
@@ -355,9 +372,13 @@ def _day_sums(records: list[dict], amount: str, instrument: Optional[str] = None
 
 
 def _in_chf(sums: dict[tuple[str, str], float], prices: PriceBook) -> Optional[float]:
+    """The sum in CHF, None when a day of it has no rate or its price source does not answer."""
     total = 0.0
     for (day, quote), amount in sums.items():
-        usd, rate = prices.usd_price(quote, date.fromisoformat(day)), prices.chf_rate("USD", date.fromisoformat(day))
+        try:
+            usd, rate = prices.usd_price(quote, date.fromisoformat(day)), prices.chf_rate("USD", date.fromisoformat(day))
+        except requests.RequestException:
+            return None
         if usd is None or rate is None:
             return None
         total += amount * usd * rate

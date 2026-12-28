@@ -1,4 +1,4 @@
-import type { PlaceExplanation, PlaceProfit, WalletCost } from "./types";
+import type { PlaceExplanation, PlaceProfit, PlacesProfitResponse, WalletCost } from "./types";
 
 export type Tone = "up" | "down" | "flat";
 
@@ -29,12 +29,13 @@ export function placeChange(place: PlaceProfit): PlaceChange {
   return { kind: "unknown", tone: "flat" };
 }
 
-/** A flow no market prices: how much of which coin went out or came in, on which day. */
+/** A flow with no price: how much of which coin went out or came in, on which day, and whether the price source was out of reach. */
 export interface UnpricedFlow {
   coin: string;
   quantity: number;
   direction: "withdrawn" | "deposited";
   day: string;
+  unanswered: boolean;
 }
 
 export function unpricedFlows(place: PlaceProfit): UnpricedFlow[] {
@@ -43,7 +44,24 @@ export function unpricedFlows(place: PlaceProfit): UnpricedFlow[] {
     quantity: Math.abs(flow.amount),
     direction: flow.amount < 0 ? "withdrawn" : "deposited",
     day: flow.day,
+    unanswered: flow.unanswered,
   }));
+}
+
+/** Why a flow has no price: no market has one, or the price source did not answer, which a later load can fix. */
+export function unpricedLine(flow: UnpricedFlow, quantity: (amount: number) => string, day: (iso: string) => string): string {
+  const what = `${quantity(flow.quantity)} ${flow.coin} ${flow.direction} on ${day(flow.day)}`;
+  return flow.unanswered
+    ? `The price source did not answer for ${what}, so what was put in is unknown for now. Try again later.`
+    : `No market prices ${what}, so what was put in is unknown.`;
+}
+
+/** The money from outside all the owner's places: its amount, or that it is unknown; null when no place has flows. */
+export function outsideLine(profits: PlacesProfitResponse, money: (amount: number) => string): string | null {
+  if (profits.places.length === 0) return null;
+  return profits.external_put_in_chf === null
+    ? "What came from outside your accounts is unknown: some movements have no price. Open an exchange to see which."
+    : `${money(profits.external_put_in_chf)} came from outside your accounts; a transfer between two of them counts once.`;
 }
 
 /** The part of the put in that moved between the owner's own places, or null when none did. */

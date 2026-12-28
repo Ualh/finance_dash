@@ -316,21 +316,22 @@ export interface PlaceProfit {
   worth_chf: number | null;
   /** Null while a flow has no price, never zero. */
   put_in_chf: number | null;
-  deposited_chf: number;
-  withdrawn_chf: number;
+  /** The priced deposits (withdrawals) only; null when there are some and none has a price. */
+  deposited_chf: number | null;
+  withdrawn_chf: number | null;
   profit_chf: number | null;
   /** With put in unknown only for withdrawals, the profit is at least this. */
   profit_at_least_chf: number | null;
-  /** What came from another of the owner's places (a Binance withdrawal), part of put in. */
+  /** What came from another of the owner's places (a Binance withdrawal), part of put in; null while a flow of it has no price. */
   from_other_places_chf: number | null;
-  /** Flows no market prices, negative when taken out. */
-  unpriced: { coin: string; amount: number; day: string }[];
+  /** Flows with no price, negative when taken out: `unanswered` when the price source could not be reached. */
+  unpriced: { coin: string; amount: number; day: string; unanswered: boolean }[];
   explanation: PlaceExplanation | null;
 }
 
 export interface PlacesProfitResponse {
   places: PlaceProfit[];
-  /** Money from outside the owner's places; a transfer between two of them counts in neither. */
+  /** Money from outside the owner's places; a transfer between two of them counts in neither. Null while a flow of it has no price. */
   external_put_in_chf: number | null;
 }
 

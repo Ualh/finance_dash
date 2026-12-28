@@ -89,6 +89,8 @@ def _unpriced(flows: tuple[flows_module.Flow, ...], today: date) -> str:
 
 def _from_flows(flows: list[flows_module.Flow], prices: PriceBook, today: date) -> _Money:
     money = flows_module.put_in(flows, prices)
+    if money.unanswered:
+        return _Money(why=UNANSWERED)
     if money.unpriced:
         return _Money(why=_unpriced(money.unpriced, today))
     between = flows_module.put_in([f for f in flows if f.counterparty], prices).put_in_chf
