@@ -59,6 +59,15 @@ class _ReachablePrices:
     def chf_rate(self, currency: str, day: date) -> Optional[float]:
         return self._ask(currency, lambda: self._prices.chf_rate(currency, day))
 
+    def went_unanswered(self, flow: flows_module.Flow) -> bool:
+        """Whether a flow without a price can get one later: its coin or the rate went unanswered. A coin no market
+        prices never will, whether the rate is known or not."""
+        day = date.fromisoformat(flow.valued_on)
+        usd, coin_unanswered = self.missed_in(lambda: self.usd_price(flow.coin, day))
+        if usd is None:
+            return coin_unanswered
+        return self.missed_in(lambda: self.chf_rate("USD", day))[1]
+
     def missed_in(self, work: Callable[[], T]) -> tuple[T, bool]:
         """What `work` gives, and whether a price it asked for went unanswered."""
         before = self._misses
@@ -90,16 +99,18 @@ def _named(flows: list[flows_module.Flow]) -> list[dict]:
     return [{"coin": f.coin, "amount": f.amount, "day": f.day} for f in flows]
 
 
-def _explanation(repo: SQLiteRepository, prices: _ReachablePrices, place: str, profit: Optional[float]) -> Optional[dict]:
+def _explanation(repo: SQLiteRepository, prices: _ReachablePrices, place: str,
+                 profit: Optional[float]) -> tuple[Optional[dict], bool]:
+    """What the place's trading made, and whether a figure of it is missing because a price source did not answer."""
     explain = EXPLANATIONS.get(place)
     if explain is None:
-        return None
-    trading, rate_unanswered = prices.missed_in(lambda: explain(repo, prices))
+        return None, False
+    trading, unanswered = prices.missed_in(lambda: explain(repo, prices))
     if trading is None:
-        return None
+        return None, False
     parts = [trading["realised_pnl_chf"], trading["trading_fees_chf"], trading["funding_fees_chf"]]
     unexplained = None if profit is None or None in parts else round(profit - sum(parts), 2)
-    return {**trading, "unexplained_chf": unexplained, "rate_unanswered": rate_unanswered}
+    return {**trading, "unexplained_chf": unexplained}, unanswered
 
 
 def _place(repo: SQLiteRepository, prices: _ReachablePrices, place: str, flows: list[flows_module.Flow],
@@ -107,7 +118,8 @@ def _place(repo: SQLiteRepository, prices: _ReachablePrices, place: str, flows: 
     money = flows_module.put_in(flows, prices)
     worth = _worth(repo, place)
     profit = _profit(worth, money.put_in_chf)
-    unanswered = [f for f in money.unpriced if prices.missed_in(lambda: flows_module.put_in([f], prices))[1]]
+    unanswered = [f for f in money.unpriced if prices.went_unanswered(f)]
+    explanation, explanation_unanswered = _explanation(repo, prices, place, profit)
     between_places = flows_module.put_in([f for f in flows if f.counterparty], prices)
     return {
         "key": place,
@@ -123,7 +135,8 @@ def _place(repo: SQLiteRepository, prices: _ReachablePrices, place: str, flows: 
         "from_other_places_chf": between_places.put_in_chf,
         "unpriced": _named([f for f in money.unpriced if f not in unanswered]),
         "unanswered": _named(unanswered),
-        "explanation": _explanation(repo, prices, place, profit),
+        "explanation": explanation,
+        "explanation_unanswered": explanation_unanswered,
     }
 
 

@@ -230,8 +230,6 @@ export interface PlaceExplanation {
   liquidated_positions: number;
   /** The profit those three do not explain: coins still held that moved in price, tokens withdrawn, exchange rates. */
   unexplained_chf: number | null;
-  /** A figure is null because a price source did not answer: a later load can know it. */
-  rate_unanswered: boolean;
 }
 
 /** One coin at one place: how much, its worth, and the cost of the part whose cost that place knows. */
@@ -339,6 +337,8 @@ export interface PlaceProfit {
   /** Flows a price source did not answer for: a later load can price them. */
   unanswered: PlaceFlow[];
   explanation: PlaceExplanation | null;
+  /** A figure of the explanation is null because a price source did not answer: a later load can know it. */
+  explanation_unanswered: boolean;
 }
 
 export interface PlacesProfitResponse {

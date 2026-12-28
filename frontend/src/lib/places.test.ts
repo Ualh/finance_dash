@@ -7,7 +7,7 @@ import type { PlaceProfit, WalletCost } from "./types.ts";
 const OKX: PlaceProfit = {
   key: "okx", name: "OKX", trading: false, since: "2024-02-27", worth_chf: 20, put_in_chf: 150, deposited_chf: 150,
   withdrawn_chf: 0, profit_chf: -130, profit_at_least_chf: null, from_other_places_chf: 150, unpriced: [], unanswered: [],
-  explanation: null,
+  explanation: null, explanation_unanswered: false,
 };
 const BLOFIN: PlaceProfit = {
   ...OKX, key: "blofin", name: "BloFin", since: "2024-04-03", worth_chf: 60, put_in_chf: null, deposited_chf: 300,
@@ -50,7 +50,7 @@ test("money that moved between the owner's own places is told apart", () => {
 test("the explanation lists what the trading made and keeps unknown as unknown", () => {
   const figures = explanationFigures({
     realised_pnl_chf: 50, trading_fees_chf: -5, funding_fees_chf: -120, fills: 195,
-    closed_positions: 24, liquidated_positions: 6, unexplained_chf: null, rate_unanswered: true,
+    closed_positions: 24, liquidated_positions: 6, unexplained_chf: null,
   });
   assert.deepEqual(figures, [
     { label: "Realised profit and loss", amount: 50 },
@@ -61,7 +61,7 @@ test("the explanation lists what the trading made and keeps unknown as unknown",
 });
 
 test("the trading summary counts closed positions and the ones liquidated", () => {
-  const base = { realised_pnl_chf: 0, trading_fees_chf: 0, funding_fees_chf: 0, fills: 0, unexplained_chf: 0, rate_unanswered: false };
+  const base = { realised_pnl_chf: 0, trading_fees_chf: 0, funding_fees_chf: 0, fills: 0, unexplained_chf: 0 };
   assert.equal(tradingSummary({ ...base, closed_positions: 24, liquidated_positions: 6 }), "24 closed positions, 6 liquidated");
   assert.equal(tradingSummary({ ...base, closed_positions: 1, liquidated_positions: 0 }), "1 closed position");
 });

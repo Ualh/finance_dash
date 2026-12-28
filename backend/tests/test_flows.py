@@ -502,6 +502,20 @@ class TestAPriceSourceThatDoesNotAnswer:
         assert place["unpriced"] == [{"coin": "OBSCURE", "amount": -500.0, "day": "2024-10-08"}]
         assert (place["put_in_chf"], place["profit_chf"], place["profit_at_least_chf"]) == (None, None, -60.0)
 
+    def test_a_coin_no_market_prices_is_not_said_to_be_priced_later_while_the_rate_is_missing_too(self, repo):
+        blofin(repo, withdrawals=[blofin_withdrawal("w1", "OBSCURE", "500", "2024-10-08")])
+
+        place = place_profits(repo, SilentPrices("USD"))["places"][0]
+
+        assert (place["unpriced"], place["unanswered"]) == ([{"coin": "OBSCURE", "amount": -500.0, "day": "2024-10-08"}], [])
+
+    def test_francs_need_no_price_source(self, repo):
+        blofin(repo, deposits=[blofin_deposit("d1", "CHF", "100", "2024-04-03")])
+
+        place = place_profits(repo, SilentPrices("CHF", "USD"))["places"][0]
+
+        assert (place["put_in_chf"], place["unanswered"]) == (100.0, [])
+
     def test_deposits_none_of_which_has_a_price_have_an_unknown_total_and_no_withdrawal_is_zero(self, repo):
         blofin(repo, deposits=[blofin_deposit("d1", "SOL", "1", "2024-04-03")])
 
@@ -513,11 +527,11 @@ class TestAPriceSourceThatDoesNotAnswer:
         blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03")])
         trading(repo)
 
-        silent = place_profits(repo, SilentPrices("USD"))["places"][0]["explanation"]
-        answered = place_profits(repo, FakePrices())["places"][0]["explanation"]
+        silent = place_profits(repo, SilentPrices("USD"))["places"][0]
+        answered = place_profits(repo, FakePrices())["places"][0]
 
-        assert [silent[k] for k in ("realised_pnl_chf", "trading_fees_chf", "funding_fees_chf", "unexplained_chf")] == [None] * 4
-        assert (silent["closed_positions"], silent["rate_unanswered"], answered["rate_unanswered"]) == (2, True, False)
+        assert [silent["explanation"][k] for k in ("realised_pnl_chf", "trading_fees_chf", "funding_fees_chf", "unexplained_chf")] == [None] * 4
+        assert (silent["explanation"]["closed_positions"], silent["explanation_unanswered"], answered["explanation_unanswered"]) == (2, True, False)
 
     def test_the_log_names_the_source_once_whatever_the_number_of_movements(self, repo, caplog):
         blofin(repo, deposits=[blofin_deposit(f"d{i}", "USDT", "5", f"2024-04-0{i}") for i in range(1, 4)])

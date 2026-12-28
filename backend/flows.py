@@ -114,6 +114,10 @@ class Flow:
     transaction: Optional[str] = None  # the chain transaction, where the record gives it
     priced_on: Optional[str] = None  # a deposit matched to a withdrawal: valued on the day it left, as that one is
 
+    @property
+    def valued_on(self) -> str:
+        return self.priced_on or self.day
+
 
 def _is_flow(row: dict, fields: Fields) -> bool:
     return str(row.get(fields.state)) in fields.done and (fields.kind is None or row.get(fields.kind[0]) == fields.kind[1])
@@ -321,17 +325,20 @@ class PutIn:
     unpriced: tuple[Flow, ...]
 
 
-def _chf(flow: Flow, prices: PriceBook) -> Optional[float]:
-    day = date.fromisoformat(flow.priced_on or flow.day)
-    usd, rate = prices.usd_price(flow.coin, day), prices.chf_rate("USD", day)
-    return None if usd is None or rate is None else flow.amount * usd * rate
+def _chf(coin: str, amount: float, day: str, prices: PriceBook) -> Optional[float]:
+    """An amount of a coin or a currency on a day, in CHF; francs are what they are, whatever the prices know."""
+    if coin == "CHF":
+        return amount
+    on = date.fromisoformat(day)
+    usd, rate = prices.usd_price(coin, on), prices.chf_rate("USD", on)
+    return None if usd is None or rate is None else amount * usd * rate
 
 
 def put_in(flows: Iterable[Flow], prices: PriceBook) -> PutIn:
     deposited = withdrawn = 0.0
     unpriced = []
     for flow in flows:
-        value = _chf(flow, prices)
+        value = _chf(flow.coin, flow.amount, flow.valued_on, prices)
         if value is None:
             unpriced.append(flow)
         elif value >= 0:
@@ -357,10 +364,10 @@ def _day_sums(records: list[dict], amount: str, instrument: Optional[str] = None
 def _in_chf(sums: dict[tuple[str, str], float], prices: PriceBook) -> Optional[float]:
     total = 0.0
     for (day, quote), amount in sums.items():
-        usd, rate = prices.usd_price(quote, date.fromisoformat(day)), prices.chf_rate("USD", date.fromisoformat(day))
-        if usd is None or rate is None:
+        value = _chf(quote, amount, day, prices)
+        if value is None:
             return None
-        total += amount * usd * rate
+        total += value
     return round(total, 2)
 
 

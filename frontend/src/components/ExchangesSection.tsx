@@ -6,7 +6,7 @@ import { TRADING_PAGE } from "@/lib/assetClasses";
 import { Change, Mark, Row } from "@/components/PnlList";
 import { formatQuantity, knownChange, placeCoinsDetail, placeCostLine, withPlacesOfFlows, type CoinChange } from "@/lib/coins";
 import { formatChange, formatDay, formatMoney, formatMoneyExact, formatMonthYear } from "@/lib/format";
-import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unansweredFlows, unpricedFlows } from "@/lib/places";
+import { betweenOwnPlaces, explanationFigures, placeChange, placeDetail, tradingSummary, unansweredFlows, unpricedFlows, type UnpricedFlow } from "@/lib/places";
 import type { CryptoPlace, PlaceProfit, PlacesProfitResponse } from "@/lib/types";
 
 /** The profit against what was put in, where the place's flows are stored; else the change since the cost known of its coins. */
@@ -27,6 +27,8 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
   const between = betweenOwnPlaces(place);
   const currentYear = new Date().getUTCFullYear();
   const unanswered = unansweredFlows(place);
+  const described = (flow: UnpricedFlow) =>
+    `${formatQuantity(flow.quantity)} ${flow.coin} ${flow.direction} on ${formatDay(flow.day, currentYear)}`;
   return (
     <>
       <p>
@@ -44,17 +46,13 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
       </p>
       {unpricedFlows(place).map((flow) => (
         <p key={`${flow.coin}-${flow.day}`}>
-          No market prices {formatQuantity(flow.quantity)} {flow.coin} {flow.direction} on {formatDay(flow.day, currentYear)}, so
-          what was put in is unknown.
+          No market prices {described(flow)}, so what was put in is unknown.
         </p>
       ))}
       {unanswered.length > 0 && (
         <p>
           A price source did not answer, so what was put in is unknown: try again later. Without a price:{" "}
-          {unanswered
-            .map((flow) => `${formatQuantity(flow.quantity)} ${flow.coin} ${flow.direction} on ${formatDay(flow.day, currentYear)}`)
-            .join(", ")}
-          .
+          {unanswered.map(described).join(", ")}.
         </p>
       )}
       {place.from_other_places_chf === null && <p>How much of it moved between your own accounts is unknown.</p>}
@@ -71,7 +69,7 @@ const PlaceDetails: React.FC<{ place: PlaceProfit }> = ({ place }) => {
               {figure.label} {figure.amount === null ? "unknown" : <Change amount={figure.amount} />}
             </p>
           ))}
-          {place.explanation.rate_unanswered && (
+          {place.explanation_unanswered && (
             <p>A price source did not answer for the figures shown as unknown: try again later.</p>
           )}
           <p>Already inside the profit, not added to it.</p>
