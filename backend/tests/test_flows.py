@@ -17,6 +17,7 @@ from backend.api import app
 from backend.database import SQLiteRepository
 from backend.flows import Flow
 from backend.place_profit import place_profits
+from backend.tests.rate_site import ANSWERS_WITHOUT_RATES, rate_site, usd_in_chf
 
 USD_CHF = 0.9
 PRICES_USD = {"SOL": 100.0}  # every stablecoin is one USD; a coin not here has no market price
@@ -612,3 +613,42 @@ class TestApi:
         assert (place["unanswered"], place["unpriced"]) == ([{"coin": "USDT", "amount": 70.0, "day": "2024-04-04"}], [])
         # The transfer is not money from outside, so what came from outside is still known.
         assert body["external_put_in_chf"] == 27.0
+
+
+class TestTheRateSiteAnswersWithoutRates:
+
+    @pytest.fixture
+    def exchanges(self, client):
+        """OKX's one deposit has its day's rate saved; BloFin's second one has not."""
+        repo = app.state.repository
+        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "USDT", "amt": "90", "state": "2", "day": "2024-02-27"}], "depId", "day")
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2024-04-03"), blofin_deposit("d2", "USDT", "40", "2024-04-09")])
+        repo.upsert_holding("okx", "api", "crypto", 22.4, "OKX Trading USDT")
+        repo.upsert_holding("blofin", "api", "crypto", 70.0, "BloFin Funding USDT")
+        repo.put_fx_rates([("USD", "CHF", day, USD_CHF, "frankfurter") for day in ("2024-02-27", "2024-04-03")])
+        return repo
+
+    @pytest.mark.parametrize("body", ANSWERS_WITHOUT_RATES.values(), ids=ANSWERS_WITHOUT_RATES.keys())
+    def test_the_page_answers_and_names_the_deposit_it_could_not_price_and_keeps_nothing_of_the_answer(self, client, exchanges, body):
+        with rate_site(body):
+            response = client.get("/crypto/places/profit")
+
+        assert response.status_code == 200
+        places = {p["key"]: p for p in response.json()["places"]}
+        assert (places["okx"]["put_in_chf"], places["okx"]["profit_chf"]) == (81.0, -58.6)
+        assert (places["blofin"]["deposited_chf"], places["blofin"]["put_in_chf"], places["blofin"]["profit_chf"]) == (90.0, None, None)
+        assert places["blofin"]["unanswered"] == [{"coin": "USDT", "amount": 40.0, "day": "2024-04-09"}]
+        assert (places["blofin"]["unpriced"], response.json()["external_put_in_chf"]) == ([], None)
+        assert exchanges.get_cached_fx_rate("USD", "CHF", "2024-04-09") is None
+
+    def test_the_next_load_asks_again_and_knows_the_figure(self, client, exchanges):
+        def blofin_place() -> dict:
+            return next(p for p in client.get("/crypto/places/profit").json()["places"] if p["key"] == "blofin")
+
+        with rate_site('{"message": "under maintenance"}'):
+            before = blofin_place()
+        with rate_site(usd_in_chf(USD_CHF, "2024-04-09")):
+            after = blofin_place()
+
+        assert (before["put_in_chf"], len(before["unanswered"])) == (None, 1)
+        assert (after["put_in_chf"], after["profit_chf"], after["unanswered"]) == (126.0, -56.0, [])

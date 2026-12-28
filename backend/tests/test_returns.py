@@ -16,6 +16,7 @@ from backend.api import app
 from backend.database import SQLiteRepository
 from backend.history.ibkr import statement_records
 from backend.tests.flex_reports import cash, nav, report, transfer
+from backend.tests.rate_site import ANSWERS_WITHOUT_RATES, rate_site, usd_in_chf
 from backend.tests.test_flows import binance_export, blofin, blofin_deposit, blofin_withdrawal, export_row, store
 
 USD_CHF = 0.5
@@ -427,3 +428,39 @@ class TestPriceRequests:
         assert [account(body, key)["not_known"] for key in ("blofin", "okx")] == ["a price source did not answer: try again later"] * 2
         assert markets.drain_asked() == ["SOLUSDT", "USDCHF"]
         assert repo.get_cached_fx_rate("USD", "CHF", "2020-02-11") is None
+
+
+class TestTheRateSiteAnswersWithoutRates:
+
+    @pytest.mark.parametrize("body", ANSWERS_WITHOUT_RATES.values(), ids=ANSWERS_WITHOUT_RATES.keys())
+    def test_the_page_answers_and_only_the_accounts_that_need_the_missing_rate_are_not_known(self, client, repo, body):
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2018-04-03")])
+        store(repo, "okx", "deposits", [{"depId": "a", "ccy": "USDT", "amt": "100", "state": "2", "day": "2018-05-01"}],
+              "depId", "day")
+        ibkr(repo, cash("2018-04-03", 1000.0, currency="USD"), nav("2018-04-30", 1000.0, currency="USD"))
+        repo.put_fx_rates([("USD", "CHF", "2018-05-01", USD_CHF, "frankfurter")])
+        worth(repo, "blofin", 60.0)
+        worth(repo, "okx", 60.0)
+        worth(repo, "ibkr", 1000.0, asset_class="stock")
+
+        with rate_site(body):
+            response = client.get("/returns")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert account(body, "blofin")["not_known"] == "a price source did not answer: try again later"
+        assert account(body, "ibkr")["not_known"] == "a price source did not answer: try again later"
+        assert (account(body, "okx")["put_in_chf"], account(body, "okx")["gain_chf"]) == (50.0, 10.0)
+        assert repo.get_cached_fx_rate("USD", "CHF", "2018-04-03") is None
+
+    def test_the_next_load_asks_again_and_knows_the_return(self, client, repo):
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "100", "2018-04-03")])
+        worth(repo, "blofin", 60.0)
+
+        with rate_site('{"message": "under maintenance"}'):
+            before = account(client.get("/returns").json(), "blofin")
+        with rate_site(usd_in_chf(USD_CHF, "2018-04-03")):
+            after = account(client.get("/returns").json(), "blofin")
+
+        assert (before["put_in_chf"], before["gain_chf"]) == (None, None)
+        assert (after["put_in_chf"], after["gain_chf"], after["not_known"]) == (50.0, 10.0, None)

@@ -35,13 +35,18 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-class _ReachablePrices:
+class ReachablePrices:
     """A price book whose source may be down: a price it does not answer for is None, and is counted as a miss."""
 
     def __init__(self, prices: PriceBook) -> None:
         self._prices = prices
         self._misses = 0
         self._logged: set[str] = set()
+
+    @property
+    def unanswered(self) -> bool:
+        """Whether any price asked for so far went unanswered."""
+        return self._misses > 0
 
     def _ask(self, name: str, ask: Callable[[], Optional[float]]) -> Optional[float]:
         try:
@@ -99,7 +104,7 @@ def _named(flows: list[flows_module.Flow]) -> list[dict]:
     return [{"coin": f.coin, "amount": f.amount, "day": f.day} for f in flows]
 
 
-def _explanation(repo: SQLiteRepository, prices: _ReachablePrices, place: str,
+def _explanation(repo: SQLiteRepository, prices: ReachablePrices, place: str,
                  profit: Optional[float]) -> tuple[Optional[dict], bool]:
     """What the place's trading made, and whether a figure of it is missing because a price source did not answer."""
     explain = EXPLANATIONS.get(place)
@@ -113,7 +118,7 @@ def _explanation(repo: SQLiteRepository, prices: _ReachablePrices, place: str,
     return {**trading, "unexplained_chf": unexplained}, unanswered
 
 
-def _place(repo: SQLiteRepository, prices: _ReachablePrices, place: str, flows: list[flows_module.Flow],
+def _place(repo: SQLiteRepository, prices: ReachablePrices, place: str, flows: list[flows_module.Flow],
            trading: set[str]) -> dict:
     money = flows_module.put_in(flows, prices)
     worth = _worth(repo, place)
@@ -142,7 +147,7 @@ def _place(repo: SQLiteRepository, prices: _ReachablePrices, place: str, flows: 
 
 def place_profits(repo: SQLiteRepository, prices: PriceBook) -> dict:
     """Every place with flows, and the money put in from outside all of them (a transfer between them counted once)."""
-    reachable = _ReachablePrices(prices)
+    reachable = ReachablePrices(prices)
     by_place = flows_module.place_flows(repo)
     everything = [f for flows in by_place.values() for f in flows]
     trading = repo.trading_sources()

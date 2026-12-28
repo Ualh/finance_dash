@@ -32,3 +32,4 @@ Preconditions:
 
 - The account's profit-and-loss line, the put-in from real deposits and a stock's cost need the stored Flex history of a real IBKR account. Report them as not verified.
 - Match a row by its first word; its accessible name carries the amounts.
+- With a stored IBKR history in dollars and no saved rate (the default here: outbound HTTP goes to a dead proxy), `Put in` is left out and the page says `A price source did not answer, so what was put in and what some stocks cost are unknown: try again later.`; `$S api $RUN GET /stocks/holdings` shows `unanswered: true`. The seed stores no history: write one into the scratch database with `backend.history.ibkr.statement_records` and `save_history_batch`, invented amounts only.

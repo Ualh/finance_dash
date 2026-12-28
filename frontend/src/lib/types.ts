@@ -216,6 +216,8 @@ export interface PnlResponse {
   status: "ok" | "cost_unknown" | "no_price";
   /** Oldest first. */
   points: PnlPoint[];
+  /** The IBKR account's and its stocks' lines: a rate was not answered by its source, so a figure or a month is missing. */
+  unanswered?: boolean;
 }
 
 /** What an exchange's trading made, in CHF; null where a day's rate is missing. Already inside the profit, never added to it. */
@@ -403,6 +405,8 @@ export interface StocksResponse {
   stocks: StockPosition[];
   /** When the stocks held were last read (ISO, UTC). */
   synced_at: string | null;
+  /** A rate was not answered by its source, so a figure is null that a later load can know. */
+  unanswered: boolean;
 }
 
 /** What one asset pays, as a monthly average over the months its history covers. */

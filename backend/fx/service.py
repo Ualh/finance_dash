@@ -15,6 +15,10 @@ FRANKFURTER_BASE = "https://api.frankfurter.dev/v1"
 SUPPORTED_QUOTES = {"CHF", "USD"}
 
 
+class RatesNotAnswered(requests.RequestException):
+    """The rate website answered, but not with the rates asked for: a source that did not answer, not a currency without rates."""
+
+
 class FrankfurterClient:
     def __init__(self, base_url: str = FRANKFURTER_BASE, timeout: int = 10) -> None:
         self._base_url = base_url.rstrip("/")
@@ -34,13 +38,22 @@ class FrankfurterClient:
 
 
     def fetch_series(self, base: str, quote: str, start: str, end: str) -> dict[str, float]:
-        """Daily rates between two days, keyed by publication day; empty when the ECB does not quote `base`."""
+        """Daily rates between two days, keyed by publication day; empty when the ECB does not quote `base`.
+
+        An answer that holds no rate is not that: it raises `RatesNotAnswered`, so nothing is kept of it.
+        """
         resp = requests.get(f"{self._base_url}/{start}..{end}", params={"base": base, "symbols": quote},
                             timeout=self._timeout)
         if resp.status_code == 404:
             return {}
         resp.raise_for_status()
-        return {day: float(rates[quote]) for day, rates in resp.json()["rates"].items() if quote in rates}
+        try:
+            series = {day: float(rates[quote]) for day, rates in resp.json()["rates"].items() if quote in rates}
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise RatesNotAnswered(f"the rate website's answer for {base}->{quote} holds no rates: {exc!r}") from exc
+        if not series:
+            raise RatesNotAnswered(f"the rate website's answer for {base}->{quote} holds no rate")
+        return series
 
 
 def get_fx_rate(repo: SQLiteRepository, base: str, quote: str, client: Optional[FrankfurterClient] = None) -> dict:

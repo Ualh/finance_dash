@@ -565,6 +565,12 @@ own. When the trades explain less than is held (shares transferred in, a split),
 difference is "Not in history", as for coins; with any share transfer stored, what was put in
 is unknown and the account has no line.
 
+An account whose base currency is not the franc needs the ECB rate of each day (Frankfurter), saved once
+known. When it is not saved yet and the rate website cannot be reached, or answers without rates, the page
+still answers: the worth and the cash show, what was put in and what each stock cost read unknown (never zero, never
+a guessed rate), a line shows the months whose rate is saved, and the page says a price source did not answer;
+the next load asks again. A rate the website answered that it does not publish is not blamed on it.
+
 ### Overview page (the main view)
 
 `/` opens on the money laid out the Rich Dad Poor Dad way: an asset puts money in your pocket, a

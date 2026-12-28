@@ -5,6 +5,7 @@ import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YA
 import { toPnlCurve, zeroOffset, type CoinChange, type PnlCurvePoint } from "@/lib/coins";
 import { curveAxis } from "@/lib/curve";
 import { formatChange, formatMoney, formatMonthLong, formatMonthShort, formatYear } from "@/lib/format";
+import { unansweredLineNote } from "@/lib/stocks";
 import type { PnlResponse } from "@/lib/types";
 
 /** The pieces the Crypto and Stocks pages share: a coin's or stock's row, its mark, and its profit-and-loss line. */
@@ -190,8 +191,9 @@ export const PnlGraph: React.FC<{
   const note = "pb-2 text-xs text-slate-500 dark:text-slate-400";
   if (error) return <p className={clsx(note, "text-red-600 dark:text-red-400")}>{error}</p>;
   if (!pnl) return <div className="mb-2 h-36 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-900" aria-label="Loading graph" />;
-  if (pnl.status !== "ok") return <p className={note}>{noLine[pnl.status]}</p>;
-  if (pnl.points.length < 2) return <p className={note}>Too little history for a line yet.</p>;
+  const unanswered = unansweredLineNote(pnl);
+  if (pnl.status !== "ok") return <p className={note}>{unanswered ?? noLine[pnl.status]}</p>;
+  if (pnl.points.length < 2) return <p className={note}>{unanswered ?? "Too little history for a line yet."}</p>;
 
   const points = toPnlCurve(pnl.points);
   return (
@@ -205,6 +207,7 @@ export const PnlGraph: React.FC<{
         tooltip={(point) => <PnlTooltip point={point} costLabel={costLabel} />}
         className="h-36 w-full"
       />
+      {unanswered && <p className={note}>{unanswered}</p>}
     </figure>
   );
 };
