@@ -76,6 +76,11 @@ export class ApiClient {
     return handleResponse<StocksResponse>(response);
   }
 
+  /** Where a stock's logo is served, for one that `has_logo`. */
+  stockLogoUrl(symbol: string): string {
+    return this.url(`stocks/${encodeURIComponent(symbol)}/logo`);
+  }
+
   /** The IBKR account's worth minus the money put in, over time. */
   async getStocksPnl(): Promise<PnlResponse> {
     const response = await fetch(this.url("stocks/pnl"));

@@ -28,6 +28,7 @@ from .overview import build_overview, exported_note
 from .place_profit import place_profits
 from .returns import account_returns
 from .snapshots import account_classes, monthly_history, record_snapshot
+from .stock_logos import find_logos
 from .stocks import Account, account_pnl, load_account, put_in, stock_pnl, stock_positions
 from .spending import recent_spending
 from .sync.engine import run_sync_all, shown_failure_reason
@@ -43,6 +44,7 @@ async def lifespan(_: FastAPI):
     repository = SQLiteRepository(config.database_file)
     repository.initialise_schema()
     app.state.repository = repository
+    app.state.stock_logos = config.stock_logos
     yield
     repository.close()
 
@@ -311,7 +313,8 @@ def stocks(repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> dict:
     worth = _ibkr_worth(repo)
     held = round(sum(p["worth_chf"] for p in positions), 2)
     money_put_in = put_in(account)
-    listed = stock_positions(positions, account)
+    logos = find_logos(app.state.stock_logos, positions)
+    listed = [{**stock, "has_logo": stock["conid"] in logos} for stock in stock_positions(positions, account)]
     return {
         "account": {"worth_chf": worth, "put_in_chf": money_put_in,
                     "cash_chf": None if worth is None else round(worth - held, 2)},
@@ -343,6 +346,18 @@ def stock_profit_and_loss(symbol: str, repo: Annotated[SQLiteRepository, Depends
     position = stock_positions([held], account)[0]
     line = stock_pnl(position, account, held["synced_at"], _today())
     return {**line, "unanswered": account.unanswered}
+
+
+@app.get("/stocks/{symbol}/logo")
+def stock_logo(symbol: str, repo: Annotated[SQLiteRepository, Depends(get_repository)]) -> FileResponse:
+    """One held stock's logo, from the files on this machine (`backend.stock_logos`)."""
+    held = [p for p in repo.list_stock_positions() if p["symbol"] == symbol.upper()][:1]
+    file = next(iter(find_logos(app.state.stock_logos, held).values()), None)
+    if file is None:
+        raise HTTPException(404, f"No logo for {symbol.upper()}")
+    # The files come from outside: opened on its own, an SVG must not run a script as this app.
+    return FileResponse(file, headers={"Cache-Control": "max-age=86400", "X-Content-Type-Options": "nosniff",
+                                       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
 
 
 @app.get("/freshness")

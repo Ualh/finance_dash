@@ -27,7 +27,7 @@ const StockRow: React.FC<{ stock: StockPosition }> = ({ stock }) => {
   const story = storyLine(stock);
   return (
     <Row
-      mark={<Mark icon={null} letter={stock.asset.charAt(0)} />}
+      mark={<Mark icon={stock.has_logo ? api.stockLogoUrl(stock.asset) : null} letter={stock.asset.charAt(0)} />}
       name={stock.asset}
       detail={stockDetail(stock.quantity, stock.category)}
       worth={stock.worth_chf}
