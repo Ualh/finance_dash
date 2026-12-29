@@ -22,7 +22,7 @@ from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Optional
 
-from backend import coinex, swissborg
+from backend import coinex, crypto_com, swissborg
 from backend.database import SQLiteRepository
 from backend.income import READERS, Income
 from backend.sources.bitcoin_wallets import SOURCE as WALLETS
@@ -48,6 +48,7 @@ UNKNOWN_INCOME = {
     "mexc": "MEXC's income cannot be worked out from what is stored.",
     "blofin": "BloFin's income cannot be worked out from what is stored.",
     coinex.SOURCE: "CoinEx's income cannot be worked out from its export.",
+    crypto_com.SOURCE: "Crypto.com's income cannot be worked out from its export.",
     swissborg.SOURCE: "SwissBorg's income cannot be worked out from its statement.",
     "ibkr": "IBKR's income cannot be worked out from what is stored.",
     WALLETS: "Bitcoin in a wallet pays no income the app reads.",
@@ -55,7 +56,7 @@ UNKNOWN_INCOME = {
 }
 MANUAL_INCOME = "It is not tracked for a holding typed in by hand."
 # Accounts read from a ledger the owner exports: the page lists each coin they hold and says which count as zero.
-EXPORTED_ACCOUNTS = {account.source: account for account in (coinex.ACCOUNT, swissborg.ACCOUNT)}
+EXPORTED_ACCOUNTS = {account.source: account for account in (coinex.ACCOUNT, crypto_com.ACCOUNT, swissborg.ACCOUNT)}
 
 
 def exported_note(repo: SQLiteRepository, source: str) -> Optional[str]:

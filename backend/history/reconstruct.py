@@ -99,6 +99,7 @@ from backend.history import bitcoin as bitcoin_history
 from backend.history import bitget as bitget_history
 from backend.history import capital_com as capital_com_history
 from backend.history import coinex as coinex_history
+from backend.history import crypto_com as crypto_com_history
 from backend.history import ibkr as ibkr_history
 from backend.history import kucoin as kucoin_history
 from backend.history import mexc as mexc_history
@@ -116,6 +117,7 @@ logger = logging.getLogger(__name__)
 ASSET_CLASS = {"neon": "cash", "wise": "cash", "binance": "crypto", "bitget": "crypto", "bybit": "crypto",
                "kucoin": "crypto", "okx": "crypto", "mexc": "crypto", "blofin": "crypto", "ibkr": "stock", bitcoin_history.SOURCE: "crypto",
                capital_com_history.SOURCE: "crypto", coinex_history.SOURCE: "crypto",
+               crypto_com_history.SOURCE: "crypto",
                swissborg_history.SOURCE: "crypto"}
 # Quantities this small are rounding left over by the provider, not something held.
 DUST = 1e-9
@@ -811,6 +813,13 @@ def coinex_reconstruction(entries: list[Entry], prices: PriceBook, horizon: Hori
     return _exported_reconstruction(coinex_history.SOURCE, entries, prices, horizon, COINEX_GAP)
 
 
+# --- Crypto.com -----------------------------------------------------------------------------
+
+def crypto_com_reconstruction(entries: list[Entry], prices: PriceBook, horizon: Horizon) -> Reconstruction:
+    """Each month-end's coins as the app export adds them up, from the month of its first row."""
+    return _exported_reconstruction(crypto_com_history.SOURCE, entries, prices, horizon)
+
+
 # --- SwissBorg ------------------------------------------------------------------------------
 
 def swissborg_reconstruction(entries: list[Entry], prices: PriceBook, horizon: Horizon) -> Reconstruction:
@@ -1178,6 +1187,8 @@ def rebuild(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: O
         blofin_reconstruction("blofin" in repo.list_sources(), horizons["blofin"]),
         coinex_reconstruction(coinex_history.stored_entries(repo), exported_prices(coinex_history.SOURCE),
                               horizons[coinex_history.SOURCE]),
+        crypto_com_reconstruction(crypto_com_history.stored_movements(repo), exported_prices(crypto_com_history.SOURCE),
+                                  horizons[crypto_com_history.SOURCE]),
         swissborg_reconstruction(swissborg_history.stored_entries(repo), exported_prices(swissborg_history.SOURCE),
                                  horizons[swissborg_history.SOURCE]),
         wise_reconstruction(repo.list_history_records("wise", "activities"), prices, horizons["wise"]),
@@ -1286,6 +1297,13 @@ def rebuild_coinex(repo: SQLiteRepository, prices: Optional[PriceBook] = None, t
     """Replace only CoinEx's reconstructed past, from its stored export. Importing an export runs it."""
     return _rebuild_exported(repo, coinex_history.SOURCE, coinex_history.stored_entries(repo), coinex_reconstruction,
                              prices, today)
+
+
+def rebuild_crypto_com(repo: SQLiteRepository, prices: Optional[PriceBook] = None,
+                       today: Optional[date] = None) -> str:
+    """Replace only Crypto.com's reconstructed past, from its stored export. Importing an export runs it."""
+    return _rebuild_exported(repo, crypto_com_history.SOURCE, crypto_com_history.stored_movements(repo),
+                             crypto_com_reconstruction, prices, today)
 
 
 def rebuild_swissborg(repo: SQLiteRepository, prices: Optional[PriceBook] = None,

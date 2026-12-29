@@ -1,4 +1,4 @@
-"""An account read from a ledger the owner exports by hand and imports: CoinEx, SwissBorg.
+"""An account read from a ledger the owner exports by hand and imports: CoinEx, Crypto.com, SwissBorg.
 
 Importing stores the ledger whole, replacing the one imported before: a ledger exported after the account was emptied
 brings it to zero. Each coin held after the ledger's last row is a holding of the account's source, valued at

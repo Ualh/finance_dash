@@ -27,6 +27,8 @@ Beside the exchange places, `account_flows` reads every other account whose depo
   Binance is not such an account: its API leaves out recurring card buys and P2P.
 - **KuCoin**, from its ledger proven whole (ADR 0017): its deposits, and its withdrawals less their fee.
 - **CoinEx**, from its exported balance history: its deposits and withdrawals; a withdrawal fee is a cost.
+- **Crypto.com**, from its app export: the francs each purchase took, and its withdrawals. The export gives a
+  withdrawal with its fee inside; the deposit that records the same transaction says what arrived, and the rest is the fee.
 - **The Bitcoin wallets**, from their confirmed movements: each one into or out of a wallet, with its transaction.
 
 A transfer whose transaction both sides record (a Binance withdrawal and the wallet movement it became) is linked by
@@ -47,6 +49,7 @@ from backend.history import bitcoin as bitcoin_history
 from backend.history import blofin as blofin_history
 from backend.history import capital_com as capital_com_history
 from backend.history import coinex as coinex_history
+from backend.history import crypto_com as crypto_com_history
 from backend.history import kucoin as kucoin_history
 from backend.history.balances import stored_ledger
 from backend.history.reconstruct import PriceBook, _crypto_deposit, _crypto_withdrawal, _paid_from_balance, stored_export
@@ -223,6 +226,20 @@ def _coinex_flows(repo: SQLiteRepository) -> list[Flow]:
             if entry.operation in COINEX_FLOWS]
 
 
+def _crypto_com_flows(repo: SQLiteRepository, binance: list[Flow]) -> list[Flow]:
+    """Crypto.com's purchases as the francs they took, and its withdrawals as what arrived where that is recorded."""
+    arrived = {(f.transaction, f.coin): f.amount for f in binance if f.transaction and f.amount > 0}
+    flows = []
+    for move in crypto_com_history.stored_movements(repo):
+        if move.paid_chf is not None:
+            flows.append(Flow(crypto_com_history.SOURCE, move.day, "CHF", float(move.paid_chf)))
+            continue
+        left = float(-move.change)
+        sent = min(arrived.get((move.transaction, move.coin), left), left)
+        flows.append(Flow(crypto_com_history.SOURCE, move.day, move.coin, -sent, left - sent, transaction=move.transaction))
+    return flows
+
+
 def _wallet_flows(repo: SQLiteRepository) -> list[Flow]:
     """Each confirmed movement into or out of a Bitcoin wallet, with its transaction."""
     flows = []
@@ -293,7 +310,7 @@ def account_flows(repo: SQLiteRepository) -> dict[str, list[Flow]]:
     binance, whole = _binance_flows(repo)
     own = {place: _flows(repo, place) for place in PLACES}
     own |= {kucoin_history.SOURCE: _kucoin_flows(repo), coinex_history.SOURCE: _coinex_flows(repo),
-            bitcoin_history.SOURCE: _wallet_flows(repo)}
+            crypto_com_history.SOURCE: _crypto_com_flows(repo, binance), bitcoin_history.SOURCE: _wallet_flows(repo)}
     if whole:
         own[BINANCE] = binance
     own = {place: flows for place, flows in own.items() if flows}
