@@ -7,8 +7,8 @@ Two halves meet here:
   moved (bought, converted, deposited, withdrawn, rewards) and keeps what the coins cost in CHF,
   at average cost:
   - money from outside is counted at what it was worth that day: a card buy at the CHF it took
-    (ECB rate for another currency), a fiat deposit at its amount, a coin deposit at its month
-    close;
+    (ECB rate for another currency), a fiat deposit at its amount, a coin deposit at what
+    Crypto.com's export proves it cost when both record its transaction, else at its month close;
   - a swap (Convert, Auto-Invest, Dual Investment, trade, dust, token swap) hands the cost of
     what left to what came in;
   - a withdrawal or a sale takes its share of the cost out; rewards come in at no cost; what each
@@ -37,6 +37,7 @@ from typing import Optional
 
 from backend.assets import binance_asset
 from backend.database import SQLiteRepository
+from backend.history import crypto_com
 from backend.months import month_end, month_ends
 from backend.history.reconstruct import (
     DUST,
@@ -91,9 +92,14 @@ def _day(flow: Flow) -> date:
     return date.fromisoformat(flow.at[:10])
 
 
+# (chain transaction, coin) -> what the coins of that deposit cost in CHF where they were bought.
+HandedCosts = dict[tuple[str, str], float]
+
+
 class _Ledger:
-    def __init__(self, prices: PriceBook) -> None:
+    def __init__(self, prices: PriceBook, handed: Optional[HandedCosts] = None) -> None:
         self.prices = prices
+        self.handed = handed or {}
         self.coins: dict[str, CoinHistory] = {}
         # Binance's withdrawal id -> how much of what left the history held, and the cost that left with it.
         self.withdrawals: dict[str, tuple[float, float]] = {}
@@ -144,6 +150,9 @@ class _Ledger:
         if flow.dataset == "fiat_deposits":
             return self.fiat_chf(row["fiatCurrency"], _num(row, "amount"), day)
         if flow.dataset == "deposits":
+            bought_for = self.handed.get((row.get("txId") or "", row["coin"]))
+            if bought_for is not None:
+                return bought_for
             return self.market_chf(binance_asset(row["coin"]), _num(row, "amount"), day)
         if flow.dataset == "dividends" and not flow.swap:
             return 0.0
@@ -175,9 +184,10 @@ class _Ledger:
 MonthEnds = dict[date, dict[str, tuple[float, float]]]  # month end -> asset -> (quantity, cost_chf)
 
 
-def _replay(records: dict[str, list[dict]], prices: PriceBook, stop: Optional[date] = None) -> tuple[_Ledger, MonthEnds]:
+def _replay(records: dict[str, list[dict]], prices: PriceBook, stop: Optional[date] = None,
+            handed: Optional[HandedCosts] = None) -> tuple[_Ledger, MonthEnds]:
     """Walk every stored flow; with `stop`, note each coin seen so far at every month end before it."""
-    ledger = _Ledger(prices)
+    ledger = _Ledger(prices, handed)
     flows = binance_flows(records)
     ends = month_ends(_day(flows[0]), stop) if flows and stop else []
     noted: MonthEnds = {}
@@ -209,12 +219,13 @@ def coin_histories(records: dict[str, list[dict]], prices: PriceBook) -> list[di
     return _history_rows(ledger)
 
 
-def coin_month_ends(records: dict[str, list[dict]], prices: PriceBook, today: date) -> list[dict]:
+def coin_month_ends(records: dict[str, list[dict]], prices: PriceBook, today: date,
+                    handed: Optional[HandedCosts] = None) -> list[dict]:
     """Every coin at each month end before `today`'s month, from its first flow on: held, cost, and worth.
 
     The worth is the quantity at that month's close; None when no market or rate prices it then.
     """
-    _, noted = _replay(records, prices, stop=today.replace(day=1))
+    _, noted = _replay(records, prices, stop=today.replace(day=1), handed=handed)
     rows = []
     for end, coins in noted.items():
         usd_chf = prices.chf_rate("USD", end)
@@ -229,9 +240,10 @@ def coin_month_ends(records: dict[str, list[dict]], prices: PriceBook, today: da
 def rebuild_coins(repo: SQLiteRepository, prices: Optional[PriceBook] = None, today: Optional[date] = None) -> str:
     """Replace every coin's story, its month ends and its withdrawals' cost with ones rebuilt from the stored history."""
     records, prices = binance_history(repo), prices or MarketPrices(repo)
-    ledger, _ = _replay(records, prices)
+    handed = crypto_com.withdrawn_costs(crypto_com.stored_movements(repo))
+    ledger, _ = _replay(records, prices, handed=handed)
     histories = _history_rows(ledger)
-    months = coin_month_ends(records, prices, today or datetime.now(timezone.utc).date())
+    months = coin_month_ends(records, prices, today or datetime.now(timezone.utc).date(), handed)
     repo.replace_coin_history(histories, months, _withdrawal_rows(ledger))
     return f"coins: {len(histories)} with a Binance history"
 

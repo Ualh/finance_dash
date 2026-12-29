@@ -504,6 +504,20 @@ exported and imported again, and those days keep it (a recorded snapshot is neve
 after the import, as a reminder to export again. See
 `docs/adr/0014-coinex-from-its-balance-history-export.md`.
 
+### Crypto.com (from its app export)
+
+Crypto.com is read from the CSV its phone app exports: Accounts › History › Export, "Crypto Wallet", **from the account's
+first day** on. Keep the file outside the repository and import it on the machine that holds the database:
+
+```bash
+.venv/bin/python -m backend.crypto_com crypto_transactions_record.csv
+```
+
+It reads purchases paid in CHF and withdrawals, and refuses the file, naming the row, at any other kind. A withdrawal and
+the Binance deposit with the same chain transaction are one transfer: the deposit then costs what was paid at Crypto.com,
+and the money put in is the francs paid, counted once. An import replaces the export imported before, whole. See
+`docs/adr/0027-crypto-com-from-its-app-export.md`.
+
 ### SwissBorg (from its account statement)
 
 SwissBorg has no API, so SwissBorg is read from the account statement its mobile app exports: Profile › Account
@@ -831,8 +845,9 @@ finance_dash/
 │   ├── fx/              # FX rate service
 │   ├── sources/         # Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise, IBKR adapters and the Bitcoin wallets reader
 │   ├── coinex/          # CoinEx from its balance history export (python -m backend.coinex <file>)
+│   ├── crypto_com/      # Crypto.com from its app export (python -m backend.crypto_com <file>)
 │   ├── swissborg/       # SwissBorg from its account statement (python -m backend.swissborg <file>)
-│   ├── exported_account.py # What CoinEx and SwissBorg share: an account imported from a ledger file
+│   ├── exported_account.py # What CoinEx, Crypto.com and SwissBorg share: an account imported from a ledger file
 │   ├── sync/            # Sync engine (automatic sources)
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
