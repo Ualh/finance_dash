@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { useApiClient } from "@/hooks/useApiClient";
 import { DataState } from "@/components/DataState";
 import { formatChange, formatMoney, formatMonthYear } from "@/lib/format";
-import { METHOD, RATES, accountParts, coverageLine, movesLine, returnFigure, type ReturnFigure } from "@/lib/returns";
+import { METHOD, RATES, accountParts, assumedLine, coverageLine, movesLine, returnFigure, splitClosed, type ReturnFigure } from "@/lib/returns";
 import type { AccountReturn, ReturnsResponse } from "@/lib/types";
 
 const MUTED = "text-slate-500 dark:text-slate-400";
@@ -64,6 +64,11 @@ const AccountRow: React.FC<{ account: AccountReturn; currency: string }> = ({ ac
             </div>
           ))}
           {account.since && <p className={MUTED}>Since {formatMonthYear(account.since)}.</p>}
+          {account.assumed && (
+            <p className={MUTED}>
+              <span className="font-medium">Assumed</span>: {account.assumed}.
+            </p>
+          )}
           {Math.abs(own) >= 0.5 && (
             <p className={MUTED}>
               {own > 0
@@ -76,6 +81,29 @@ const AccountRow: React.FC<{ account: AccountReturn; currency: string }> = ({ ac
     </li>
   );
 };
+
+const Row: React.FC<{ account: AccountReturn; currency: string }> = ({ account, currency }) =>
+  account.not_known ? (
+    <NotKnownRow account={account} money={(amount) => formatMoney(amount, currency)} />
+  ) : (
+    <AccountRow account={account} currency={currency} />
+  );
+
+/** The accounts that hold nothing any more, folded under one line: what they gained or lost is in the total. */
+const ClosedRows: React.FC<{ accounts: AccountReturn[]; currency: string }> = ({ accounts, currency }) => (
+  <li>
+    <details className="py-3">
+      <summary className="cursor-pointer text-sm font-medium text-slate-800 dark:text-slate-100">
+        Closed or emptied ({accounts.length})
+      </summary>
+      <ul aria-label="Closed or emptied accounts" className="mt-1 divide-y divide-slate-100 pl-4 dark:divide-slate-800/70">
+        {accounts.map((account) => (
+          <Row key={account.key} account={account} currency={currency} />
+        ))}
+      </ul>
+    </details>
+  </li>
+);
 
 /** The return over the accounts whose put in is known, then one line per account. */
 export const ReturnsSection: React.FC<{ currency: string }> = ({ currency }) => {
@@ -97,6 +125,8 @@ export const ReturnsSection: React.FC<{ currency: string }> = ({ currency }) => 
 
   const cur = data?._fx?.currency ?? "CHF";
   const money = (amount: number) => formatMoney(amount, cur);
+  const assumed = data && assumedLine(data.total);
+  const { open, closed } = splitClosed(data?.accounts ?? []);
 
   return (
     <section aria-label="Returns" className="space-y-4">
@@ -119,18 +149,16 @@ export const ReturnsSection: React.FC<{ currency: string }> = ({ currency }) => 
                 </p>
               )}
               <p className={clsx("text-xs", MUTED)}>{coverageLine(data.total, money)}</p>
+              {assumed && <p className={clsx("text-xs", MUTED)}>{assumed}</p>}
               {data.total.left_out.length > 0 && (
                 <p className={clsx("text-xs", MUTED)}>Left out, put in not known: {data.total.left_out.join(", ")}.</p>
               )}
             </div>
             <ul aria-label="Return of each account" className="min-w-0 divide-y divide-slate-100 dark:divide-slate-800/70">
-              {data.accounts.map((account) =>
-                account.not_known ? (
-                  <NotKnownRow key={account.key} account={account} money={money} />
-                ) : (
-                  <AccountRow key={account.key} account={account} currency={cur} />
-                )
-              )}
+              {open.map((account) => (
+                <Row key={account.key} account={account} currency={cur} />
+              ))}
+              {closed.length > 0 && <ClosedRows accounts={closed} currency={cur} />}
             </ul>
             <div className={clsx("space-y-1 text-xs md:col-span-2", MUTED)}>
               <p>{METHOD}</p>

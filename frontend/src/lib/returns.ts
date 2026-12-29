@@ -45,6 +45,16 @@ export function coverageLine(total: TotalReturn, money: (amount: number) => stri
   return `Over ${total.counted} of ${total.accounts} accounts: ${money(total.value_chf)} of the ${money(total.all_value_chf)} you hold${share}.`;
 }
 
+/** The counted accounts that rest on something not proven, or null when none does. */
+export function assumedLine(total: TotalReturn): string | null {
+  return total.assumed.length === 0 ? null : `Partly assumed, not proven: ${total.assumed.join(", ")}. Open an account to see what.`;
+}
+
+/** The accounts that can hold something, and those closed or emptied. */
+export function splitClosed(accounts: AccountReturn[]): { open: AccountReturn[]; closed: AccountReturn[] } {
+  return { open: accounts.filter((account) => !account.closed), closed: accounts.filter((account) => account.closed) };
+}
+
 /** What an account's return is made of, the figures that are known; the gain is shown with its sign. */
 export function accountParts(account: AccountReturn): { label: string; amount: number; signed: boolean }[] {
   const parts: [string, number | null][] = [

@@ -149,6 +149,19 @@ known has neither, and says why. The **total return** is over the accounts whose
 and how much of the value they are: a move between two of them is neither put in nor gain.
 _Avoid_: yield, performance, ROI.
 
+**Confirmed move**:
+A deposit or withdrawal no stored record holds, that the owner confirmed (or the francs a stored one really was), kept in
+a file outside the repository. It counts in **Put in** like a stored one, once.
+_Avoid_: manual transaction, correction.
+
+**Closed account**:
+An account with confirmed moves and no holding: a closed exchange, a wallet coins passed through. Worth nothing; what it
+gained or lost is in the total return.
+
+**Assumed** (of an account's return):
+What is taken as true and not proven, in the owner's words, shown with the account and named under the total.
+_Avoid_: estimate.
+
 **Trading**:
 A stored record flagged as trading (`history_records.trading`), so a page can pick trading out from the rest. Every
 record of a **Trading account** is.
