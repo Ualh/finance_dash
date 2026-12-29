@@ -102,7 +102,7 @@ class TestReadExport:
         (bought("2020-02-01 10:00:00", "", "1", "1"), "row 2: the coin is required"),
         (bought("2020-02-01 10:00:00", "USDT", "1", "1", "EUR"), "row 2: a purchase paid in 'EUR', not CHF"),
         ("2020-02-01 10:00:00,Card Cashback,CRO,5,,,CHF,1,1,referral_card_cashback,",
-         "row 2: a 'referral_card_cashback' row of \\+5.000000 CRO is not one"),
+         "row 2: a 'referral_card_cashback' row of \\+5 CRO is not one"),
     ])
     def test_a_row_the_reader_cannot_explain_is_named(self, tmp_path, row, message):
         with pytest.raises(ValueError, match=message):
