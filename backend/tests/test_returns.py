@@ -1,6 +1,7 @@
 """The return of each account and of all of them: the gain against the money put in, and never a guess."""
 from __future__ import annotations
 
+import json
 import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path
@@ -12,12 +13,13 @@ import requests
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
 
+from backend import confirmed_moves
 from backend.api import app
 from backend.database import SQLiteRepository
 from backend.history.ibkr import statement_records
 from backend.tests.flex_reports import cash, nav, report, transfer
 from backend.tests.rate_site import ANSWERS_WITHOUT_RATES, rate_site, usd_in_chf
-from backend.tests.test_flows import binance_export, blofin, blofin_deposit, blofin_withdrawal, export_row, store
+from backend.tests.test_flows import binance_export, binance_withdrawal, blofin, blofin_deposit, blofin_withdrawal, export_row, store
 
 USD_CHF = 0.5
 PRICES_USD = {"SOL": 100.0}
@@ -207,6 +209,63 @@ class TestAnAccount:
 
         line = account(returns(client), "binance")
         assert (line["put_in_chf"], line["gain_chf"], line["not_known"]) == (30.0, 10.0, None)
+
+
+class TestWhatTheOwnerConfirmed:
+
+    def confirm(self, repo, tmp_path, accounts, moves=(), values=()) -> None:
+        path = tmp_path / "moves.json"
+        path.write_text(json.dumps({"accounts": accounts, "moves": list(moves), "values": list(values)}))
+        confirmed_moves.load(repo, path)
+
+    def test_an_account_that_serves_no_history_counts_by_its_confirmed_moves_and_says_what_is_assumed(self, client, repo, tmp_path):
+        store(repo, "binance", "withdrawals", [{**binance_withdrawal("w1", "USDT", "80", "2018-04-03"), "txId": "tx1"}], "id", "day")
+        binance_export(repo, [export_row("2018-04-01", "Deposit", "USDT", "300"), export_row("2018-04-03", "Withdraw", "USDT", "-81")])
+        worth(repo, "binance", 100.0)
+        worth(repo, "bybit", 10.0)
+        self.confirm(repo, tmp_path, [{"key": "bybit", "name": "Bybit", "assumed": "no card payment"}],
+                     [{"account": "bybit", "day": "2018-04-03", "coin": "USDT", "amount": 80, "transaction": "tx1"}])
+
+        body = returns(client)
+
+        line = account(body, "bybit")
+        assert (line["put_in_chf"], line["gain_chf"], line["assumed"], line["closed"]) == (40.0, -30.0, "no card payment", False)
+        assert (body["total"]["put_in_chf"], body["total"]["gain_chf"], body["total"]["assumed"]) == (150.0, -40.0, ["Bybit"])
+        assert body["moves"] == {"between_counted": 1, "with_left_out": 0, "unmatched": 1}
+
+    def test_a_closed_account_comes_last_worth_nothing_and_its_loss_is_in_the_total(self, client, repo, tmp_path):
+        worth(repo, "wise", 50.0, asset_class="cash")
+        blofin(repo, deposits=[blofin_deposit("d1", "SOL", "1", "2018-04-03")])
+        worth(repo, "blofin", 60.0)
+        self.confirm(repo, tmp_path, [{"key": "old", "name": "Old exchange"}],
+                     [{"account": "old", "day": "2018-04-01", "coin": "CHF", "amount": 70},
+                      {"account": "old", "day": "2018-04-03", "coin": "SOL", "amount": -1}])
+
+        body = returns(client)
+
+        assert [a["key"] for a in body["accounts"]] == ["blofin", "wise", "old"]
+        line = account(body, "old")
+        assert (line["name"], line["value_chf"], line["put_in_chf"], line["gain_chf"], line["closed"]) == (
+            "Old exchange", 0.0, 20.0, -20.0, True)
+        assert (body["total"]["put_in_chf"], body["total"]["gain_chf"], body["total"]["assumed"]) == (70.0, -10.0, [])
+
+    def test_a_move_a_record_holds_counts_once_and_a_confirmed_value_stands_for_a_missing_price(self, client, repo, tmp_path):
+        blofin(repo, deposits=[blofin_deposit("d1", "OBSCURE", "5", "2018-04-03"), blofin_deposit("d2", "USDT", "20", "2018-04-04")])
+        worth(repo, "blofin", 60.0)
+        self.confirm(repo, tmp_path, [{"key": "blofin", "name": "BloFin"}],
+                     [{"account": "blofin", "day": "2018-04-05", "coin": "USDT", "amount": 20}],
+                     [{"account": "blofin", "day": "2018-04-03", "coin": "OBSCURE", "amount": 5, "value_chf": 33},
+                      {"account": "blofin", "day": "2018-04-03", "coin": "OBSCURE", "amount": 6, "value_chf": 99}])
+
+        assert account(returns(client), "blofin")["put_in_chf"] == 43.0
+
+    def test_binance_without_its_export_stays_not_known_whatever_is_confirmed(self, client, repo, tmp_path):
+        worth(repo, "binance", 40.0)
+        self.confirm(repo, tmp_path, [{"key": "binance", "name": "Binance"}],
+                     [{"account": "binance", "day": "2018-04-05", "coin": "USDT", "amount": 20}],
+                     [{"account": "binance", "day": "2018-04-05", "coin": "USDT", "amount": 20, "value_chf": 9}])
+
+        assert "export" in account(returns(client), "binance")["not_known"]
 
 
 class TestTheTotal:

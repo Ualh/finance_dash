@@ -576,6 +576,10 @@ export interface AccountReturn {
   return_pct: number | null;
   /** Why the put in is not known; null when it is. */
   not_known: string | null;
+  /** What of the account is taken as true and not proven; null when nothing is. */
+  assumed: string | null;
+  /** True for a closed account or an emptied wallet: it holds nothing, and what it gained or lost still counts. */
+  closed: boolean;
 }
 
 /** The return over the accounts whose put in is known, and how much of what is held they are. */
@@ -592,6 +596,8 @@ export interface TotalReturn {
   value_share_pct: number | null;
   /** The accounts whose put in is not known, by name. */
   left_out: string[];
+  /** The counted accounts something of which is assumed, by name. */
+  assumed: string[];
 }
 
 /** How the counted accounts' deposits and withdrawals stand to the owner's other accounts. */

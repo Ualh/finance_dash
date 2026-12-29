@@ -286,6 +286,33 @@ class TestAccountsWithWholeRecords:
         assert flows.account_flows(repo)["coinex"] == [
             Flow("coinex", "2018-02-14", "USDT", 200.0), Flow("coinex", "2018-05-01", "USDT", -20.0)]
 
+    def test_a_card_payment_counts_what_the_card_paid_where_the_api_records_its_fee(self, repo):
+        binance_export(repo, [export_row("2019-03-11", "Fiat OCBS - Add Fiat and Fees", "CHF", "68.67"),
+                              export_row("2019-03-12", "Deposit", "CHF", "29.43"),
+                              export_row("2019-04-11", "Fiat OCBS - Add Fiat and Fees", "CHF", "9.81")])
+        store(repo, "binance", "fiat_buys", [
+            {"orderNo": f"c{paid}", "fiatCurrency": "CHF", "sourceAmount": str(paid), "totalFee": fee, "cryptoCurrency": "BTC",
+             "obtainAmount": "0.001", "status": "Completed", "paymentMethod": "Card", "day": day}
+            for paid, fee, day in ((70, "1.4", "2019-03-11"), (30, "0.6", "2019-03-12"))], "orderNo", "day")
+
+        assert [(f.day, f.amount) for f in flows.account_flows(repo)["binance"]] == [
+            ("2019-03-11", 70.0), ("2019-03-12", 30.0), ("2019-04-11", 9.81)]
+
+    def test_swissborg_counts_its_deposits_and_what_its_withdrawals_sent_not_its_fees(self, repo):
+        ledger(repo, "swissborg", "account_statement", [
+            ("2018-02-14", "Deposit", "CHF", "200"), ("2018-02-15", "Sell", "CHF", "-200"),
+            ("2018-03-01", "Withdrawal", "USDC", "-20"), ("2018-03-01", "Fee", "USDC", "-1"),
+            ("2018-04-01", "Fee", "USDC", "-0.5")])
+
+        assert flows.account_flows(repo)["swissborg"] == [
+            Flow("swissborg", "2018-02-14", "CHF", 200.0), Flow("swissborg", "2018-03-01", "USDC", -20.0)]
+
+    def test_a_swissborg_statement_stored_before_fees_were_told_apart_gives_no_flow(self, repo):
+        ledger(repo, "swissborg", "account_statement", [("2018-02-14", "Deposit", "CHF", "200"),
+                                                        ("2018-03-01", "Withdrawal", "USDC", "-21")])
+
+        assert "swissborg" not in flows.account_flows(repo)
+
     def test_a_bitcoin_wallet_counts_each_confirmed_movement_in_bitcoin(self, repo):
         wallet_movement(repo, "tx1", 1_000_000, "2020-01-15")
         wallet_movement(repo, "tx2", -250_000, "2020-06-01")

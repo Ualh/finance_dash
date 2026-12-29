@@ -15,8 +15,8 @@ stays unknown, and the Crypto page names it ("Cost known for X of Y").
   Binance withdrawal (`backend.handover`) has the cost that withdrawal took out of Binance's. A currency no rate
   reaches, and a coin deposited from where no record says, has no known cost.
 - Payouts (staking, cashback, rewards) arrive at no cost, as Binance's rewards do.
-- A withdrawal takes its share of the cost out. So does a fee charged on its own: the stored statement keeps it as a
-  withdrawal, and it pays for no coin the cost could pass to.
+- A withdrawal takes its share of the cost out. So does a fee, a withdrawal's or one charged on its own: it pays for no
+  coin the cost could pass to.
 - **Alpha deals** (ADR 0020). A Subscription takes its share of the cost into the coin's deals, and a Redemption brings
   it back in proportion to what was put in; what comes back beyond that was earned, at no cost. The deals' own trades
   and entry fee are stored with no amount: a coin a deal bought that way has no known cost, and a trade of it back into
@@ -41,7 +41,8 @@ from backend.history.balances import Entry
 from backend.history.reconstruct import DUST, MarketPrices, PriceBook
 
 SWISSBORG = swissborg_history.SOURCE
-BUY, SELL, DEPOSIT, PAYOUTS, WITHDRAWAL = "Buy", "Sell", "Deposit", "Payouts", "Withdrawal"
+BUY, SELL, DEPOSIT, PAYOUTS = "Buy", "Sell", "Deposit", "Payouts"
+LEAVES = frozenset({swissborg_history.WITHDRAWAL, swissborg_history.FEE})
 SUBSCRIPTION, REDEMPTION = "Subscription", "Redemption"
 CHF = "CHF"
 CURRENCIES = frozenset({CHF, "EUR", "USD", "GBP"})
@@ -175,7 +176,7 @@ class _Walk:
             self.coin(entry.coin).add(self.deposit(index, entry, change))
         elif entry.operation == PAYOUTS:
             self.coin(entry.coin).add(Part(costed=change))
-        elif entry.operation == WITHDRAWAL:
+        elif entry.operation in LEAVES:
             self.coin(entry.coin).take(-change)
         elif entry.operation == SUBSCRIPTION:
             self.subscribe(entry, -change)

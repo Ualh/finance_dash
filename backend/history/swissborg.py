@@ -9,7 +9,7 @@ How each type of row moves its coin's balance:
 
 - Buy, Payouts and Deposit add the net amount, Sell, Subscription and Withdrawal take the gross amount. A fee charged
   on its own ("Periodic fee", "Alpha entry fee") is a Withdrawal with no gross amount and a negative net: it takes
-  that net.
+  that net. Every fee of a withdrawal is stored as a `FEE` row of its own, so a stored Withdrawal is what was sent.
 - Alpha deals are written twice, so one of the two is left out:
   - A coin bought in an Alpha deal arrives locked with its Buy. Its Redemptions only release it: they add nothing, up
     to what was bought.
@@ -49,6 +49,8 @@ COLUMNS = ("Local time", "Time in UTC", "Type", "Currency", "Gross amount", "Gro
 ADDS_NET = frozenset({"Buy", "Payouts", "Deposit"})
 TAKES_GROSS = frozenset({"Sell", "Subscription", "Withdrawal"})
 REDEMPTION = "Redemption"
+WITHDRAWAL = "Withdrawal"
+FEE = "Fee"  # not a type of the statement: what a stored row of a fee is called
 ENTRY_FEE = "Alpha entry fee"
 INVESTMENT = "Withdrawal for investment"
 INVESTED = re.compile(r"^Investment into ([0-9]+) Shares\b")
@@ -103,6 +105,11 @@ class _Row:
     fee: Decimal
     net: Decimal
     note: str
+
+    @property
+    def is_fee(self) -> bool:
+        """True for a fee charged on its own, which the statement writes as a Withdrawal."""
+        return self.kind == WITHDRAWAL and self.gross == 0 and self.net < 0
 
     def exchanged(self) -> Optional[_Exchanged]:
         """What a Buy came from or a Sell went to, as its note gives it."""
@@ -164,7 +171,7 @@ class _Ledger:
 
     def changes(self, row: _Row) -> list[tuple[str, Decimal]]:
         """What the row moves, and by how much: its own coin, or the shares it bought."""
-        own_fee = row.kind == "Withdrawal" and row.gross == 0 and row.net < 0
+        own_fee = row.is_fee
         if row.kind not in ADDS_NET | TAKES_GROSS | {REDEMPTION}:
             raise row.refused(f"type {row.kind!r} is not one SwissBorg's statement is known to use")
         if row.fee < 0 or not (own_fee or (row.gross > 0 and row.net >= 0)):
@@ -219,6 +226,15 @@ def _rows(path: Path) -> list[tuple]:
         workbook.close()
 
 
+def _parts(row: _Row, change: Decimal) -> list[tuple[str, Decimal]]:
+    """The row's change under its type; a withdrawal's as what was sent and the fee it paid, a fee's as a fee."""
+    if row.is_fee:
+        return [(FEE, change)]
+    if row.kind == WITHDRAWAL and row.fee and abs(row.gross - row.fee - row.net) <= ROUNDING:
+        return [(WITHDRAWAL, change + row.fee), (FEE, -row.fee)]
+    return [(row.kind, change)]
+
+
 def _entries(rows: list[tuple], header: int) -> list[Entry]:
     ledger, entries = _Ledger(), []
     balances: dict[str, Decimal] = defaultdict(Decimal)
@@ -235,8 +251,9 @@ def _entries(rows: list[tuple], header: int) -> list[Entry]:
         row = _Row(number, _text(kind), ticker(_text(name)), _number(gross, number, "Gross amount"),
                    _number(fee, number, "Fee"), _number(net, number, "Net amount"), _text(note))
         for coin, change in ledger.changes(row):
-            balances[coin] += change
-            entries.append(Entry(at, ACCOUNT, row.kind, coin, change, balances[coin]))
+            for operation, part in _parts(row, change):
+                balances[coin] += part
+                entries.append(Entry(at, ACCOUNT, operation, coin, part, balances[coin]))
     return entries
 
 

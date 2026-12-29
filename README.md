@@ -625,12 +625,26 @@ its day; a stablecoin at 1 USD and any other coin at its Binance month close, th
 day), its **gain** is its value now less what was put in, and its **return** the gain divided by the put in, over the
 whole time held, not a yearly rate. More taken out than put in gives a gain and no percent. The put in is known for
 IBKR, for every exchange whose deposits and withdrawals are stored (OKX, BloFin, Capital.com, KuCoin, CoinEx), for
-Binance once its Transaction History export is imported, and for the Bitcoin wallets (each confirmed movement at its
-day's value). Every other account says "put in: not known" and why (SwissBorg's stored statement does not tell
-withdrawals from fees; Bitget, MEXC and Bybit store no full record of deposits and withdrawals; a bank account's money
-in is income; a holding typed by hand has no movements), and is left out of the total, which says how many accounts
+Binance once its Transaction History export is imported, for Crypto.com and SwissBorg from their imported files, for the
+Bitcoin wallets (each confirmed movement at its day's value), and for any account whose moves you confirmed (below).
+Every other account says "put in: not known" and why (Bitget, MEXC and Bybit store no full record of deposits and
+withdrawals; a bank account's money in is income; a holding typed by hand has no movements), and is left out of the total, which says how many accounts
 and how much of the value it covers. A move between two of your accounts is out of one and into the other, so in the
 total it is neither put in nor gain (ADR 0023).
+
+**Moves you confirmed** fill in what no record holds: the deposits of an exchange that serves no old history, a closed
+exchange, a wallet coins passed through. Keep them in a JSON file outside the repository and load it on the machine that
+holds the database:
+
+```bash
+.venv/bin/python -m backend.confirmed_moves moves.json   # replaces the stored set; nothing is stored if any row is invalid
+```
+
+It holds `accounts` (`key`, `name`, and an optional `assumed` sentence the page shows), `moves` (`account`, `day`,
+`coin`, a signed `amount`, optional `transaction` and `value_chf`) and `values` (a stored move and the `value_chf` it
+really was). A move a record already holds is not counted twice. An account with moves and no holding is listed under
+"Closed or emptied", worth nothing, its gain or loss in the total. The total names every account with something assumed
+(ADR 0028).
 
 ### Getting the keys
 
@@ -858,6 +872,7 @@ finance_dash/
 │   ├── mexc_history.py  # Import MEXC's Spot Statement and rebuild its past (python -m backend.mexc_history)
 │   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
 │   ├── flows.py         # Money put into each account: deposits and withdrawals, transfers between accounts
+│   ├── confirmed_moves.py # Load the moves the owner confirmed that no record holds (python -m backend.confirmed_moves)
 │   ├── returns.py       # Overview page: the return of each account and of the total
 │   ├── income.py        # Passive income per source: Binance rewards, Wise interest, IBKR dividends
 │   ├── overview.py      # Overview page: income statement and balance sheet, passive income against costs

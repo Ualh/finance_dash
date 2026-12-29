@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { accountParts, coverageLine, formatReturn, movesLine, returnFigure } from "./returns.ts";
+import { accountParts, assumedLine, coverageLine, formatReturn, movesLine, returnFigure, splitClosed } from "./returns.ts";
 import type { AccountReturn, ReturnMoves, TotalReturn } from "./types.ts";
 
 const money = (amount: number) => `CHF ${amount}`;
@@ -9,10 +9,11 @@ const money = (amount: number) => `CHF ${amount}`;
 const SHOP: AccountReturn = {
   key: "shop", name: "Shop", value_chf: 1200, put_in_chf: 1000, deposited_chf: 1500, withdrawn_chf: 500,
   from_own_accounts_chf: 0, since: "2018-03-02", gain_chf: 200, return_pct: 20, not_known: null,
+  assumed: null, closed: false,
 };
 const TOTAL: TotalReturn = {
   put_in_chf: 1000, value_chf: 1200, gain_chf: 200, return_pct: 20, counted: 2, accounts: 5, all_value_chf: 1600,
-  value_share_pct: 75, left_out: ["Vault", "Bank", "Fund"],
+  value_share_pct: 75, left_out: ["Vault", "Bank", "Fund"], assumed: [],
 };
 
 test("a return is signed to one decimal", () => {
@@ -42,6 +43,17 @@ test("the total says how many accounts and how much of the value it covers", () 
   assert.equal(coverageLine(TOTAL, money), "Over 2 of 5 accounts: CHF 1200 of the CHF 1600 you hold (75%).");
   assert.equal(coverageLine({ ...TOTAL, counted: 0, value_chf: null, value_share_pct: null }, money),
     "No account has a known put in yet.");
+});
+
+test("the total names the accounts that rest on something assumed, and says nothing when none does", () => {
+  assert.equal(assumedLine({ ...TOTAL, assumed: ["Shop", "Safe"] }),
+    "Partly assumed, not proven: Shop, Safe. Open an account to see what.");
+  assert.equal(assumedLine(TOTAL), null);
+});
+
+test("the closed accounts are told from the ones that can hold something", () => {
+  const old = { ...SHOP, key: "old", closed: true };
+  assert.deepEqual(splitClosed([SHOP, old]), { open: [SHOP], closed: [old] });
 });
 
 test("an account opens on what its return is made of", () => {

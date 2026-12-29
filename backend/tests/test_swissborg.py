@@ -129,6 +129,13 @@ class TestReadStatement:
 
         assert held(entries) == HELD
 
+    def test_a_fee_is_told_from_a_withdrawal_which_is_what_was_sent(self, tmp_path):
+        entries = swissborg_history.read_export(statement(tmp_path, MOVES))
+
+        assert [(e.coin, e.change) for e in entries if e.operation == "Withdrawal"] == [("USDC", Decimal("-49"))]
+        assert [(e.coin, e.change) for e in entries if e.operation == "Fee"] == [
+            ("USDC", Decimal("0")), ("BTC", Decimal("-0.0001")), ("USDC", Decimal("-1"))]
+
     def test_rows_are_timed_in_utc(self, tmp_path):
         entries = swissborg_history.read_export(statement(tmp_path, MOVES))
         assert entries[0].at == "2025-01-05 09:00:00" and entries[0].operation == "Deposit"
@@ -304,7 +311,7 @@ class TestImport:
                             "SwissBorg Wallet HYPE": (round(4 * 30 * USD_CHF, 2), 4.0),
                             "SwissBorg Wallet USDC": (round(70 * USD_CHF, 2), 70.0),
                             "SwissBorg Wallet USDT": (round(252 * USD_CHF, 2), 252.0)}
-        assert imported.unpriced == ["FROG"] and imported.rows == len(MOVES) and imported.past_rebuilt
+        assert imported.unpriced == ["FROG"] and imported.rows == len(MOVES) + 1 and imported.past_rebuilt
         assert {h["source_type"] for h in repo.list_holdings()} == {"statement"}
         recorded = [(s["snapshot_date"], s["reconstructed"]) for s in repo.list_snapshots() if s["source"] == "swissborg"]
         assert recorded == [("2025-01-31", True), ("2025-02-28", True), ("2025-03-31", True), ("2025-04-20", False)]
@@ -321,7 +328,7 @@ class TestImport:
         swissborg.import_export(repo, statement(tmp_path, MOVES + EMPTIED, "later.xlsx"), FakeFX(), tickers({}),
                                 FakePrices())
 
-        assert len(repo.list_history_records("swissborg", "account_statement")) == len(MOVES + EMPTIED)
+        assert len(repo.list_history_records("swissborg", "account_statement")) == len(MOVES + EMPTIED) + 2  # the two withdrawals' fees
         assert [line["currency"] for line in swissborg.coin_lines(repo)] == ["BTC", "HYPE", "USDC"]
 
     def test_nothing_is_stored_from_a_statement_that_starts_too_late(self, tmp_path, repo):
