@@ -390,6 +390,8 @@ export interface StockPosition extends CoinPosition {
   name: string;
   /** "ETF", "Stock", "Bond"... */
   category: string;
+  /** Whether the app has a logo for it; its first letter shows otherwise. */
+  has_logo: boolean;
 }
 
 export interface StocksResponse {

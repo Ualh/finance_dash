@@ -14,6 +14,11 @@ class AppConfig:
     project_root: Path
     database_file: Path
 
+    @property
+    def stock_logos(self) -> Path:
+        """Where `python -m backend.stock_logos` puts the logos the Stocks page shows."""
+        return self.project_root / "data" / "stock_logos"
+
 
 def load_config() -> AppConfig:
     project_root = Path(__file__).resolve().parent.parent

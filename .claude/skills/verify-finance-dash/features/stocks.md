@@ -7,6 +7,7 @@ The Stocks page (`/stocks`) shows the Interactive Brokers account: its worth, wh
 - `stk-empty` says `No IBKR account yet: it appears after the next sync.` while no IBKR account is read.
 - `stk-account` shows the account's worth, `Put in … · …`, and `Synced …`.
 - `stk-rows` lists each stock (`DEMO 10 shares · STK`) and a `Cash` row (`Not invested`) when more than CHF 1 of the worth is not in a stock.
+- `stk-logo` shows a stock's logo, or its first letter when `data/stock_logos/` has none.
 - `stk-detail` opens a stock: why it has no line (`No profit and loss line: most of this stock is not in the trades IBKR reports, so its cost is unknown.`), its full name and `Not in history +…`.
 - `stk-nav` opens the page from the Overview, the Net worth page and its Stocks view.
 
@@ -30,6 +31,7 @@ Preconditions:
 
 ## Gotchas
 
+- `data/stock_logos/` starts empty in a fresh checkout, so every stock shows its letter: `.venv/bin/python -m backend.stock_logos` fills it (public downloads, no account), or write one invented `DEMO.svg` there.
 - The account's profit-and-loss line, the put-in from real deposits and a stock's cost need the stored Flex history of a real IBKR account. Report them as not verified.
 - Match a row by its first word; its accessible name carries the amounts.
 - With a stored IBKR history in dollars and no saved rate (the default here: outbound HTTP goes to a dead proxy), `Put in` is left out and the page says `A price source did not answer, so what was put in and what some stocks cost are unknown: try again later.`; `$S api $RUN GET /stocks/holdings` shows `unanswered: true`. The seed stores no history: write one into the scratch database with `backend.history.ibkr.statement_records` and `save_history_batch`, invented amounts only.

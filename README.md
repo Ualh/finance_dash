@@ -572,12 +572,25 @@ way the Crypto page shows coins. At the top: what the account is worth, what was
 (money deposited less money taken out, each in CHF at its day's rate) and the difference, with
 that difference drawn month by month since the account opened. A deposit raises the worth and
 what was put in alike, so it never reads as profit. Below: every stock (whatever IBKR calls it: share, ETF, ADR), largest first, with
-its worth, its cost (the average cost of its buys in CHF, commission included, at each trade's
+its logo, its worth, its cost (the average cost of its buys in CHF, commission included, at each trade's
 rate; a sale takes its share out), and, on a tap, its own profit-and-loss line (each month end
 priced at IBKR's last close that month) and its full name. Cash not invested is a line of its
 own. When the trades explain less than is held (shares transferred in, a split), the
 difference is "Not in history", as for coins; with any share transfer stored, what was put in
 is unknown and the account has no line.
+
+The logos are files on this machine, in the git-ignored `data/stock_logos/`. Fill it once, and again whenever
+newer logos are wanted; the running app picks them up without a restart:
+
+```bash
+.venv/bin/python -m backend.stock_logos
+```
+
+It downloads the same files whatever you hold (a whole set of US-listed companies, and a fixed list of Swiss
+companies and fund issuers), so no website learns what is in the account, and nothing you hold is in this
+repository. A fund shows its issuer's mark. A stock with no logo shows its first letter; to give it one, name a
+file of the set in `data/stock_logos.json` (`{"<ticker>": "<file name without its ending>"}`). The logos are
+trademarks of their companies and the set states no licence, so do not commit them.
 
 An account whose base currency is not the franc needs the ECB rate of each day (Frankfurter), saved once
 known. When it is not saved yet and the rate website cannot be reached, or answers without rates, the page
@@ -871,6 +884,7 @@ finance_dash/
 │   ├── kucoin_history.py # Walk KuCoin's ledger and rebuild its past (python -m backend.kucoin_history)
 │   ├── mexc_history.py  # Import MEXC's Spot Statement and rebuild its past (python -m backend.mexc_history)
 │   ├── stocks.py        # Stocks page: IBKR account, money put in, each stock
+│   ├── stock_logos.py   # The stocks' logos: download once, find each one (python -m backend.stock_logos)
 │   ├── flows.py         # Money put into each account: deposits and withdrawals, transfers between accounts
 │   ├── confirmed_moves.py # Load the moves the owner confirmed that no record holds (python -m backend.confirmed_moves)
 │   ├── returns.py       # Overview page: the return of each account and of the total

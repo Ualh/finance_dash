@@ -20,7 +20,7 @@ test("cash shows only when there is some to speak of", () => {
   assert.equal(shownCash({ worth_chf: null, put_in_chf: 0, cash_chf: null }), null);
 });
 
-const STOCK = { asset: "VTI", conid: "VTI", name: "VANGUARD TOTAL", category: "ETF", quantity: 15, worth_chf: 2000, flows: {}, unrecorded: 0 };
+const STOCK = { asset: "VTI", conid: "VTI", name: "VANGUARD TOTAL", category: "ETF", has_logo: false, quantity: 15, worth_chf: 2000, flows: {}, unrecorded: 0 };
 const HELD: StocksResponse = {
   account: { worth_chf: 2300, put_in_chf: 2000, cash_chf: 300 },
   stocks: [{ ...STOCK, cost_chf: 1400 }],
