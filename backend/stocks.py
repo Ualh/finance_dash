@@ -28,6 +28,7 @@ from backend.history import ibkr as history
 from backend.history.reconstruct import DUST, PriceBook
 from backend.months import month_ends
 from backend.place_profit import ReachablePrices
+from backend.yearly_rate import Movement, in_and_out
 
 BOUGHT, SOLD = "bought", "sold"
 # Trades in these categories exchange one currency for another: no stock comes of them.
@@ -81,27 +82,19 @@ def load_account(repo, prices: PriceBook) -> Account:
 
 # --- The account ----------------------------------------------------------------------------
 
-def _moved(account: Account, until: Optional[str]) -> Optional[tuple[float, float]]:
+def movements(account: Account, until: Optional[str] = None) -> Optional[list[Movement]]:
+    """Each deposit and withdrawal up to the day `until`, in CHF at its day's rate; None as `put_in`."""
     if account.transferred:
         return None
-    deposited = withdrawn = 0.0
+    moved = []
     for deposit in account.deposits:
         if until is not None and deposit.day > until:
             break
         amount = account.in_chf(deposit.amount, deposit.day)
         if amount is None:
             return None
-        if amount >= 0:
-            deposited += amount
-        else:
-            withdrawn -= amount
-    return deposited, withdrawn
-
-
-def moved(account: Account) -> Optional[tuple[float, float]]:
-    """All the money deposited and all taken out, each in CHF at its day's rate; None as `put_in`."""
-    money = _moved(account, None)
-    return None if money is None else (round(money[0], 2), round(money[1], 2))
+        moved.append(Movement(deposit.day, amount))
+    return moved
 
 
 def put_in(account: Account, until: Optional[str] = None) -> Optional[float]:
@@ -109,8 +102,11 @@ def put_in(account: Account, until: Optional[str] = None) -> Optional[float]:
 
     None when shares were transferred in or out, or a day's rate is unknown.
     """
-    money = _moved(account, until)
-    return None if money is None else round(money[0] - money[1], 2)
+    moved = movements(account, until)
+    if moved is None:
+        return None
+    deposited, withdrawn = in_and_out(moved)
+    return round(deposited - withdrawn, 2)
 
 
 def account_months(account: Account, today: date) -> list[dict]:

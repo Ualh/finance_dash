@@ -4,7 +4,9 @@ import clsx from "clsx";
 import { useApiClient } from "@/hooks/useApiClient";
 import { DataState } from "@/components/DataState";
 import { formatChange, formatMoney, formatMonthYear } from "@/lib/format";
-import { METHOD, RATES, accountParts, assumedLine, coverageLine, movesLine, returnFigure, splitClosed, type ReturnFigure } from "@/lib/returns";
+import {
+  METHOD, RATES, YEARLY, accountParts, assumedLine, coverageLine, movesLine, returnFigure, splitClosed, yearlyLine, type ReturnFigure,
+} from "@/lib/returns";
 import type { AccountReturn, ReturnsResponse } from "@/lib/types";
 
 const MUTED = "text-slate-500 dark:text-slate-400";
@@ -42,17 +44,20 @@ const AccountRow: React.FC<{ account: AccountReturn; currency: string }> = ({ ac
   return (
     <li>
       <details className="group py-3">
-        <summary className="flex cursor-pointer list-none items-baseline justify-between gap-3">
-          <span className="min-w-0 text-sm font-medium text-slate-800 dark:text-slate-100">
-            {account.name}
-            <span className={clsx("ml-1.5 inline-block transition-transform group-open:rotate-90", MUTED)}>›</span>
+        <summary className="cursor-pointer list-none">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 text-sm font-medium text-slate-800 dark:text-slate-100">
+              {account.name}
+              <span className={clsx("ml-1.5 inline-block transition-transform group-open:rotate-90", MUTED)}>›</span>
+            </span>
+            <span className="shrink-0 text-sm">
+              {account.value_chf !== null && (
+                <span className={clsx("mr-2 tabular-nums", MUTED)}>{money(account.value_chf)} </span>
+              )}
+              <Figure figure={figure} className="font-semibold" />
+            </span>
           </span>
-          <span className="shrink-0 text-sm">
-            {account.value_chf !== null && (
-              <span className={clsx("mr-2 tabular-nums", MUTED)}>{money(account.value_chf)} </span>
-            )}
-            <Figure figure={figure} className="font-semibold" />
-          </span>
+          <span className={clsx("block text-right text-xs tabular-nums", MUTED)}>{yearlyLine(account)}</span>
         </summary>
         <dl className="mt-2 space-y-1 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/50">
           {accountParts(account).map((part) => (
@@ -126,6 +131,7 @@ export const ReturnsSection: React.FC<{ currency: string }> = ({ currency }) => 
   const cur = data?._fx?.currency ?? "CHF";
   const money = (amount: number) => formatMoney(amount, cur);
   const assumed = data && assumedLine(data.total);
+  const yearly = data && yearlyLine(data.total);
   const { open, closed } = splitClosed(data?.accounts ?? []);
 
   return (
@@ -141,6 +147,7 @@ export const ReturnsSection: React.FC<{ currency: string }> = ({ currency }) => 
               <p className="text-4xl font-semibold tracking-tight">
                 <Figure figure={returnFigure(data.total)} />
               </p>
+              {yearly && <p className={clsx("text-sm tabular-nums", MUTED)}>{yearly}</p>}
               {data.total.gain_chf !== null && data.total.put_in_chf !== null && data.total.value_chf !== null && (
                 <p className="text-sm text-slate-700 dark:text-slate-200">
                   Gain <span className="font-semibold tabular-nums">{formatChange(data.total.gain_chf, cur)}</span> on{" "}
@@ -162,6 +169,7 @@ export const ReturnsSection: React.FC<{ currency: string }> = ({ currency }) => 
             </ul>
             <div className={clsx("space-y-1 text-xs md:col-span-2", MUTED)}>
               <p>{METHOD}</p>
+              <p>{YEARLY}</p>
               <p>{RATES}</p>
               {movesLine(data.moves).map((line) => (
                 <p key={line}>{line}</p>

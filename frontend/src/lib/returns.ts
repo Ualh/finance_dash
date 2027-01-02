@@ -2,7 +2,11 @@ import type { AccountReturn, ReturnMoves, TotalReturn } from "./types";
 
 /** How the return is worked out, in one sentence. */
 export const METHOD =
-  "Return is the gain, the value now less the money put in, divided by the money put in, over the whole time held: not a yearly rate.";
+  "Return is the gain, the value now less the money put in, divided by the money put in, over the whole time held.";
+
+/** What the yearly rate says, in one sentence. */
+export const YEARLY =
+  "The percent a year is the one steady rate that would have turned your deposits and withdrawals, each from its own day, into the value now: it says how the past went, not what comes next.";
 
 /** Which rate turns each movement into francs. */
 export const RATES =
@@ -36,6 +40,12 @@ export function returnFigure(figures: Pick<AccountReturn, "put_in_chf" | "gain_c
     return { kind: "taken_out", text: "More taken out than put in", tone: tone(figures.gain_chf) };
   }
   return { kind: "return", text: formatReturn(figures.return_pct), tone: tone(figures.gain_chf) };
+}
+
+/** "+2.3% a year", or why there is none; null where the put in is not known, which the line already says. */
+export function yearlyLine(figures: Pick<AccountReturn, "put_in_chf" | "yearly_rate_pct" | "no_yearly_rate">): string | null {
+  if (figures.put_in_chf === null) return null;
+  return figures.yearly_rate_pct === null ? `No yearly rate: ${figures.no_yearly_rate}` : `${formatReturn(figures.yearly_rate_pct)} a year`;
 }
 
 /** "Over 2 of 5 accounts: CHF 1,200 of the CHF 1,600 you hold (75%)." */
