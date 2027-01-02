@@ -10,6 +10,7 @@ import requests
 from backend.coins import rebuild_coins
 from backend.database import SQLiteRepository
 from backend.place_cost import rebuild_place_costs
+from backend.repricing import reprice_imported_accounts
 from backend.snapshots import record_snapshot
 from backend.sources import binance, bitcoin_wallets, bitget, blofin, bybit, ibkr, kucoin, mexc, okx, wise
 
@@ -86,6 +87,11 @@ def get_syncable_sources(repo: SQLiteRepository) -> list[AutomaticSource]:
 
 
 def run_sync_all(repo: SQLiteRepository) -> dict[str, list[str]]:
+    """Sync every configured source, value the accounts read from a file at today's prices, and record the day.
+
+    The result names the sources synced only: an imported account is not synced, so it neither fails the run nor hides
+    that every source did.
+    """
     ok_sources: list[str] = []
     error_sources: list[str] = []
 
@@ -101,6 +107,7 @@ def run_sync_all(repo: SQLiteRepository) -> dict[str, list[str]]:
             repo.log_sync_end(source.name, "error", sync_failure_reason(exc), started_at)
             error_sources.append(source.name)
 
+    reprice_imported_accounts(repo)
     refresh_coin_months(repo)
     record_snapshot(repo)
     return {"ok": ok_sources, "error": error_sources}

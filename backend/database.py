@@ -813,6 +813,13 @@ class SQLiteRepository:
         ).fetchone()
         return row["at"]
 
+    def last_stored_on(self, source: str) -> Optional[str]:
+        """When a record of `source` was last stored: for an account read from a file, its last import."""
+        row = self._connection.execute(
+            "SELECT MAX(fetched_at) AS stored_at FROM history_records WHERE source = ?", (source,)
+        ).fetchone()
+        return row["stored_at"]
+
     def get_last_good_sync_run(self) -> Optional[str]:
         """When the most recent sync of any automatic source that worked ended."""
         row = self._connection.execute(

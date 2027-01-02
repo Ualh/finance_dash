@@ -2,7 +2,8 @@
 
 Feeds the per-source dates on the dashboard (orange when stale) and `GET /freshness`,
 which a reminder can read to know what needs attention. Hidden sources
-(database.HIDDEN_SOURCES) are not listed.
+(database.HIDDEN_SOURCES) are not listed. An account read from a file is as old as its last import, though every sync
+prices it again: what it holds is only known to that day.
 """
 from __future__ import annotations
 
@@ -76,7 +77,8 @@ def source_freshness(repo: SQLiteRepository, today: Optional[date] = None) -> li
             continue
         label = LABELS.get(source) or rows[0]["label"] or source
         if source in STATEMENTS:
-            entry = _entry(source, label, "statement", last_updated(source), today, STATEMENTS[source])
+            entry = _entry(source, label, "statement", repo.last_stored_on(source) or last_updated(source), today,
+                           STATEMENTS[source])
             if source in confirmed_empty and not any(h["value_chf"] for h in rows):
                 entry["stale"] = False
             entries.append(entry)

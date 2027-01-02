@@ -9,7 +9,8 @@ exported account (`backend.exported_account`): importing stores the statement wh
 on Binance, rebuilds SwissBorg's past (`history.reconstruct.swissborg_reconstruction`) and the cost of its coins
 (`backend.place_cost`). Binance has no price for BORG, SwissBorg's own coin, nor for the coins only SwissBorg lists:
 CoinGecko is asked for the ones proven there (`sources.coingecko.IDS`), and the rest are held but not counted.
-`--stored` values the stored statement again at today's prices, without the file.
+Every sync values the stored statement at today's prices (`backend.repricing`); `--stored` does so by hand and rebuilds
+the past and the costs as an import does, without the file.
 
 The check compares the statement with the end balance of each coin the app's PDF Summary gives for the same period,
 kept by the owner in a JSON file outside the repository (`{"BTC": "0.5", ...}`, under SwissBorg's names), and names
@@ -75,7 +76,7 @@ def revalue(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = Non
     entries = ACCOUNT.stored(repo)
     if not entries:
         raise ValueError("no statement is stored")
-    return ACCOUNT.import_entries(repo, entries, fx_client, tickers, prices, gecko)
+    return ACCOUNT.import_entries(repo, entries, fx_client, tickers, prices, gecko, already_stored=True)
 
 
 coin_lines = ACCOUNT.coin_lines

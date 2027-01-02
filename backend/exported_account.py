@@ -7,11 +7,15 @@ CoinGecko, in one request, when an id was proven for it (`sources.coingecko.IDS`
 last price it gave counts, with its day. A coin no price reaches is held but not counted: the page names it with its
 amount. The import then records today's snapshot and rebuilds the account's past from the ledger, where a coin counts
 only in the months Binance, or CoinGecko within its year of history, has a close for it.
+
+Every sync values the stored ledger again (`ExportedAccount.reprice`, from `backend.repricing`): today's value only, a
+coin with no price today keeping its last value and the day of it. So a holding's `last_updated` is the day of its
+price, and the day the ledger was stored (`SQLiteRepository.last_stored_on`) is the day of its coins.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Callable, Optional
 
 import requests
@@ -62,6 +66,10 @@ def _holding(label: str, value_chf: float, amount: float, coin: str) -> dict:
             "native_amount": amount, "native_currency": coin}
 
 
+def _count(coins: list[str]) -> str:
+    return "count" if len(coins) > 1 else "counts"
+
+
 @dataclass(frozen=True)
 class ExportedAccount:
     source: str
@@ -79,11 +87,11 @@ class ExportedAccount:
         lines, unpriced = [], []
         for (account, coin), quantity in held.items():
             usd = binance.usd_price(coin, tickers)
-            if usd is None and coin in quotes:
+            if not usd and coin in quotes:
                 usd = quotes[coin].usd
             if coin == "CHF":
                 value_chf = quantity
-            elif usd is None:
+            elif not usd:
                 unpriced.append(coin)
                 continue
             else:
@@ -95,27 +103,53 @@ class ExportedAccount:
         """The line that keeps an emptied account shown, at zero, rather than gone from the page."""
         return _holding(f"{self.label} {self.empty_account}", 0.0, 0.0, "USDT")
 
-    def import_entries(self, repo: SQLiteRepository, entries: list[Entry], fx_client: Optional[FrankfurterClient],
-                       tickers: Callable[[], dict[str, float]], prices: Optional[PriceBook],
-                       gecko: Optional[coingecko.CoinGecko] = None) -> Imported:
-        """Store `entries` as everything the account holds, value them and rebuild its past.
-
-        Raises before storing anything when Binance or the USD/CHF rate cannot be reached. CoinGecko not answering
-        never does: its coins keep their last price, or are named as not counted.
-        """
-        held = held_now(entries)
+    def _prices_today(self, repo: SQLiteRepository, held: dict[tuple[str, str], float],
+                      fx_client: Optional[FrankfurterClient], tickers: Callable[[], dict[str, float]],
+                      gecko: coingecko.CoinGecko, today: date,
+                      ) -> tuple[float, dict[str, float], dict[str, coingecko.Quote]]:
+        """The USD/CHF rate, Binance's tickers, and CoinGecko's quotes of the held coins those do not price."""
         latest = tickers() if any(coin not in USD_STABLECOINS for _, coin in held) else {}
         usd_to_chf = get_fx_rate(repo, "USD", "CHF", fx_client)["rate"]
+        not_on_binance = {coin for _, coin in held if coin != "CHF" and not binance.usd_price(coin, latest)}
+        return usd_to_chf, latest, coingecko.quotes(repo, self.source, not_on_binance, gecko, today)
+
+    def reprice(self, repo: SQLiteRepository, fx_client: Optional[FrankfurterClient],
+                tickers: Callable[[], dict[str, float]], gecko: coingecko.CoinGecko) -> str:
+        """Value the coins of the stored ledger at today's prices, and nothing else: no past, no cost, no ledger row.
+
+        A coin no source prices today keeps its last value and the day of it. Raises before storing anything when Binance
+        or the USD/CHF rate cannot be reached: every coin then keeps its own.
+        """
+        held = held_now(self.stored(repo))
+        if not held:
+            return f"{self.label}: nothing held"
+        today = datetime.now(timezone.utc).date()
+        usd_to_chf, latest, quotes = self._prices_today(repo, held, fx_client, tickers, gecko, today)
+        read_today = {coin: quote for coin, quote in quotes.items() if quote.day == today.isoformat()}
+        lines, unpriced = self._valued(held, usd_to_chf, latest, read_today)
+        for line in lines:
+            repo.upsert_holding(self.source, SOURCE_TYPE, **line)
+        return f"{self.label}: {len(lines)} lines" + (f", no price today for {in_words(unpriced)}" if unpriced else "")
+
+    def import_entries(self, repo: SQLiteRepository, entries: list[Entry], fx_client: Optional[FrankfurterClient],
+                       tickers: Callable[[], dict[str, float]], prices: Optional[PriceBook],
+                       gecko: Optional[coingecko.CoinGecko] = None, already_stored: bool = False) -> Imported:
+        """Store `entries` as everything the account holds, value them and rebuild its past.
+
+        Entries `already_stored` are not stored again, so the day of their import stands. Raises before storing
+        anything when Binance or the USD/CHF rate cannot be reached. CoinGecko not answering never does: its coins
+        keep their last price, or are named as not counted.
+        """
+        held = held_now(entries)
         gecko = gecko or coingecko.CoinGecko()
         today = datetime.now(timezone.utc).date()
-        quotes = coingecko.quotes(repo, self.source,
-                                  {coin for _, coin in held if coin != "CHF" and binance.usd_price(coin, latest) is None},
-                                  gecko, today)
+        usd_to_chf, latest, quotes = self._prices_today(repo, held, fx_client, tickers, gecko, today)
         holdings, unpriced = self._valued(held, usd_to_chf, latest, quotes)
         searched = "Binance or CoinGecko" if coingecko.knows(self.source) else "Binance"
         stand = {coin: quote for coin, quote in quotes.items() if coin not in unpriced}
 
-        self.store(repo, entries)
+        if not already_stored:
+            self.store(repo, entries)
         repo.replace_source_holdings(self.source, SOURCE_TYPE, holdings or [self._nothing_held()])
         record_snapshot(repo)
         try:
@@ -131,35 +165,44 @@ class ExportedAccount:
         return [{"label": self.shown_account(account), "amount": quantity, "currency": coin}
                 for (account, coin), quantity in held_now(self.stored(repo)).items()]
 
-    def _gecko_sentences(self, repo: SQLiteRepository) -> str:
-        """Which counted coins stand at CoinGecko's price, and which of those at a price kept from an earlier day."""
+    def _price_sentences(self, repo: SQLiteRepository) -> str:
+        """The day of the coins and of their prices when they differ, which coins stand at CoinGecko's price, and which
+        at a price kept from an earlier day than the others'."""
         counted = {h["native_currency"]: h["last_updated"][:10] for h in repo.list_holdings() if h["source"] == self.source}
-        current, kept = [], {}
-        for coin, imported_on in sorted(counted.items()):
+        if not counted:
+            return ""
+        latest = max(counted.values())
+        current, kept_gecko, kept_binance = [], {}, {}
+        for coin, valued_on in sorted(counted.items()):
             coin_id = coingecko.coin_id(self.source, coin)
             read = coingecko.last_quote(repo, coin_id) if coin_id else None
-            if read and read.day >= imported_on:
-                current.append(coin)
+            priced_on = min(valued_on, read.day) if read else valued_on
+            if priced_on < latest:
+                (kept_gecko if read else kept_binance).setdefault(priced_on, []).append(coin)
             elif read:
-                kept.setdefault(read.day, []).append(coin)
+                current.append(coin)
+        imported_on = (repo.last_stored_on(self.source) or latest)[:10]
         text = ""
+        if imported_on < latest:
+            text += f" Its coins are those of the import of {long_date(imported_on)}, at the prices of {long_date(latest)}."
         if current:
-            text += f" {in_words(current)} {'count' if len(current) > 1 else 'counts'} at CoinGecko's price."
-        for day, coins in sorted(kept.items()):
-            text += (f" {in_words(coins)} {'count' if len(coins) > 1 else 'counts'} at CoinGecko's last price, of "
-                     f"{long_date(day)}, as it did not answer.")
+            text += f" {in_words(current)} {_count(current)} at CoinGecko's price."
+        for day, coins in sorted(kept_gecko.items()):
+            text += (f" {in_words(coins)} {_count(coins)} at CoinGecko's last price, of {long_date(day)}, as it did "
+                     "not answer.")
+        for day, coins in sorted(kept_binance.items()):
+            text += (f" {in_words(coins)} {_count(coins)} at {'their' if len(coins) > 1 else 'its'} last price, of "
+                     f"{long_date(day)}, as Binance gave none.")
         return text
 
     def note(self, repo: SQLiteRepository) -> str:
-        """What the page says under the account: where its figure comes from, the coins priced by CoinGecko, and the
-        coins no price reaches."""
+        """What the page says under the account: where its figure comes from, the days of its coins and prices, the
+        coins priced by CoinGecko, and the coins no price reaches."""
         held = {line["currency"] for line in self.coin_lines(repo)}
         counted = {h["native_currency"] for h in repo.list_holdings() if h["source"] == self.source}
         unpriced = sorted(held - counted)
         asks_coingecko = coingecko.knows(self.source)
-        text = f"From {self.label}'s {self.ledger}."
-        if asks_coingecko:
-            text += self._gecko_sentences(repo)
+        text = f"From {self.label}'s {self.ledger}." + self._price_sentences(repo)
         if unpriced:
             many = len(unpriced) > 1
             text += (f" {in_words(unpriced)} {'have' if many else 'has'} no price on "
