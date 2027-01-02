@@ -213,7 +213,8 @@ choice, so a reload opens on it.
 **Coins** lists every coin held, once, over every exchange and wallet that holds it, largest first: what it is worth
 and what it made. Coins worth under CHF 1, and coins no market prices, fold into one line. Under the coins, each source
 that gives only a total (Capital.com, a whole Bitget account such as Futures, a holding typed by hand) is one line, and
-so is what Binance's wallet totals hold beyond its coins, so the coins and those lines add up to the total. A tap on a
+so is what Binance's wallet totals hold beyond its coins, so the coins and those lines add up to the total (a
+difference no larger than rounding each coin to a centime can make is not a line). A tap on a
 coin shows each place holding it with its quantity, worth and the cost known there, and Binance's part over time and
 how it got there. Lines merge only when they are the same coin ([ADR 0022](docs/adr/0022-crypto-page-lists-each-coin-once.md)):
 one ticker at two places with no proof of one coin stays two lines, each naming the other place.
