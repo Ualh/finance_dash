@@ -824,6 +824,12 @@ not connect (no network?)". The raw error is written only to the app log
 (`journalctl --user -u finance-dash.service`), since it can carry a signed
 request URL.
 
+Exchange rates come from Frankfurter (the ECB's) and each is saved. When it does not answer, the last
+saved rate counts and the page says "Old exchange rate". When a currency has no saved rate either, no
+rate is guessed: a source holding that currency keeps all its last values and its sync fails with "found no
+exchange rate for one of its currencies" while the others go on, a holding typed in that currency is not
+saved, and a page asked for in that currency says which rate is missing.
+
 ### Access via Tailscale (mobile / remote)
 
 From the phone, open `http://<tailscale-ip>:8001`. The port must not be exposed

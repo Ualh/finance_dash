@@ -23,7 +23,7 @@ from urllib.parse import urlencode
 import requests
 
 from backend.database import SQLiteRepository
-from backend.fx.service import FrankfurterClient, get_fx_rate
+from backend.fx.service import FrankfurterClient, RateMissing, get_fx_rate
 from backend.assets import USD_STABLECOINS, binance_asset, is_earn_ticker
 
 logger = logging.getLogger(__name__)
@@ -136,11 +136,13 @@ def usd_price(asset: str, tickers: dict[str, float]) -> Optional[float]:
 
 def _fiat_in_chf(repo: SQLiteRepository, currency: str, qty: float,
                  fx_client: Optional[FrankfurterClient]) -> Optional[float]:
-    """A fiat balance (EUR, GBP, ...) at the ECB rate; None for anything the ECB does not quote."""
+    """A fiat balance (EUR, GBP, ...) at the ECB rate; None for a currency with no rate."""
     if len(currency) != 3:
         return None
-    rate = get_fx_rate(repo, currency, "CHF", fx_client)
-    return None if rate["source"] == "fallback" else round(qty * rate["rate"], 2)
+    try:
+        return round(qty * get_fx_rate(repo, currency, "CHF", fx_client)["rate"], 2)
+    except RateMissing:
+        return None
 
 
 def sync_coins(repo: SQLiteRepository, fx_client: Optional[FrankfurterClient] = None) -> int:

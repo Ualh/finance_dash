@@ -19,6 +19,10 @@ class RatesNotAnswered(requests.RequestException):
     """The rate website answered, but not with the rates asked for: a source that did not answer, not a currency without rates."""
 
 
+class RateMissing(requests.RequestException):
+    """No rate is saved between two currencies and the rate website gave none: an amount cannot be converted."""
+
+
 class FrankfurterClient:
     def __init__(self, base_url: str = FRANKFURTER_BASE, timeout: int = 10) -> None:
         self._base_url = base_url.rstrip("/")
@@ -57,6 +61,10 @@ class FrankfurterClient:
 
 
 def get_fx_rate(repo: SQLiteRepository, base: str, quote: str, client: Optional[FrankfurterClient] = None) -> dict:
+    """The rate of today, or the last one saved (`stale`) when the rate website gives none.
+
+    Raises `RateMissing` when none was ever saved either: a guess would be stored as money.
+    """
     today = date.today().isoformat()
     cached = repo.get_cached_fx_rate(base, quote, today)
     if cached is not None:
@@ -73,7 +81,7 @@ def get_fx_rate(repo: SQLiteRepository, base: str, quote: str, client: Optional[
     if latest is not None:
         return {"rate": latest, "stale": True, "source": "stale"}
 
-    return {"rate": 1.0, "stale": True, "source": "fallback"}
+    raise RateMissing(f"no exchange rate from {base} to {quote}: none is saved and the rate website gave none")
 
 
 def convert(repo: SQLiteRepository, amount_chf: float, target: str, client: Optional[FrankfurterClient] = None) -> dict:

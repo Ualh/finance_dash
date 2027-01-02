@@ -110,6 +110,23 @@ class TestWiseInSyncAll:
         assert result == {"ok": ["wise"], "error": []}
         assert repo.get_last_sync_log("wise")["status"] == "ok"
 
+    def test_a_balance_in_a_currency_without_a_rate_keeps_the_last_values_and_says_why(self, repo, wise_token, monkeypatch):
+        """The franc balance and the other sources are not held back by it."""
+        from backend.sync import engine
+        monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [
+            *(s for s in engine.AUTOMATIC_SOURCES if s.name == "wise"),
+            engine.AutomaticSource("beta", lambda repo: True, lambda repo: None)])
+        repo.upsert_holding("wise", "api", "cash", 12.5, "Wise EUR", 13.0, "EUR")
+        before = repo.list_holdings()
+
+        with patch("backend.sources.wise.requests.get", side_effect=fake_get([])), \
+             patch("backend.fx.service.FrankfurterClient.fetch_rate", return_value=None):
+            result = engine.run_sync_all(repo)
+
+        assert result == {"ok": ["beta"], "error": ["wise"]}
+        assert repo.list_holdings() == before
+        assert repo.get_last_sync_log("wise")["message"] == "found no exchange rate for one of its currencies"
+
 
 def test_not_configured_without_token():
     assert wise.is_configured() is False

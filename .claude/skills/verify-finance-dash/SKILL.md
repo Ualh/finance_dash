@@ -49,7 +49,7 @@ $S launch $RUN
 
 What it does: runs `npm run build` with an empty `VITE_API_BASE_URL` (the production build, served by FastAPI from `frontend/dist`), then starts `uvicorn backend.api:app` on `127.0.0.1:<free port>` with `FINANCE_DASH_DB_FILE` in the scratch dir `${TMPDIR:-/tmp}/finance-dash-verify/<run>/`. The schema is created on startup from an empty file, so a fresh instance is a fresh install (net worth `CHF 0`, no source rows, no spending lines, empty Crypto, Stocks and Trading pages); `seed` adds invented lines on top when a recipe needs them. Ready means `/dashboard` returns its JSON and `/` serves the built page, not only that the port answers. Startup takes about 6 s. Server log: `<scratch dir>/server.log`; build log: `build.log` next to it.
 
-Options: `FD_VERIFY_PORT=<port>` to choose the port; `FD_VERIFY_ALLOW_FX=1` to let the backend reach the public FX service (`api.frankfurter.dev`, no account). Without it, every currency conversion falls back to rate 1.0 and the page says `Old exchange rate`.
+Options: `FD_VERIFY_PORT=<port>` to choose the port; `FD_VERIFY_ALLOW_FX=1` to let the backend reach the public FX service (`api.frankfurter.dev`, no account). Without it, a conversion uses the last rate the database holds (`Old exchange rate`); with none stored, as in a fresh instance, the page says `no exchange rate from CHF to USD` and nothing is converted or saved.
 
 ## Doctor
 

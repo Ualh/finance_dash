@@ -29,5 +29,5 @@ Preconditions:
 ## Gotchas
 
 - The currency choice persists on the server and every other recipe asserts `CHF`: restore it. A freshly loaded page shows CHF until the stored choice arrives, with `button "CHF"` disabled, so a click on it right after a reload does nothing; wait for `$` before choosing CHF.
-- Without `FD_VERIFY_ALLOW_FX=1`, USD amounts use rate 1.0 and the page says `Old exchange rate`.
+- Without `FD_VERIFY_ALLOW_FX=1`, a fresh instance has no rate: after choosing USD the Overview and Net worth pages say `no exchange rate from CHF to USD` instead of showing amounts.
 - Leave the theme as you found it: it is stored in the instance's database, not the browser.

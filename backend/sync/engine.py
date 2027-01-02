@@ -9,6 +9,7 @@ import requests
 
 from backend.coins import rebuild_coins
 from backend.database import SQLiteRepository
+from backend.fx import RateMissing
 from backend.place_cost import rebuild_place_costs
 from backend.repricing import reprice_imported_accounts
 from backend.snapshots import record_snapshot
@@ -47,8 +48,10 @@ TIMED_OUT = "took too long to answer"
 KEY_REFUSED = "refused the API key"
 RATE_LIMITED = "asked to slow down"
 SERVICE_ERROR = "had a problem on its side"
+NO_RATE = "found no exchange rate for one of its currencies"
 UNEXPECTED_FAILURE = "failed unexpectedly (see the app log)"
-SYNC_FAILURE_REASONS = (NO_CONNECTION, TIMED_OUT, KEY_REFUSED, RATE_LIMITED, SERVICE_ERROR, UNEXPECTED_FAILURE)
+SYNC_FAILURE_REASONS = (NO_CONNECTION, TIMED_OUT, KEY_REFUSED, RATE_LIMITED, SERVICE_ERROR, NO_RATE,
+                        UNEXPECTED_FAILURE)
 
 
 def sync_failure_reason(exc: Exception) -> str:
@@ -58,6 +61,8 @@ def sync_failure_reason(exc: Exception) -> str:
     """
     if isinstance(exc, (bitget.KeyRefused, blofin.KeyRefused, bybit.KeyRefused, kucoin.KeyRefused, mexc.KeyRefused, okx.KeyRefused)):
         return KEY_REFUSED
+    if isinstance(exc, RateMissing):
+        return NO_RATE
     if isinstance(exc, requests.Timeout):
         return TIMED_OUT
     if isinstance(exc, requests.ConnectionError):
