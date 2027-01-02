@@ -1,19 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { accountParts, assumedLine, coverageLine, formatReturn, movesLine, returnFigure, splitClosed } from "./returns.ts";
+import { accountParts, assumedLine, coverageLine, formatReturn, movesLine, returnFigure, splitClosed, yearlyLine } from "./returns.ts";
 import type { AccountReturn, ReturnMoves, TotalReturn } from "./types.ts";
 
 const money = (amount: number) => `CHF ${amount}`;
 
 const SHOP: AccountReturn = {
   key: "shop", name: "Shop", value_chf: 1200, put_in_chf: 1000, deposited_chf: 1500, withdrawn_chf: 500,
-  from_own_accounts_chf: 0, since: "2018-03-02", gain_chf: 200, return_pct: 20, not_known: null,
+  from_own_accounts_chf: 0, since: "2018-03-02", gain_chf: 200, return_pct: 20, yearly_rate_pct: 2.3, no_yearly_rate: null, not_known: null,
   assumed: null, closed: false,
 };
 const TOTAL: TotalReturn = {
-  put_in_chf: 1000, value_chf: 1200, gain_chf: 200, return_pct: 20, counted: 2, accounts: 5, all_value_chf: 1600,
-  value_share_pct: 75, left_out: ["Vault", "Bank", "Fund"], assumed: [],
+  put_in_chf: 1000, value_chf: 1200, gain_chf: 200, return_pct: 20, yearly_rate_pct: 2.3, no_yearly_rate: null,
+  counted: 2, accounts: 5, all_value_chf: 1600, value_share_pct: 75, left_out: ["Vault", "Bank", "Fund"], assumed: [],
 };
 
 test("a return is signed to one decimal", () => {
@@ -37,6 +37,17 @@ test("the figure is the percent, or why there is none: never a zero in its place
 test("the total's figure follows the same rules", () => {
   assert.deepEqual(returnFigure(TOTAL), { kind: "return", text: "+20.0%", tone: "up" });
   assert.equal(returnFigure({ ...TOTAL, put_in_chf: null, gain_chf: null, return_pct: null }).kind, "not_known");
+});
+
+test("the yearly rate is said as so much a year, or why there is none", () => {
+  assert.equal(yearlyLine(SHOP), "+2.3% a year");
+  assert.equal(yearlyLine({ ...TOTAL, yearly_rate_pct: -4.06 }), "−4.1% a year");
+  assert.equal(yearlyLine({ ...SHOP, yearly_rate_pct: null, no_yearly_rate: "the money was in for less than a year" }),
+    "No yearly rate: the money was in for less than a year");
+});
+
+test("nothing is said of a yearly rate where the line already says the put in is not known", () => {
+  assert.equal(yearlyLine({ ...SHOP, put_in_chf: null, yearly_rate_pct: null, no_yearly_rate: "put in not known" }), null);
 });
 
 test("the total says how many accounts and how much of the value it covers", () => {

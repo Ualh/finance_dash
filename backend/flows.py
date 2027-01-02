@@ -61,6 +61,7 @@ from backend.history import kucoin as kucoin_history
 from backend.history import swissborg as swissborg_history
 from backend.history.balances import stored_ledger
 from backend.history.reconstruct import PriceBook, _crypto_deposit, _crypto_withdrawal, _paid_from_balance, stored_export
+from backend.yearly_rate import Movement, in_and_out
 
 DEPOSITS, WITHDRAWALS = "deposits", "withdrawals"
 BINANCE = "binance"
@@ -409,12 +410,15 @@ def external(flows: Iterable[Flow]) -> list[Flow]:
 
 @dataclass(frozen=True)
 class PutIn:
-    """Deposits less withdrawals in CHF; `put_in_chf` is None while a flow has no price, and `unpriced` names them."""
+    """Deposits less withdrawals in CHF; `put_in_chf` is None while a flow has no price, and `unpriced` names them.
+
+    `movements` are the flows that have one, each on the day it is valued on."""
 
     put_in_chf: Optional[float]
     deposited_chf: float
     withdrawn_chf: float
     unpriced: tuple[Flow, ...]
+    movements: tuple[Movement, ...]
 
 
 def _chf(coin: str, amount: float, day: str, prices: PriceBook) -> Optional[float]:
@@ -427,19 +431,17 @@ def _chf(coin: str, amount: float, day: str, prices: PriceBook) -> Optional[floa
 
 
 def put_in(flows: Iterable[Flow], prices: PriceBook) -> PutIn:
-    deposited = withdrawn = 0.0
-    unpriced = []
+    movements, unpriced = [], []
     for flow in flows:
         value = (_chf(flow.coin, flow.amount, flow.valued_on, prices) if flow.value_chf is None
                  else copysign(flow.value_chf, flow.amount))
         if value is None:
             unpriced.append(flow)
-        elif value >= 0:
-            deposited += value
         else:
-            withdrawn -= value
+            movements.append(Movement(flow.valued_on, value))
+    deposited, withdrawn = in_and_out(movements)
     return PutIn(None if unpriced else round(deposited - withdrawn, 2), round(deposited, 2), round(withdrawn, 2),
-                 tuple(unpriced))
+                 tuple(unpriced), tuple(movements))
 
 
 # --- What the trading made: explanation only -------------------------------------------------

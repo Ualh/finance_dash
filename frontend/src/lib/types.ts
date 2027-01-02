@@ -576,6 +576,10 @@ export interface AccountReturn {
   gain_chf: number | null;
   /** Null when the put in is not known, and when no more was put in than taken out. */
   return_pct: number | null;
+  /** The one yearly rate at which the dated deposits and withdrawals grow to the value now; null where there is none. */
+  yearly_rate_pct: number | null;
+  /** Why there is no yearly rate; null when there is one. */
+  no_yearly_rate: string | null;
   /** Why the put in is not known; null when it is. */
   not_known: string | null;
   /** What of the account is taken as true and not proven; null when nothing is. */
@@ -590,6 +594,9 @@ export interface TotalReturn {
   value_chf: number | null;
   gain_chf: number | null;
   return_pct: number | null;
+  /** As an account's, from the movements of all the counted accounts together. */
+  yearly_rate_pct: number | null;
+  no_yearly_rate: string | null;
   /** How many accounts are counted, of how many. */
   counted: number;
   accounts: number;

@@ -391,6 +391,77 @@ def load_returns(client, markets: Markets, today: str) -> dict:
     return response.json()
 
 
+class TestTheYearlyRate:
+
+    def returns_on(self, client, day: str) -> dict:
+        with freeze_time(day):
+            return returns(client)
+
+    def test_an_exchange_account_shows_the_rate_its_dated_movements_grew_at(self, client, repo):
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "2000", "2018-01-01")],
+               withdrawals=[blofin_withdrawal("w1", "USDT", "1100", "2019-01-01")])
+        worth(repo, "blofin", 605.0)
+
+        line = account(self.returns_on(client, "2020-01-01"), "blofin")
+
+        # By hand, at 10%: 1000 francs become 1100, less 550 is 550, which becomes 605.
+        assert (line["put_in_chf"], line["return_pct"]) == (450.0, 34.4)
+        assert (line["yearly_rate_pct"], line["no_yearly_rate"]) == (10.0, None)
+
+    def test_ibkrs_rate_comes_from_its_deposits_at_each_days_rate(self, client, repo):
+        ibkr(repo, cash("2018-01-01", 2000.0, currency="USD"), cash("2019-01-01", 2000.0, currency="USD"),
+             nav("2019-12-31", 4620.0, currency="USD"))
+        worth(repo, "ibkr", 2310.0, asset_class="stock")
+
+        line = account(self.returns_on(client, "2020-01-01"), "ibkr")
+
+        # By hand, at 10%: 1000 francs for two years are 1210, 1000 for one year 1100.
+        assert (line["put_in_chf"], line["yearly_rate_pct"], line["no_yearly_rate"]) == (2000.0, 10.0, None)
+
+    def test_an_account_whose_put_in_is_not_known_has_no_rate(self, client, repo):
+        worth(repo, "mexc", 20.0)
+
+        body = self.returns_on(client, "2020-01-01")
+
+        for line in (account(body, "mexc"), body["total"]):
+            assert (line["yearly_rate_pct"], line["no_yearly_rate"]) == (None, "put in not known")
+
+    def test_less_than_a_year_shows_the_return_and_says_why_there_is_no_rate(self, client, repo):
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "2000", "2018-01-01")])
+        worth(repo, "blofin", 1200.0)
+
+        line = account(self.returns_on(client, "2018-06-01"), "blofin")
+
+        assert (line["return_pct"], line["yearly_rate_pct"]) == (20.0, None)
+        assert line["no_yearly_rate"] == "the money was in for less than a year"
+
+    def test_the_total_has_the_rate_of_the_counted_accounts_together(self, client, repo):
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "2000", "2018-01-01")])
+        worth(repo, "blofin", 1210.0)
+        ibkr(repo, cash("2019-01-01", 1000.0), nav("2019-12-31", 1100.0))
+        worth(repo, "ibkr", 1100.0, asset_class="stock")
+        worth(repo, "swissborg", 9000.0)
+
+        total = self.returns_on(client, "2020-01-01")["total"]
+
+        assert (total["put_in_chf"], total["yearly_rate_pct"], total["no_yearly_rate"]) == (2000.0, 10.0, None)
+
+    def test_a_move_between_two_counted_accounts_leaves_the_totals_rate_as_if_it_never_was(self, client, repo):
+        binance_export(repo, [export_row("2017-12-31", "Deposit", "USDT", "2000"),
+                              export_row("2018-12-31", "Withdraw", "USDT", "-1000")])
+        blofin(repo, deposits=[blofin_deposit("d1", "USDT", "1000", "2019-01-01")])
+        worth(repo, "binance", 700.0)
+        worth(repo, "blofin", 510.0)
+
+        body = self.returns_on(client, "2019-12-31")
+
+        # By hand, at 10%: 1000 francs for two years are 1210, whatever moved inside.
+        assert body["moves"]["between_counted"] == 1
+        assert body["total"]["yearly_rate_pct"] == 10.0
+        # Counted from the day it left, a year ago: 500 francs then are 510 now.
+        assert account(body, "blofin")["yearly_rate_pct"] == 2.0
+
+
 class TestPriceRequests:
 
     def test_a_second_load_asks_no_price_source_for_a_month_that_has_ended(self, client, repo, markets):

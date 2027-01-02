@@ -4,9 +4,9 @@ An account's **put in** is its deposits less its withdrawals, each at its own da
 worked out where it already is: IBKR's by `backend.stocks` (its base currency at the ECB rate of the day), and that of
 every account whose deposits and withdrawals are all stored by `backend.flows` (a stablecoin at one USD, any other coin
 at its Binance month close, both at the ECB's USD/CHF rate of the day; fiat at its ECB rate of the day). Its **gain**
-is its value now less what was put in, and its **return** the gain divided by what was put in: over the whole time
-held, not a yearly rate. When no more was put in than taken out there is a gain but no return, since a percent of
-nothing or of less than nothing means nothing.
+is its value now less what was put in, and its **return** the gain divided by what was put in, over the whole time
+held. When no more was put in than taken out there is a gain but no return, since a percent of nothing or of less than
+nothing means nothing.
 
 An account no stored record gives the put in of says why (`NOT_KNOWN`; a cash account's money in is income, a
 hand-typed holding has no movements) and has neither put in, gain nor return: never zero. So does an account one of
@@ -22,6 +22,10 @@ accounts and how much of the value they are, and the others named. A move betwee
 its value that day and enters the other, so it cancels in the sum: neither put in nor gain. A move to or from an
 account left out is money out of or into the counted ones, which it is. `moves` counts both kinds, and the deposits and
 withdrawals no other account of the owner's matches, which count as money from or to outside.
+
+Beside each return, and the total's, stands a **yearly rate** (`backend.yearly_rate`), so accounts held for different
+times compare. It is worked out from the very movements the put in sums and the same value now: for the total, those of
+all the counted accounts together. Where there is none, `no_yearly_rate` says why.
 """
 from __future__ import annotations
 
@@ -38,6 +42,7 @@ from backend import stocks
 from backend.database import SQLiteRepository
 from backend.history.ibkr import SOURCE as IBKR
 from backend.history.reconstruct import PriceBook
+from backend.yearly_rate import Movement, YearlyRate, in_and_out, yearly_rate
 
 # Why an account's put in is not known, when its stored records cannot give it.
 NOT_KNOWN = {
@@ -54,16 +59,20 @@ TRANSFERRED = "shares were moved in from elsewhere: what they cost is not known"
 NO_RATE = "a day's exchange rate is missing"
 UNANSWERED = "a price source did not answer: try again later"
 OPEN_MONTH = "a movement this month waits for the month's Binance close"
+# Why an account, or the total, has no yearly rate while its put in is not known.
+NO_PUT_IN = YearlyRate(why="put in not known")
 
 
 @dataclass(frozen=True)
 class _Money:
-    """What went into an account and out of it, in CHF; `why` says why the put in is not known."""
+    """What went into an account and out of it, in CHF, in all and movement by movement; `why` says why the put in is
+    not known."""
 
     deposited_chf: Optional[float] = None
     withdrawn_chf: Optional[float] = None
     from_own_accounts_chf: Optional[float] = None
     since: Optional[str] = None
+    movements: tuple[Movement, ...] = ()
     why: Optional[str] = None
 
 
@@ -72,11 +81,12 @@ def _ibkr(repo: SQLiteRepository, prices: PriceBook) -> tuple[_Money, int]:
     account = stocks.load_account(repo, prices)
     if not account.deposits and not account.transferred:
         return _Money(why=NOTHING_STORED), 0
-    money = stocks.moved(account)
-    if money is None:
+    movements = stocks.movements(account)
+    if movements is None:
         why = TRANSFERRED if account.transferred else UNANSWERED if account.unanswered else NO_RATE
         return _Money(why=why), len(account.deposits)
-    return _Money(money[0], money[1], 0.0, account.deposits[0].day if account.deposits else None), len(account.deposits)
+    deposited, withdrawn = in_and_out(movements)
+    return _Money(round(deposited, 2), round(withdrawn, 2), 0.0, movements[0].day, tuple(movements)), len(movements)
 
 
 def _unpriced(flows: tuple[flows_module.Flow, ...], today: date) -> str:
@@ -98,7 +108,7 @@ def _from_flows(flows: list[flows_module.Flow], prices: PriceBook, today: date) 
     if money.unpriced:
         return _Money(why=_unpriced(money.unpriced, today))
     between = flows_module.put_in([f for f in flows if f.counterparty], prices).put_in_chf
-    return _Money(money.deposited_chf, money.withdrawn_chf, between, min(f.day for f in flows))
+    return _Money(money.deposited_chf, money.withdrawn_chf, between, min(f.day for f in flows), money.movements)
 
 
 def _not_known(source: str, info: dict) -> str:
@@ -113,12 +123,13 @@ def _return_pct(gain: float, put_in: float) -> Optional[float]:
     return round(gain / put_in * 100, 1) if put_in > 0 else None
 
 
-def _row(source: str, info: dict, money: _Money, assumed: Optional[str], closed: bool) -> dict:
+def _row(source: str, info: dict, money: _Money, assumed: Optional[str], closed: bool, today: date) -> dict:
     value = None if info.get("total_chf") is None else round(info["total_chf"], 2)
     why = NOT_READ if value is None else money.why
     known = why is None
     put_in = round(money.deposited_chf - money.withdrawn_chf, 2) if known else None
     gain = round(value - put_in, 2) if known else None
+    rate = yearly_rate(money.movements, value, today) if known else NO_PUT_IN
     return {
         "key": source,
         "name": info.get("label") or source,
@@ -130,23 +141,28 @@ def _row(source: str, info: dict, money: _Money, assumed: Optional[str], closed:
         "since": money.since if known else None,
         "gain_chf": gain,
         "return_pct": _return_pct(gain, put_in) if known else None,
+        "yearly_rate_pct": rate.pct,
+        "no_yearly_rate": rate.why,
         "not_known": why,
         "assumed": assumed,
         "closed": closed,
     }
 
 
-def _total(rows: list[dict]) -> dict:
+def _total(rows: list[dict], movements: dict[str, tuple[Movement, ...]], today: date) -> dict:
     counted = [r for r in rows if r["gain_chf"] is not None]
     all_value = round(sum(r["value_chf"] for r in rows if r["value_chf"] is not None), 2)
     value = round(sum(r["value_chf"] for r in counted), 2)
     put_in = round(sum(r["put_in_chf"] for r in counted), 2) if counted else None
     gain = round(sum(r["gain_chf"] for r in counted), 2) if counted else None
+    rate = yearly_rate([m for r in counted for m in movements[r["key"]]], value, today) if counted else NO_PUT_IN
     return {
         "put_in_chf": put_in,
         "value_chf": value if counted else None,
         "gain_chf": gain,
         "return_pct": None if put_in is None else _return_pct(gain, put_in),
+        "yearly_rate_pct": rate.pct,
+        "no_yearly_rate": rate.why,
         "counted": len(counted),
         "accounts": len(rows),
         "all_value_chf": all_value,
@@ -167,8 +183,8 @@ def _moves(by_account: dict[str, list[flows_module.Flow]], counted: set[str], ib
 
 
 def account_returns(repo: SQLiteRepository, sources: dict[str, dict], prices: PriceBook, today: date) -> dict:
-    """Each shown account's put in, value, gain and return, the counted ones first, the largest first, and the closed
-    ones last; and the total.
+    """Each shown account's put in, value, gain, return and yearly rate, the counted ones first, the largest first, and
+    the closed ones last; and the total.
 
     `sources` are the shown accounts, by source, with their `label`, `total_chf`, `asset_class` and `kind`.
     """
@@ -177,6 +193,7 @@ def account_returns(repo: SQLiteRepository, sources: dict[str, dict], prices: Pr
     closed = {key: {"label": account.name, "total_chf": 0.0} for key, account in confirmed.items() if key not in sources}
     ibkr_moves = 0
     rows = []
+    movements: dict[str, tuple[Movement, ...]] = {}
     for source, info in {**sources, **closed}.items():
         try:
             if source == IBKR:
@@ -188,7 +205,8 @@ def account_returns(repo: SQLiteRepository, sources: dict[str, dict], prices: Pr
         except requests.RequestException:
             money = _Money(why=UNANSWERED)
         assumed = confirmed[source].assumed if source in confirmed else None
-        rows.append(_row(source, info, money, assumed, source in closed))
+        movements[source] = money.movements
+        rows.append(_row(source, info, money, assumed, source in closed, today))
     rows.sort(key=lambda r: (r["closed"], r["gain_chf"] is None, -(r["value_chf"] or 0.0), r["name"]))
     counted = {r["key"] for r in rows if r["gain_chf"] is not None}
-    return {"accounts": rows, "total": _total(rows), "moves": _moves(by_account, counted, ibkr_moves)}
+    return {"accounts": rows, "total": _total(rows, movements, today), "moves": _moves(by_account, counted, ibkr_moves)}
