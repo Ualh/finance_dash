@@ -14,8 +14,13 @@ fetch a report:
 2. `GetStatement?t=<token>&q=<referenceCode>&v=3` returns the report XML, or error
    1019 ("statement generation in progress") while it is still being built.
 
-Error 1018 means too many requests from this token: the call waits and tries again.
-Docs: https://www.interactivebrokers.com/campus/ibkr-api-page/flex-web-service
+Error 1018 means too many requests from this token (one a second and ten a minute are allowed): the call waits and
+tries again. Error 1004 ("Statement is incomplete at this time") means the day's statement is not finished, which some
+mornings is so at the hour of the sync: the report is requested anew up to `INCOMPLETE_RETRIES` times, half a minute
+apart, so the one report a daily sync reads holds the other accounts up for a minute and a half at most, well inside
+the five minutes the timer gives the sync. Then `StatementNotReady` ends the sync of this account, which keeps its last
+value and date.
+Error codes: https://www.ibkrguides.com/clientportal/performanceandstatements/flex3error.htm
 Flex data is end of previous business day, which is fine for a daily sync.
 """
 from __future__ import annotations
@@ -42,10 +47,18 @@ SOURCE = "ibkr"
 IN_PROGRESS_CODES = {"1019"}
 TOO_MANY_REQUESTS = "1018"
 NOT_AVAILABLE = "1003"
+INCOMPLETE = "1004"
 POLL_ATTEMPTS = 10
 POLL_SECONDS = 5.0
 # How long to wait before asking again after IBKR said the token made too many requests.
 SLOW_DOWN_SECONDS = 15.0
+# How many more times a statement IBKR has not finished is requested, and how long to wait before each.
+INCOMPLETE_RETRIES = 3
+INCOMPLETE_SECONDS = 30.0
+
+
+class StatementNotReady(RuntimeError):
+    """IBKR has not finished putting the statement together; it will later."""
 
 
 def _credentials() -> tuple[str, str]:
@@ -94,6 +107,8 @@ def _send_request(token: str, query_id: str, period: Optional[tuple[date, date]]
             return (sent.findtext("ReferenceCode") or "").strip()
         if error[0] == NOT_AVAILABLE:
             raise StatementUnavailable(f"IBKR Flex has no statement for these days ({error[0]}): {error[1]}")
+        if error[0] == INCOMPLETE:
+            raise StatementNotReady(f"IBKR Flex SendRequest: {error[1]}")
         if error[0] != TOO_MANY_REQUESTS:
             raise RuntimeError(f"IBKR Flex SendRequest failed ({error[0]}): {error[1]}")
         if attempt < POLL_ATTEMPTS - 1:
@@ -108,6 +123,17 @@ def fetch_statement(sleep: Callable[[float], None] = time.sleep,
     if not token or not query_id:
         raise RuntimeError("IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID must be set in environment")
 
+    for _ in range(INCOMPLETE_RETRIES):
+        try:
+            return _request_statement(token, query_id, period, sleep)
+        except StatementNotReady as exc:
+            logger.info("%s Asking again in %.0f s", exc, INCOMPLETE_SECONDS)
+            sleep(INCOMPLETE_SECONDS)
+    return _request_statement(token, query_id, period, sleep)
+
+
+def _request_statement(token: str, query_id: str, period: Optional[tuple[date, date]],
+                       sleep: Callable[[float], None]) -> ET.Element:
     reference = _send_request(token, query_id, period, sleep)
 
     for attempt in range(POLL_ATTEMPTS):
@@ -115,6 +141,8 @@ def fetch_statement(sleep: Callable[[float], None] = time.sleep,
         error = _flex_error(report)
         if error is None:
             return report
+        if error[0] == INCOMPLETE:
+            raise StatementNotReady(f"IBKR Flex GetStatement: {error[1]}")
         if error[0] not in IN_PROGRESS_CODES | {TOO_MANY_REQUESTS}:
             raise RuntimeError(f"IBKR Flex GetStatement failed ({error[0]}): {error[1]}")
         if attempt < POLL_ATTEMPTS - 1:

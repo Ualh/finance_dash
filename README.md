@@ -825,6 +825,10 @@ not connect (no network?)". The raw error is written only to the app log
 (`journalctl --user -u finance-dash.service`), since it can carry a signed
 request URL.
 
+Some mornings IBKR has not finished the day's statement at 06:00 (its error 1004). The sync asks for it again up to
+three times, half a minute apart. If it is still not finished, the account keeps its last value and date, and the
+reason reads "did not have its statement ready yet"; the next sync, or the sync button later that day, reads it.
+
 Exchange rates come from Frankfurter (the ECB's) and each is saved. When it does not answer, the last
 saved rate counts and the page says "Old exchange rate". When a currency has no saved rate either, no
 rate is guessed: a source holding that currency keeps all its last values and its sync fails with "found no

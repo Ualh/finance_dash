@@ -48,10 +48,11 @@ TIMED_OUT = "took too long to answer"
 KEY_REFUSED = "refused the API key"
 RATE_LIMITED = "asked to slow down"
 SERVICE_ERROR = "had a problem on its side"
+STATEMENT_NOT_READY = "did not have its statement ready yet"
 NO_RATE = "found no exchange rate for one of its currencies"
 UNEXPECTED_FAILURE = "failed unexpectedly (see the app log)"
-SYNC_FAILURE_REASONS = (NO_CONNECTION, TIMED_OUT, KEY_REFUSED, RATE_LIMITED, SERVICE_ERROR, NO_RATE,
-                        UNEXPECTED_FAILURE)
+SYNC_FAILURE_REASONS = (NO_CONNECTION, TIMED_OUT, KEY_REFUSED, RATE_LIMITED, SERVICE_ERROR,
+                        STATEMENT_NOT_READY, NO_RATE, UNEXPECTED_FAILURE)
 
 
 def sync_failure_reason(exc: Exception) -> str:
@@ -61,6 +62,8 @@ def sync_failure_reason(exc: Exception) -> str:
     """
     if isinstance(exc, (bitget.KeyRefused, blofin.KeyRefused, bybit.KeyRefused, kucoin.KeyRefused, mexc.KeyRefused, okx.KeyRefused)):
         return KEY_REFUSED
+    if isinstance(exc, ibkr.StatementNotReady):
+        return STATEMENT_NOT_READY
     if isinstance(exc, RateMissing):
         return NO_RATE
     if isinstance(exc, requests.Timeout):

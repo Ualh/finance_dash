@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 import requests
+from freezegun import freeze_time
 
 from backend.database import SQLiteRepository
 from backend.history.__main__ import SOURCES
@@ -23,6 +24,7 @@ from backend.history.ibkr import (
     statement_records,
 )
 from backend.sources import ibkr
+from backend.sync import engine
 from backend.tests.flex_reports import FakeIbkr, cash, close, nav, position, report, trade, transfer
 
 
@@ -200,6 +202,65 @@ class TestFlexRequests:
                 ibkr.fetch_statement(lambda s: None)
 
 
+class TestAStatementThatIsIncomplete:
+    """IBKR answers 1004 while it is still putting the day's statement together."""
+
+    @pytest.fixture(autouse=True)
+    def read_until_the_day_before(self, repo):
+        repo.move_history_cursor(CURSOR, "2026-11-03")
+
+    def test_the_sync_waits_and_asks_again(self, repo, flex_token):
+        answers = [Resp(INCOMPLETE), Resp(INCOMPLETE), Resp(SEND_OK), Resp(NAV_REPORT)]
+        waits = []
+        with patch("backend.sources.ibkr.requests.get", side_effect=answers):
+            ibkr.sync_ibkr(repo, fx_client=MockFXClient(), sleep=waits.append, today=TODAY)
+
+        assert repo.list_holdings()[0]["value_chf"] == 8_000.0
+        assert waits == [30.0, 30.0]
+
+    def test_a_statement_found_incomplete_when_fetched_is_requested_anew(self, repo, flex_token):
+        answers = [Resp(SEND_OK), Resp(INCOMPLETE), Resp(SEND_OK), Resp(NAV_REPORT)]
+        with patch("backend.sources.ibkr.requests.get", side_effect=answers) as get:
+            ibkr.sync_ibkr(repo, fx_client=MockFXClient(), sleep=lambda s: None, today=TODAY)
+
+        assert [call.args[0].rsplit("/", 1)[-1] for call in get.call_args_list] == [
+            "SendRequest", "GetStatement", "SendRequest", "GetStatement"]
+
+    def test_it_gives_up_after_three_more_tries_and_the_account_keeps_its_last_value_and_its_day(
+            self, repo, flex_token, monkeypatch):
+        waits = []
+        monkeypatch.setattr(engine, "AUTOMATIC_SOURCES", [
+            engine.AutomaticSource("ibkr", lambda repo: True, lambda repo: ibkr.sync_ibkr(repo, sleep=waits.append)),
+            engine.AutomaticSource("other", lambda repo: True, lambda repo: None),
+        ])
+        with freeze_time("2026-11-03 06:00:00"):
+            repo.upsert_holding("ibkr", "api", "stock", 7_900.0, "IBKR")
+        before = repo.list_holdings()
+
+        with freeze_time("2026-11-04 06:00:00"), \
+                patch("backend.sources.ibkr.requests.get", return_value=Resp(INCOMPLETE)) as get:
+            result = engine.run_sync_all(repo)
+
+        assert result == {"ok": ["other"], "error": ["ibkr"]}
+        assert (get.call_count, waits) == (4, [30.0, 30.0, 30.0])
+        assert repo.list_holdings() == before
+        reason = repo.get_last_sync_log("ibkr")["message"]
+        assert reason == "did not have its statement ready yet"
+        assert engine.shown_failure_reason(reason) == reason
+
+    def test_another_refusal_is_not_asked_again(self, repo, flex_token):
+        with patch("backend.sources.ibkr.requests.get", return_value=Resp(BAD_TOKEN)) as get:
+            with pytest.raises(RuntimeError, match="1012") as err:
+                ibkr.sync_ibkr(repo, fx_client=MockFXClient(), sleep=lambda s: None, today=TODAY)
+
+        assert get.call_count == 1
+        assert engine.sync_failure_reason(err.value) == "failed unexpectedly (see the app log)"
+
+
+INCOMPLETE = """<FlexStatementResponse timestamp="04 November, 2026 06:00 AM EST">
+<Status>Warn</Status><ErrorCode>1004</ErrorCode>
+<ErrorMessage>Statement is incomplete at this time. Please try again shortly.</ErrorMessage>
+</FlexStatementResponse>"""
 NOT_AVAILABLE = """<FlexStatementResponse timestamp="04 November, 2026 06:00 AM EST">
 <Status>Fail</Status><ErrorCode>1003</ErrorCode><ErrorMessage>Statement is not available.</ErrorMessage>
 </FlexStatementResponse>"""
