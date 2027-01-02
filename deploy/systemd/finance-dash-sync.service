@@ -1,5 +1,5 @@
 [Unit]
-Description=finance_dash daily sync (Binance, Wise, IBKR, FX) and net-worth snapshot
+Description=finance_dash daily sync (every exchange, Wise, IBKR, Bitcoin wallets), prices of the imported accounts and net-worth snapshot
 After=finance-dash.service
 # Up to 6 tries within 12 hours: the 06:00 run and 5 retries, each an hour apart.
 StartLimitIntervalSec=12h
