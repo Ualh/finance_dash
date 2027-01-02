@@ -105,8 +105,9 @@ _Avoid_: missing, unknown balance.
 
 **Place**:
 A self-custody wallet or an exchange account other than Binance that the owner confirmed as
-theirs. Its holding is *held, unmeasured* (known to hold something, no reader yet: never zero)
-or *empty*. A wallet the owner can no longer open has access *lost*. Not counted in net worth
+theirs. Its holding is *held, unmeasured* (known to hold something, no reader yet: never zero),
+*empty*, or *negligible* (checked, next to nothing: neither counted nor listed as not connected).
+A wallet the owner can no longer open has access *lost*. Not counted in net worth
 until a reader measures it: an exchange account is read through its read-only key (Bitget, Bybit, KuCoin, OKX, MEXC and BloFin, each its own
 source named by the place's key) or, for CoinEx, Crypto.com and SwissBorg, from the ledger file it exports (its coins stay the
 last import's, and every sync prices them), and an open wallet's Bitcoin addresses are read from a public block explorer

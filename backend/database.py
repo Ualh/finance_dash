@@ -266,7 +266,7 @@ class SQLiteRepository:
                 kind TEXT NOT NULL CHECK (kind IN ('wallet', 'exchange')),
                 name TEXT NOT NULL,
                 access TEXT NOT NULL CHECK (access IN ('open', 'lost')),
-                holding TEXT NOT NULL CHECK (holding IN ('held_unmeasured', 'empty')),
+                holding TEXT NOT NULL CHECK (holding IN ('held_unmeasured', 'empty', 'negligible')),
                 note TEXT,
                 confirmed_at TEXT NOT NULL
             );
@@ -308,6 +308,7 @@ class SQLiteRepository:
         self._migrate_snapshot_columns(cursor)
         self._migrate_history_record_columns(cursor)
         self._migrate_history_gap_columns(cursor)
+        self._migrate_crypto_place_answers(cursor)
         self._connection.commit()
 
     def _migrate_holdings_native_columns(self, cursor: sqlite3.Cursor) -> None:
@@ -344,6 +345,25 @@ class SQLiteRepository:
         existing = {row["name"] for row in cursor.execute("PRAGMA table_info(history_gaps)").fetchall()}
         if "kind" not in existing:
             cursor.execute("ALTER TABLE history_gaps ADD COLUMN kind TEXT NOT NULL DEFAULT 'unknown'")
+
+    def _migrate_crypto_place_answers(self, cursor: sqlite3.Cursor) -> None:
+        """Let a place's holding be `negligible`. SQLite cannot change a CHECK, so the table is copied into a new one;
+        foreign keys are off meanwhile, or dropping the old one would drop every place's addresses and credits."""
+        table = cursor.execute("SELECT sql FROM sqlite_master WHERE name = 'crypto_places'").fetchone()["sql"]
+        if "'negligible'" in table:
+            return
+        widened = (table.replace("crypto_places", "crypto_places_widened", 1)
+                   .replace("'held_unmeasured', 'empty'", "'held_unmeasured', 'empty', 'negligible'"))
+        cursor.executescript(f"""
+            PRAGMA foreign_keys = OFF;
+            BEGIN;
+            {widened};
+            INSERT INTO crypto_places_widened SELECT * FROM crypto_places;
+            DROP TABLE crypto_places;
+            ALTER TABLE crypto_places_widened RENAME TO crypto_places;
+            COMMIT;
+            PRAGMA foreign_keys = ON;
+        """)
 
     def upsert_holding(self, source: str, source_type: str, asset_class: str, value_chf: float,
                        label: Optional[str] = None, native_amount: Optional[float] = None,

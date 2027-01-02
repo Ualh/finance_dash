@@ -12,8 +12,8 @@ Built only from what the app has stored. A figure the data cannot back is `None`
   passive income is set against; with none, coverage falls back to the measured spending. Income and expenses make
   the income statement, assets and liabilities the balance sheet;
 - a holding the app does not read is a **not connected** row, so the totals never look complete when they are not;
-  a wallet or an exchange account is listed there until a reading of it is stored (a wallet by its name, an
-  exchange by the key of the place matching its source), then it is an asset.
+  a wallet or an exchange account known to hold something (`held_unmeasured`) is listed there until a reading of it is
+  stored (a wallet by its name, an exchange by the key of the place matching its source), then it is an asset.
 """
 from __future__ import annotations
 

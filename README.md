@@ -468,7 +468,8 @@ Each place has a `key`, a `kind` (`wallet` or `exchange`), a `name`, an `access`
 for a wallet that can no longer be opened), a `holding` and optional `note`, `addresses`
 (`chain`, `address`) and `credits` (a `transfer` sent to the place, its `coin`, `amount`, and whether
 the place `credited` it). `holding` is `held_unmeasured` for money known to be there with no
-reader to measure it (never counted as zero) and `empty` for a confirmed zero. A place is part of net
+reader to measure it (never counted as zero), `empty` for a confirmed zero, and `negligible` for a place
+that was checked and holds next to nothing: it is not counted, and the Overview does not list it. A place is part of net
 worth only once a reader measures it. The one reader so far is the Bitcoin wallets' (every daily
 sync): for each open `wallet` it asks mempool.space for the confirmed balance of each address whose
 `chain` is `bitcoin`, so that service sees those addresses; they are never written to the app log.
@@ -641,7 +642,7 @@ A figure the data cannot back is shown as *Unknown*, never zero. While any asset
 or a holding is not connected, passive income reads "At least …" and the coverage "At least …%".
 Holdings no reader covers are named "Not connected" rows (Interactive Brokers until its key is set,
 Frankly pillar 3a and UBS fund until a hand-typed holding carries their name, and any wallet or
-exchange account the owner confirmed under *Crypto places*), so the totals never look complete when
+exchange account under *Crypto places* whose `holding` is `held_unmeasured`), so the totals never look complete when
 they are not. The page reads `GET /overview` (`?currency=USD` converts every amount); the
 net-worth curve and sources moved to `/net-worth`, and the page needs no new data source.
 

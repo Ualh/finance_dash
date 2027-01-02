@@ -313,6 +313,16 @@ class TestOverview:
 
         assert [(r["label"], r["note"]) for r in rows if r["key"].startswith("place-")] == [("Old wallet", "Access lost.")]
 
+    def test_a_place_checked_and_found_to_hold_next_to_nothing_is_not_listed(self, repo):
+        repo.replace_crypto_places([
+            {"key": "w1", "kind": "wallet", "name": "Dust wallet", "access": "open", "holding": "negligible"},
+            {"key": "w2", "kind": "wallet", "name": "Unread wallet", "access": "open", "holding": "held_unmeasured"}])
+
+        overview = build_overview(repo, {}, 0.0, TODAY)
+
+        assert [r["label"] for r in overview["not_connected"] if r["key"].startswith("place-")] == ["Unread wallet"]
+        assert "Dust wallet" not in overview["passive_income"]["left_out"]
+
 
 class TestOverviewEndpoint:
 
