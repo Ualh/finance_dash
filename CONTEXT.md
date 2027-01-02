@@ -146,10 +146,17 @@ _Avoid_: invested, contributions.
 
 **Gain** and **Return** (of an account):
 The gain is the account's value now less its **Put in**; the return is the gain divided by the put in, over the whole
-time held, never a yearly rate. More taken out than put in gives a gain and no return. An account whose put in is not
+time held; its **Yearly rate** stands beside it. More taken out than put in gives a gain and no return. An account whose put in is not
 known has neither, and says why. The **total return** is over the accounts whose put in is known only, saying how many
 and how much of the value they are: a move between two of them is neither put in nor gain.
 _Avoid_: yield, performance, ROI.
+
+**Yearly rate** (of an account, or of the total):
+The single rate a year at which the dated deposits and withdrawals behind the **Put in** grow to the value now (the
+money-weighted rate). It tells how the past went and is no forecast. There is none, and the page says why, where the put in
+is not known, where the money was in for less than a year, and where no single rate fits. An account emptied by its last
+withdrawal is followed to that day, not to today.
+_Avoid_: annual return, annualised performance, expected return, interest.
 
 **Confirmed move**:
 A deposit or withdrawal no stored record holds, that the owner confirmed (or the francs a stored one really was), kept in

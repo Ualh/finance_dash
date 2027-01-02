@@ -651,7 +651,11 @@ account whose money put in is known first, then one line per account; a tap open
 account's **put in** is its deposits less its withdrawals, each at its own day's value in CHF (IBKR's at the ECB rate of
 its day; a stablecoin at 1 USD and any other coin at its Binance month close, through the ECB's USD/CHF rate of the
 day), its **gain** is its value now less what was put in, and its **return** the gain divided by the put in, over the
-whole time held, not a yearly rate. More taken out than put in gives a gain and no percent. The put in is known for
+whole time held. More taken out than put in gives a gain and no percent. Under each return, and under the total's, stands
+its **yearly rate**: the one steady rate that would have turned the same deposits and withdrawals, each from its own day,
+into the value now (the money-weighted rate, a spreadsheet's XIRR), so accounts held for different times compare. It
+tells how the past went and is no forecast. Where the money was in for less than a year, or no single rate fits, the page says so
+instead (ADR 0030). The put in is known for
 IBKR, for every exchange whose deposits and withdrawals are stored (OKX, BloFin, Capital.com, KuCoin, CoinEx), for
 Binance once its Transaction History export is imported, for Crypto.com and SwissBorg from their imported files, for the
 Bitcoin wallets (each confirmed movement at its day's value), and for any account whose moves you confirmed (below).
@@ -913,7 +917,8 @@ finance_dash/
 │   ├── stock_logos.py   # The stocks' logos: download once, find each one (python -m backend.stock_logos)
 │   ├── flows.py         # Money put into each account: deposits and withdrawals, transfers between accounts
 │   ├── confirmed_moves.py # Load the moves the owner confirmed that no record holds (python -m backend.confirmed_moves)
-│   ├── returns.py       # Overview page: the return of each account and of the total
+│   ├── returns.py       # Overview page: the return and the yearly rate of each account and of the total
+│   ├── yearly_rate.py   # The one yearly rate at which dated deposits and withdrawals grow to the value now
 │   ├── income.py        # Passive income per source: Binance rewards, Wise interest, IBKR dividends
 │   ├── overview.py      # Overview page: income statement and balance sheet, passive income against costs
 │   ├── freshness.py     # Per-source age and stale list

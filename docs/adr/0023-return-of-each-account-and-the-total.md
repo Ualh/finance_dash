@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended by [0030](0030-a-yearly-rate-beside-each-return.md): a yearly rate stands beside each return
 
 ## Context & decision
 
@@ -11,8 +11,8 @@ Capital.com (Trading page), each on its own page, and no return for Binance, the
 shows the return of each account and of the total (`backend.returns`, `GET /returns`).
 
 - **One method.** An account's put in is its deposits less its withdrawals, each at its own day's value in CHF; its
-  gain is its value now less the put in; its return is the gain divided by the put in, over the whole time held. It is
-  not a yearly rate, and the page says so in one sentence. More taken out than put in gives a gain and no percent.
+  gain is its value now less the put in; its return is the gain divided by the put in, over the whole time held,
+  and the page says so in one sentence. More taken out than put in gives a gain and no percent.
 - **One owner per kind of record.** IBKR's put in stays `backend.stocks` (its base currency at the ECB rate of the
   day). Every other account whose deposits and withdrawals are all stored reads them in `backend.flows`, priced by
   `flows.put_in` (a stablecoin at 1 USD, another coin at its Binance month close, through the ECB's USD/CHF rate of the
@@ -40,8 +40,9 @@ shows the return of each account and of the total (`backend.returns`, `GET /retu
 
 ## Considered options
 
-- **A yearly (time-weighted or money-weighted) rate**: rejected for now; the owner asked for the gain against the money
-  put in, and a yearly rate needs the value at every movement.
+- **A yearly rate in place of the return**: rejected; the owner asked for the gain against the money put in. The
+  time-weighted kind needs the value at every movement; the money-weighted kind does not, and ADR 0030 shows it beside
+  the return.
 - **Counting SwissBorg's withdrawals with its fees**: rejected. A periodic fee read as a withdrawal is money taken out
   rather than lost, so the gain would be too high by every fee. Importing the statement again with its notes kept
   would tell them apart.
