@@ -7,8 +7,10 @@ the repository is public); `load_places` stores them, replacing the set stored b
     python -m backend.crypto_places places.json
 
 A place's `holding` is what the answer said, not a measure: `held_unmeasured` is money known to
-be there with no reader to put a figure on it (never zero), `empty` is a confirmed zero. `access`
-is `lost` for a wallet the owner can no longer open, which stays out of the spendable balance.
+be there with no reader to put a figure on it (never zero), `empty` is a confirmed zero, and
+`negligible` is a place that was checked and holds next to nothing, so it is not worth a reader and the
+Overview does not list it as not connected. `access` is `lost` for a wallet the owner can no longer
+open, which stays out of the spendable balance.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from backend.database import SQLiteRepository
 
 KINDS = ("wallet", "exchange")
 ACCESS = ("open", "lost")
-HOLDINGS = ("held_unmeasured", "empty")
+HOLDINGS = ("held_unmeasured", "empty", "negligible")
 
 
 def validate_places(places: object) -> list[dict]:

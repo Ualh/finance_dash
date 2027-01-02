@@ -2,7 +2,9 @@
 
 ## Status
 
-accepted. The rejection of a price aggregator below is replaced by [0021](0021-coingecko-prices-coins-binance-does-not-list.md).
+accepted. The rejection of a price aggregator below is replaced by [0021](0021-coingecko-prices-coins-binance-does-not-list.md),
+and the value carried unchanged between two imports by [0029](0029-imported-accounts-are-priced-by-every-sync.md): the
+coins are still the last import's.
 
 ## Context & decision
 

@@ -196,6 +196,22 @@ class TestTheListAddsUpToTheHeadline:
         assert [(p["name"], p["worth_chf"]) for p in result["not_split"]] == [("Binance", -0.5)]
         assert adds_up(result) == result["crypto_chf"] == 139.5
 
+    def test_what_rounding_each_coin_to_a_centime_can_add_up_to_is_not_a_line(self, repo):
+        coins = [(f"COIN{n}", 1.0, 2.0) for n in range(9)]
+        binance_coins(repo, *coins, wallets_chf=17.96)
+
+        result = crypto_holdings(repo)
+
+        assert result["not_split"] == []
+        assert [p["not_split_chf"] for p in result["places"]] == [None]
+        assert result["crypto_chf"] == 17.96
+
+    def test_an_amount_beyond_what_rounding_explains_stays_a_line(self, repo):
+        coins = [(f"COIN{n}", 1.0, 2.0) for n in range(9)]
+        binance_coins(repo, *coins, ("ETHW", 0.4, None), wallets_chf=18.06)
+
+        assert [(p["name"], p["worth_chf"]) for p in crypto_holdings(repo)["not_split"]] == [("Binance", 0.06)]
+
     def test_binance_before_its_coins_are_read_is_its_whole_total_not_split(self, repo):
         held(repo, "binance", {"label": "Binance Spot", "asset_class": "crypto", "value_chf": 400.0,
                                "native_amount": 0.005, "native_currency": "BTC"})

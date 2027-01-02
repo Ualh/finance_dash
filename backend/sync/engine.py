@@ -9,7 +9,9 @@ import requests
 
 from backend.coins import rebuild_coins
 from backend.database import SQLiteRepository
+from backend.fx import RateMissing
 from backend.place_cost import rebuild_place_costs
+from backend.repricing import reprice_imported_accounts
 from backend.snapshots import record_snapshot
 from backend.sources import binance, bitcoin_wallets, bitget, blofin, bybit, ibkr, kucoin, mexc, okx, wise
 
@@ -46,8 +48,10 @@ TIMED_OUT = "took too long to answer"
 KEY_REFUSED = "refused the API key"
 RATE_LIMITED = "asked to slow down"
 SERVICE_ERROR = "had a problem on its side"
+NO_RATE = "found no exchange rate for one of its currencies"
 UNEXPECTED_FAILURE = "failed unexpectedly (see the app log)"
-SYNC_FAILURE_REASONS = (NO_CONNECTION, TIMED_OUT, KEY_REFUSED, RATE_LIMITED, SERVICE_ERROR, UNEXPECTED_FAILURE)
+SYNC_FAILURE_REASONS = (NO_CONNECTION, TIMED_OUT, KEY_REFUSED, RATE_LIMITED, SERVICE_ERROR, NO_RATE,
+                        UNEXPECTED_FAILURE)
 
 
 def sync_failure_reason(exc: Exception) -> str:
@@ -57,6 +61,8 @@ def sync_failure_reason(exc: Exception) -> str:
     """
     if isinstance(exc, (bitget.KeyRefused, blofin.KeyRefused, bybit.KeyRefused, kucoin.KeyRefused, mexc.KeyRefused, okx.KeyRefused)):
         return KEY_REFUSED
+    if isinstance(exc, RateMissing):
+        return NO_RATE
     if isinstance(exc, requests.Timeout):
         return TIMED_OUT
     if isinstance(exc, requests.ConnectionError):
@@ -86,6 +92,11 @@ def get_syncable_sources(repo: SQLiteRepository) -> list[AutomaticSource]:
 
 
 def run_sync_all(repo: SQLiteRepository) -> dict[str, list[str]]:
+    """Sync every configured source, value the accounts read from a file at today's prices, and record the day.
+
+    The result names the sources synced only: an imported account is not synced, so it neither fails the run nor hides
+    that every source did.
+    """
     ok_sources: list[str] = []
     error_sources: list[str] = []
 
@@ -101,6 +112,7 @@ def run_sync_all(repo: SQLiteRepository) -> dict[str, list[str]]:
             repo.log_sync_end(source.name, "error", sync_failure_reason(exc), started_at)
             error_sources.append(source.name)
 
+    reprice_imported_accounts(repo)
     refresh_coin_months(repo)
     record_snapshot(repo)
     return {"ok": ok_sources, "error": error_sources}

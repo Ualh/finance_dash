@@ -32,7 +32,7 @@ Preconditions:
 
 ## Gotchas
 
-- A non-CHF currency asks the FX service. With outbound blocked (the default) the status ends `(USD → CHF @ 1, stale rate)` and the CHF value equals the amount: that proves the fallback, not a real conversion. Launch with `FD_VERIFY_ALLOW_FX=1` to prove `hold-fx` with a live rate.
+- A non-CHF currency asks the FX service. With outbound blocked (the default) and no rate stored, the page says `no exchange rate from USD to CHF` and saves nothing. Launch with `FD_VERIFY_ALLOW_FX=1` to prove `hold-fx` with a live rate.
 - The names `Neon` and `Finpension` are refused (`… is not shown on the dashboard …`): those sources are hidden.
 - The holding's id is its name in lower case with underscores; saving the exact same name again replaces it instead of adding a second row.
 - `Manual Holdings` lists the most recently saved holding first. `ref` returns the first `button "Edit"`, which is Verify fund's only while it is the newest; after any later save of another holding, the first `Edit` belongs to that one.

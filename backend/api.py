@@ -21,6 +21,7 @@ from .csv_source.neon import archive_csv, parse_neon_csv
 from .database import HIDDEN_SOURCES, LIQUIDITY_BUCKET, SQLiteRepository
 from .freshness import LABELS, NOTES, STALE_AFTER_DAYS, source_freshness
 from .fixed_costs import validate_cost
+from .fx import RateMissing
 from .fx import convert as fx_convert
 from .fx import convert_to_chf
 from .history.reconstruct import MarketPrices
@@ -57,6 +58,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RateMissing)
+async def no_exchange_rate(request: Request, exc: RateMissing) -> JSONResponse:
+    """An amount that cannot be converted is neither saved nor shown: the page says which rate is missing."""
+    return JSONResponse(status_code=503, content={"detail": f"Not converted, {exc}. Try again later."})
 
 
 def get_repository() -> SQLiteRepository:

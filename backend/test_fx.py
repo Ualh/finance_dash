@@ -10,7 +10,7 @@ from freezegun import freeze_time
 
 from backend.api import app
 from backend.database import SQLiteRepository
-from backend.fx import FrankfurterClient, convert, get_fx_rate
+from backend.fx import FrankfurterClient, RateMissing, convert, get_fx_rate
 
 
 @pytest.fixture
@@ -94,17 +94,17 @@ class TestFxRate:
         assert result["stale"] is True
         assert result["source"] == "stale"
 
-    def test_fallback_to_1_when_no_cache_and_frankfurter_fails(self, repo):
+    def test_no_saved_rate_and_frankfurter_failing_is_an_error_never_a_guess(self, repo):
         class FailingClient:
             def fetch_rate(self, base, quote, valuation_date):
                 return None
 
         with freeze_time("2026-06-16 12:00:00"):
-            result = get_fx_rate(repo, "CHF", "USD", client=FailingClient())
+            with pytest.raises(RateMissing, match="CHF to USD") as missing:
+                get_fx_rate(repo, "CHF", "USD", client=FailingClient())
 
-        assert result["rate"] == 1.0
-        assert result["stale"] is True
-        assert result["source"] == "fallback"
+        assert "none is saved" in str(missing.value)
+        assert repo.get_latest_fx_rate("CHF", "USD") is None
 
     def test_convert_chf_passthrough(self, repo):
         result = convert(repo, 1000.0, "CHF")
@@ -168,6 +168,30 @@ class TestDashboardCurrency:
         assert data["buckets"]["available"] == 40_000.0
         assert data["sources"]["frankly"]["total_chf"] == 160_000.0
         assert data["sources"]["postfinance"]["total_chf"] == 40_000.0
+
+
+class TestNoRateAtAll:
+    """A currency with no saved rate while the rate website gives none: said, and nothing saved or shown at a guess."""
+
+    @pytest.fixture(autouse=True)
+    def rate_website_down(self, monkeypatch):
+        monkeypatch.setattr(FrankfurterClient, "fetch_rate", lambda *_: None)
+
+    def test_a_holding_typed_in_that_currency_is_not_saved(self, client):
+        resp = client.post("/holdings", json={"label": "Peso fund", "asset_class": "etf", "amount": 1000, "currency": "MXN"})
+
+        assert resp.status_code == 503
+        assert "MXN to CHF" in resp.json()["detail"]
+        assert app.state.repository.list_holdings() == []
+
+    def test_the_pages_say_so_rather_than_show_francs_as_dollars(self, client):
+        seed_holding(app.state.repository, "frankly", "api", "pension", 100_000)
+
+        for page in ("/dashboard", "/overview", "/returns"):
+            resp = client.get(f"{page}?currency=USD")
+            assert resp.status_code == 503
+            assert "CHF to USD" in resp.json()["detail"]
+        assert client.get("/dashboard").json()["total_chf"] == 100_000.0
 
 
 class TestSettings:

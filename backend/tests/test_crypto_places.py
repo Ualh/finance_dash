@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -47,6 +48,43 @@ def test_places_are_stored_with_their_addresses_and_credits(repo, tmp_path):
         {"transfer": "2024-03-26 193.72 USDT", "coin": "USDT", "amount": 193.72, "credited": True}]
     assert stored["kraken"]["holding"] == "empty"
     assert stored["kraken"]["addresses"] == [] and stored["kraken"]["credits"] == []
+
+
+def test_a_database_from_before_the_negligible_answer_takes_it_and_keeps_its_places(tmp_path):
+    database = tmp_path / "older.db"
+    older = SQLiteRepository(database)
+    older.initialise_schema()
+    older.close()
+    connection = sqlite3.connect(database)
+    connection.executescript("""
+        DROP TABLE crypto_places;
+        CREATE TABLE crypto_places (
+            key TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('wallet', 'exchange')),
+            name TEXT NOT NULL,
+            access TEXT NOT NULL CHECK (access IN ('open', 'lost')),
+            holding TEXT NOT NULL CHECK (holding IN ('held_unmeasured', 'empty')),
+            note TEXT,
+            confirmed_at TEXT NOT NULL
+        );""")
+    connection.close()
+    older = SQLiteRepository(database)
+    older.replace_crypto_places([WALLET, EXCHANGE, EMPTY])
+    before = older.list_crypto_places()
+    older.close()
+
+    repo = SQLiteRepository(database)
+    repo.initialise_schema()
+    repo.initialise_schema()
+
+    assert repo.list_crypto_places() == before
+    crypto_places.load_places(repo, write(tmp_path, [{**WALLET, "holding": "negligible"}]))
+    assert [(p["holding"], len(p["addresses"])) for p in repo.list_crypto_places()] == [("negligible", 2)]
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.replace_crypto_places([{**WALLET, "addresses": [{"chain": None, "address": "bc1qexample1"}]}])
+    repo.replace_crypto_places([])
+    assert repo._connection.execute("SELECT COUNT(*) FROM crypto_place_addresses").fetchone()[0] == 0
+    repo.close()
 
 
 def test_loading_again_replaces_the_stored_set(repo, tmp_path):

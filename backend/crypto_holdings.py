@@ -5,7 +5,8 @@ coins and the lines that are not split by coin add up to it:
 
 - **Binance** gives its coins (`coin_balances`, each with its cost from `backend.coins`) apart from its wallet totals
   (`holdings`). What the wallet totals hold beyond the coins (a wallet not read coin by coin, a coin no market prices, a
-  valuation of another moment) is one line not split by coin.
+  valuation of another moment) is one line not split by coin, unless it is no more than rounding each of those figures
+  to a centime can add up to.
 - **A Bitcoin wallet** holds bitcoin, with the cost of the part Binance sent it (`backend.wallet_cost`).
 - **An exchange** stores one line per account and coin ("Bitget Spot SOL"); a line for a whole account ("Bitget Futures",
   at the exchange's own valuation) gives only a total. An exported account (CoinEx, SwissBorg) also holds the coins its
@@ -43,7 +44,7 @@ COIN_LINE_SOURCES = frozenset({"bitget", "bybit", "kucoin", "okx", "mexc", "blof
 # issuer's dollar token, and nothing else is listed under it. Proven per coin, never by the ticker alone (ADR 0022).
 SAME_COIN_EVERYWHERE = frozenset({"BTC", "ETH", "SOL", "AVAX", "DOGE", "USDT", "USDC"})
 TOTAL_ONLY, BINANCE_REST = "total_only", "binance_rest"
-HALF_CENT = 0.005  # a worth below this rounds to nothing
+HALF_CENT = 0.005  # a worth below this rounds to nothing, and the most rounding moves one figure by
 
 
 @dataclass
@@ -110,9 +111,11 @@ def _binance(repo: SQLiteRepository, rows: list[dict]) -> _Place:
         if coin["cost_chf"] is not None:
             line.cost_chf, line.costed_quantity, line.costed_worth_chf = coin["cost_chf"], coin["quantity"], coin["worth_chf"]
         lines.append(line)
-    rest = total - sum(line.worth_chf or 0.0 for line in lines)
+    worths = [line.worth_chf for line in lines if line.worth_chf is not None]
+    rest = total - sum(worths)
+    rounding = HALF_CENT * (len(worths) + len(rows))
     return _Place(BINANCE, LABELS[BINANCE], "exchange", total, lines,
-                  not_split_chf=rest if abs(rest) >= HALF_CENT else None, why=BINANCE_REST)
+                  not_split_chf=rest if abs(rest) > rounding else None, why=BINANCE_REST)
 
 
 def _wallets(repo: SQLiteRepository, rows: list[dict]) -> list[_Place]:

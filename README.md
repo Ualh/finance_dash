@@ -213,7 +213,8 @@ choice, so a reload opens on it.
 **Coins** lists every coin held, once, over every exchange and wallet that holds it, largest first: what it is worth
 and what it made. Coins worth under CHF 1, and coins no market prices, fold into one line. Under the coins, each source
 that gives only a total (Capital.com, a whole Bitget account such as Futures, a holding typed by hand) is one line, and
-so is what Binance's wallet totals hold beyond its coins, so the coins and those lines add up to the total. A tap on a
+so is what Binance's wallet totals hold beyond its coins, so the coins and those lines add up to the total (a
+difference no larger than rounding each coin to a centime can make is not a line). A tap on a
 coin shows each place holding it with its quantity, worth and the cost known there, and Binance's part over time and
 how it got there. Lines merge only when they are the same coin ([ADR 0022](docs/adr/0022-crypto-page-lists-each-coin-once.md)):
 one ticker at two places with no proof of one coin stays two lines, each naming the other place.
@@ -467,7 +468,8 @@ Each place has a `key`, a `kind` (`wallet` or `exchange`), a `name`, an `access`
 for a wallet that can no longer be opened), a `holding` and optional `note`, `addresses`
 (`chain`, `address`) and `credits` (a `transfer` sent to the place, its `coin`, `amount`, and whether
 the place `credited` it). `holding` is `held_unmeasured` for money known to be there with no
-reader to measure it (never counted as zero) and `empty` for a confirmed zero. A place is part of net
+reader to measure it (never counted as zero), `empty` for a confirmed zero, and `negligible` for a place
+that was checked and holds next to nothing: it is not counted, and the Overview does not list it. A place is part of net
 worth only once a reader measures it. The one reader so far is the Bitcoin wallets' (every daily
 sync): for each open `wallet` it asks mempool.space for the confirmed balance of each address whose
 `chain` is `bitcoin`, so that service sees those addresses; they are never written to the app log.
@@ -498,11 +500,16 @@ the export (it needs Binance's public prices and Frankfurter; if they cannot be 
 the command exits 1 and `.venv/bin/python -m backend.history --reconstruct-only` rebuilds the past later).
 
 On the Overview CoinEx is an asset that lists every coin it holds, and its note names the coins that count as zero
-because Binance has no price for them (today, and in every month of the past). Its figure is the import's: the daily
-snapshot carries it unchanged until the next import, so money moved out of CoinEx counts there too until CoinEx is
-exported and imported again, and those days keep it (a recorded snapshot is never rewritten). It turns orange 35 days
-after the import, as a reminder to export again. See
+because Binance has no price for them (today, and in every month of the past). Its coins are the import's: money moved
+out of CoinEx counts there until CoinEx is exported and imported again, and those days keep it (a recorded snapshot is
+never rewritten). It turns orange 35 days after the import, as a reminder to export again. See
 `docs/adr/0014-coinex-from-its-balance-history-export.md`.
+
+**Every sync prices the accounts read from a file again** (CoinEx, Crypto.com, SwissBorg, and Capital.com's dollars at
+today's rate), from what their last import stored and without the file. Only today's value changes: the past, the costs
+and the money put in stay as they were. A coin no source prices that day keeps its last value, and the account's note
+gives the day of that price. The date beside the account stays the import's, and its note says when the prices are newer
+than the coins. See `docs/adr/0029-imported-accounts-are-priced-by-every-sync.md`.
 
 ### Crypto.com (from its app export)
 
@@ -537,8 +544,16 @@ SwissBorg are listed as held, with no price.
 
 An import replaces the statement imported before, whole, and works like CoinEx's: it prints what it counted, records
 today's snapshot and rebuilds SwissBorg's past. A coin SwissBorg names differently from Binance (HYPERLIQUID is HYPE,
-BITTENSOR is TAO, ETHENA is ENA) is read under Binance's ticker; any other coin Binance has no price for, BORG
-included, is listed on the Overview with its amount and counts as zero.
+BITTENSOR is TAO, ETHENA is ENA) is read under Binance's ticker. A coin Binance has no price for counts at CoinGecko's
+when it was proven to be that coin (BORG, ATH, CARV and DGLD, `docs/adr/0021-coingecko-prices-coins-binance-does-not-list.md`);
+any other is listed on the Overview with its amount and counts as zero.
+
+Every sync prices the stored coins again (see CoinEx above). To do it by hand and rebuild the past and the costs as an
+import does, without the file:
+
+```bash
+.venv/bin/python -m backend.swissborg --stored
+```
 
 To check a statement against the end balances of the app's PDF Summary for the same period, write them in a JSON
 file outside the repository (`{"BTC": "0.5", "BORG": "120"}`, under SwissBorg's names) and run:
@@ -627,7 +642,7 @@ A figure the data cannot back is shown as *Unknown*, never zero. While any asset
 or a holding is not connected, passive income reads "At least …" and the coverage "At least …%".
 Holdings no reader covers are named "Not connected" rows (Interactive Brokers until its key is set,
 Frankly pillar 3a and UBS fund until a hand-typed holding carries their name, and any wallet or
-exchange account the owner confirmed under *Crypto places*), so the totals never look complete when
+exchange account under *Crypto places* whose `holding` is `held_unmeasured`), so the totals never look complete when
 they are not. The page reads `GET /overview` (`?currency=USD` converts every amount); the
 net-worth curve and sources moved to `/net-worth`, and the page needs no new data source.
 
@@ -793,7 +808,7 @@ while nobody is logged in):
 
 | Unit | What it does |
 |------|--------------|
-| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise, IBKR) and writes the day's snapshot. When every source fails (the endpoint answers 502) or the app is down, the service tries again every hour, up to 5 times |
+| `finance-dash-sync.timer` | 06:00 daily (catches up after downtime): `POST /sync/all` syncs every configured source (Binance, Bitget, Bybit, KuCoin, OKX, MEXC, BloFin, Wise, IBKR, the Bitcoin wallets), prices the accounts read from a file again (Capital.com, CoinEx, Crypto.com, SwissBorg) and writes the day's snapshot. When every source fails (the endpoint answers 502) or the app is down, the service tries again every hour, up to 5 times |
 | `finance-dash-backup.timer` | 06:30 daily: `python -m backend.backup`, a consistent SQLite copy in `~/backups/finance_dash/`, last 30 kept |
 
 To install them on a new machine: copy `deploy/systemd/finance-dash-*.service`
@@ -809,6 +824,12 @@ latest sync of a source failed, it reads "Sync failed, figures from 9 Dec" (or
 not connect (no network?)". The raw error is written only to the app log
 (`journalctl --user -u finance-dash.service`), since it can carry a signed
 request URL.
+
+Exchange rates come from Frankfurter (the ECB's) and each is saved. When it does not answer, the last
+saved rate counts and the page says "Old exchange rate". When a currency has no saved rate either, no
+rate is guessed: a source holding that currency keeps all its last values and its sync fails with "found no
+exchange rate for one of its currencies" while the others go on, a holding typed in that currency is not
+saved, and a page asked for in that currency says which rate is missing.
 
 ### Access via Tailscale (mobile / remote)
 
@@ -831,7 +852,7 @@ to the public internet; only Tailscale peers should reach it.
 ```
 
 Configured automatic sources are listed even before their first sync, and every
-holding typed by hand or loaded from a statement (`kind` `statement`: Capital.com, and CoinEx and SwissBorg from their last import) is listed. A source is stale when its figure is more than
+holding typed by hand or loaded from a statement (`kind` `statement`: Capital.com, CoinEx, Crypto.com and SwissBorg, dated from their last import) is listed. A source is stale when its figure is more than
 35 days old (automatic sources count from their last good sync). An empty
 `stale` list means nothing needs attention.
 
@@ -876,6 +897,7 @@ finance_dash/
 │   ├── swissborg/       # SwissBorg from its account statement (python -m backend.swissborg <file>)
 │   ├── exported_account.py # What CoinEx, Crypto.com and SwissBorg share: an account imported from a ledger file
 │   ├── sync/            # Sync engine (automatic sources)
+│   ├── repricing.py     # The accounts read from a file, priced again by every sync
 │   ├── history/         # Past-data backfill and reconstructed past (python -m backend.history)
 │   ├── snapshots.py     # Daily snapshots + monthly curve
 │   ├── capital_com.py   # Load a Capital.com statement (python -m backend.capital_com)
